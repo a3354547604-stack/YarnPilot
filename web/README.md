@@ -1,4 +1,4 @@
-# YarnPilot Web · v0.2.0-rc.2
+# YarnPilot Web · v0.2.0
 
 实时监控、连接管理与配置持久化需要启动 [本机服务](../server/README.md)。前端使用 React、TypeScript、Vite、Tailwind CSS、i18next 和 ECharts，沿用 [山湖设计](../docs/design/07-UI设计规范.md) 的本地字体、壁纸、样式与动效。请保留仓库里的 docs/design 目录。
 
@@ -45,6 +45,8 @@ npm run build
 npm run test:e2e
 ```
 
-单元测试使用 Node.js 内置测试运行器。浏览器测试在本机 Chrome 中打开构建后的离线文件并验证 Vite 预览，需先执行构建。测试覆盖作业核对、停止、重试、结果下载、旧链接、六种模拟场景、组合筛选、趋势键盘读数、玻璃参数、预设和 WebGL 2 降级。也可用环境变量 BROWSER_CHANNEL 指定已安装的 Playwright 浏览器通道。
+单元测试使用 Node.js 内置测试运行器。浏览器测试在本机 Chrome 中打开构建后的离线文件并验证 Vite 预览，需先执行构建。测试覆盖作业核对、停止、重试、结果下载、旧链接、六种模拟场景、组合筛选、趋势键盘读数、玻璃参数、面板独立伸缩重绘、预设和 WebGL 2 降级。也可用环境变量 BROWSER_CHANNEL 指定已安装的 Playwright 浏览器通道。
 
-真实浏览器验收需先启用隔离环境中的作业客户端，准备至少一份输入。在 PowerShell 中设置 `$env:YARNPILOT_LAB="http://127.0.0.1:8080"` 后执行 `npm run test:live`。该用例会上传一个词频文件并提交一条真实作业，核对下载、ID、输出、日志、CSV 和刷新后恢复。未指定实验服务时该用例跳过。
+构建服务后用 `npm run test:settings` 验证本机服务与页面。将环境变量 `YARNPILOT_BASE_JAR` 指向另行保留的 v0.1.0 JAR 时，额外运行升级、回退、再次升级的联调用例。该用例使用独立临时数据目录和本机模拟 ResourceManager。
+
+真实浏览器验收需先启用隔离环境中的作业客户端。可从空的 HDFS 工作区开始，测试会先上传首份输入，再检查目录。在 PowerShell 中设置 `$env:YARNPILOT_LAB="http://127.0.0.1:8080"` 后执行 `npm run test:live`。该用例会上传一个词频文件并提交一条真实作业，核对下载、ID、输出、日志、CSV 和刷新后恢复。未指定实验服务时该用例跳过。

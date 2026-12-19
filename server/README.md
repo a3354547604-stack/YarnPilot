@@ -1,4 +1,4 @@
-# YarnPilot 本机服务 · v0.2.0-rc.2
+# YarnPilot 本机服务 · v0.2.0
 
 Spring Boot 服务同时提供前端页面、偏好设置、SQLite 连接档案和 ResourceManager 只读检查与实时采集。另提供 [作业 API](../docs/architecture/06-API接口文档.md)。实时模式下，启用作业客户端后可执行真实作业与数据管理。浏览器直接打开 web/dist/index.html 时仅运行离线预览。
 
@@ -16,7 +16,7 @@ cd ..
 java -jar server/target/yarnpilot.jar
 ```
 
-在仓库根目录用 PowerShell 执行 `./server/package.ps1`，可把构建好的 JAR、Windows 启动脚本、[试用指南](QUICKSTART.md) 和实验脚本打包为 server/target 下的版本化 ZIP。脚本读取 JAR 内的版本号，只收录列出的文件，输出 SHA-256。请将已有同名包另行归档后再打包。运行包不含 Java、集群镜像、密钥或数据库。
+在仓库根目录用 PowerShell 执行 `./server/package.ps1`，可把构建好的 JAR、Windows 启动脚本、[使用指南](QUICKSTART.md) 和实验脚本打包为 server/target 下的版本化 ZIP。脚本读取 JAR 内的版本号，只收录列出的文件，输出 SHA-256。请将已有同名包另行归档后再打包。运行包不含 Java、集群镜像、密钥或数据库。
 
 构建完成后 Windows 也可双击根目录的 [start-yarnpilot.cmd](../start-yarnpilot.cmd)。脚本优先使用 YARNPILOT_JAVA_HOME，其次读取可选的本机文件 `%LOCALAPPDATA%\YarnPilot\build\java-home.txt` 第一行所写的 JDK 根目录，再尝试 JAVA_HOME 和 PATH。首次构建需要下载依赖，后续启动已构建的 JAR 只需要 Java 21。
 

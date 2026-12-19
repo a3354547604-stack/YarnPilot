@@ -509,8 +509,30 @@ window.optics = (() => {
     mouse[1] = e.clientY;
     if (!wave && e.target.closest("[data-glass]")) schedule();
   });
+  // A preview may grow beside a taller list without resizing the workspace.
+  // Watch individual panels too, including panels replaced during navigation.
+  const workspace = document.getElementById("workspace");
   const observer = new ResizeObserver(schedule);
-  observer.observe(document.getElementById("workspace"));
+  observer.observe(workspace);
+  let panels = new Set();
+  function syncPanels() {
+    const current = new Set(workspace.querySelectorAll("[data-glass]"));
+    for (const el of panels) {
+      if (!current.has(el)) {
+        observer.unobserve(el);
+        schedule();
+      }
+    }
+    for (const el of current) {
+      if (!panels.has(el)) observer.observe(el, { box: "border-box" });
+    }
+    panels = current;
+  }
+  new MutationObserver(syncPanels).observe(workspace, {
+    childList: true,
+    subtree: true,
+  });
+  syncPanels();
   document.fonts.ready.then(schedule);
   return {
     settings,

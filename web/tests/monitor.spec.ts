@@ -356,3 +356,62 @@ test("旧监控深链接与资源页面导航", async ({ page }) => {
   await page.getByRole("button", { name: "队列监控", exact: true }).click();
   await expect(page.locator("main tbody tr")).toHaveCount(3);
 });
+
+test("异步预览独立伸缩时玻璃底板跟随面板", async ({ page }) => {
+  await page.getByRole("button", { name: "数据管理", exact: true }).click();
+  const panels = page.locator(".studio-grid > [data-glass]");
+  await expect(panels).toHaveCount(2);
+  test.skip(
+    !(await page
+      .locator("html")
+      .evaluate((el) => el.classList.contains("gpu"))),
+    "当前浏览器未启用 WebGL 2",
+  );
+  // The left column keeps the grid height constant when the preview changes.
+  await panels.first().evaluate((el) => (el.style.height = "650px"));
+  const preview = panels.last();
+  await preview.evaluate((el) => {
+    el.style.cssText = "height:110px;overflow:hidden";
+    window.dispatchEvent(new Event("resize"));
+  });
+  const waitForPaint = () =>
+    page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+        ),
+    );
+  await waitForPaint();
+  const workspace = page.locator("#workspace");
+  const size = await workspace.boundingBox();
+  await page.evaluate(() => {
+    const gl = document
+      .querySelector<HTMLCanvasElement>("#scene")!
+      .getContext("webgl2")!;
+    const draw = gl.uniform4f;
+    gl.uniform4f = function (location, x, y, width, height) {
+      draw.call(this, location, x, y, width, height);
+      const rect = document
+        .querySelector(".studio-grid > [data-glass]:last-child")!
+        .getBoundingClientRect();
+      if (
+        rect.x === x &&
+        rect.y === y &&
+        rect.width === width &&
+        rect.height === height
+      )
+        document.documentElement.dataset.paintedHeight = String(height);
+    };
+  });
+  for (const height of [375, 150]) {
+    await preview.evaluate((el, px) => (el.style.height = px + "px"), height);
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-painted-height",
+      String(height),
+      { timeout: 2200 },
+    );
+    expect(await workspace.boundingBox()).toEqual(size);
+  }
+});

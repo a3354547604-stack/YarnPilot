@@ -14,14 +14,8 @@ test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({
   const side = page.locator(".live-work section").last();
   const button = (name: RegExp) => page.getByRole("button", { name });
   await page.goto(url.origin + "/?source=live#data");
-  await expect(side.locator("pre")).toBeVisible({ timeout: 20000 });
-  await button(/浏览 HDFS 工作区|Browse workspace/).click();
-  await page
-    .locator(".dir-entry")
-    .filter({ hasText: "inputs" })
-    .click({ timeout: 15000 });
-  await expect(page.locator(".directory code")).toHaveText("/inputs", {
-    timeout: 15000,
+  await expect(button(/刷新文件|Refresh files/)).toBeEnabled({
+    timeout: 30000,
   });
   const name = "web-" + Date.now() + ".txt";
   const sample = Buffer.from("blue blue\ngreen\n");
@@ -35,6 +29,14 @@ test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({
     timeout: 15000,
   });
   await expect(side).toContainText(sha);
+  await button(/浏览 HDFS 工作区|Browse workspace/).click();
+  await page
+    .locator(".dir-entry")
+    .filter({ hasText: "inputs" })
+    .click({ timeout: 15000 });
+  await expect(page.locator(".directory code")).toHaveText("/inputs", {
+    timeout: 15000,
+  });
   const downloading = page.waitForEvent("download");
   await page.getByRole("link", { name: /下载原文件|Download/ }).click();
   const input = await downloading;
@@ -44,11 +46,11 @@ test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({
     name,
     { timeout: 18000 },
   );
-  await page.locator(".live-work input").first().fill("RC2 Web · WordCount");
+  await page.locator(".live-work input").first().fill("Web · WordCount");
   await button(/核对作业|Review job/).click();
   await expect(side.locator(".review")).toContainText(sha, { timeout: 15000 });
   await button(/确认提交到 YARN|Submit to YARN/).click();
-  await expect(side.locator("h2")).toHaveText("RC2 Web · WordCount", {
+  await expect(side.locator("h2")).toHaveText("Web · WordCount", {
     timeout: 12000,
   });
   await expect(side.locator(".run-source a")).toHaveCount(1, {

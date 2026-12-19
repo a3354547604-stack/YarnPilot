@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { join, resolve } from "node:path";
-import { mkdtemp, rm as removeTestDir } from "node:fs/promises";
+import { mkdtemp, readFile, rm as removeTestDir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 
 const java = process.env.JAVA_HOME
@@ -12,10 +12,10 @@ const java = process.env.JAVA_HOME
 const jar = resolve("../server/target/yarnpilot.jar");
 let service: ChildProcess | undefined;
 
-async function start(folder: string) {
+async function start(folder: string, artifact = jar) {
   const proc = (service = spawn(
     java,
-    ["-jar", jar, "--server.port=0", "--yarnpilot.data-dir=" + folder],
+    ["-jar", artifact, "--server.port=0", "--yarnpilot.data-dir=" + folder],
     { windowsHide: true },
   ));
   return new Promise<string>((resolve, reject) => {
@@ -453,3 +453,78 @@ test("模拟两条运行记录，核对筛选、空结果、失效链接和停�
     await removeTestDir(data, { recursive: true, force: true });
   }
 });
+
+const baseJar = process.env.YARNPILOT_BASE_JAR;
+if (baseJar) {
+  test("从 v0.1.0 升级、回退并再次升级，保留设置和独立作业库", async ({
+    request,
+  }) => {
+    test.setTimeout(85000);
+    const data = await mkdtemp(join(tmpdir(), "yarnpilot-upgrade-"));
+    const rm = createServer((req, res) => {
+      if (req.method !== "GET" || req.url !== "/ws/v1/cluster/info") {
+        res.writeHead(404).end();
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ clusterInfo: { id: 1700000002000 } }));
+    });
+    try {
+      rm.listen(0, "127.0.0.1");
+      await once(rm, "listening");
+      const address = rm.address();
+      if (!address || typeof address === "string")
+        throw Error("Test listener unavailable");
+      const headers = { "X-YarnPilot": "1" };
+      const profile = {
+        name: "升级演示",
+        url: "http://127.0.0.1:" + address.port,
+      };
+      const preferences = { theme: "dark", language: "en" };
+      const old = await start(data, baseJar);
+      const saved = await request.put(old + "/api/v1/settings/connection", {
+        headers,
+        data: profile,
+      });
+      expect(saved.status()).toBe(200);
+      const { connection } = await saved.json();
+      expect(connection).toMatchObject(profile);
+      const prefs = await request.put(old + "/api/v1/settings/preferences", {
+        headers,
+        data: preferences,
+      });
+      expect(prefs.status()).toBe(200);
+      const verifySettings = async (url: string) => {
+        const current = await request.get(url + "/api/v1/settings");
+        expect(await current.json()).toMatchObject({
+          connection,
+          preferences,
+          check: { status: "READABLE" },
+        });
+      };
+      const runs = (url: string) => request.get(url + "/api/v1/work/runs");
+      await verifySettings(old);
+      expect((await runs(old)).status()).toBe(404);
+      await stop();
+      const upgraded = await start(data);
+      await verifySettings(upgraded);
+      expect(await (await runs(upgraded)).json()).toEqual([]);
+      await stop();
+      const work = join(data, "work.sqlite");
+      const before = await readFile(work);
+      expect(before.length).toBeGreaterThan(0);
+      const fallback = await start(data, baseJar);
+      await verifySettings(fallback);
+      expect((await runs(fallback)).status()).toBe(404);
+      await stop();
+      expect((await readFile(work)).equals(before)).toBe(true);
+      const restored = await start(data);
+      await verifySettings(restored);
+      expect(await (await runs(restored)).json()).toEqual([]);
+    } finally {
+      await stop();
+      rm.close();
+      await removeTestDir(data, { recursive: true, force: true });
+    }
+  });
+}
