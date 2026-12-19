@@ -1,4 +1,4 @@
-# YarnPilot 本机服务 · v0.1-beta.2
+# YarnPilot 本机服务 · v0.1.0
 
 Spring Boot 服务同时提供前端页面、偏好设置、SQLite 连接档案和 ResourceManager 只读检查与实时采集。日常演示可使用模拟数据。浏览器直接打开 web/dist/index.html 时仅运行离线预览。
 

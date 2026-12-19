@@ -16,7 +16,7 @@
 
 name 去除首尾空白后为 1–64 个字符。url 是 HTTP(S) 服务根地址，不含用户信息、子路径、查询或片段。connection 含 id、name、url。首次保存、更换规范化地址或清除后重新保存会生成新 id。改名且地址不变时沿用原 id。按 [ResourceManager REST API](https://hadoop.apache.org/docs/stable/hadoop-yarn/hadoop-yarn-site/ResourceManagerRest.html) 仅读取 `/ws/v1/cluster/info`，不跟随重定向，不发凭据。check 含 status、checkedAt、httpStatus 及可读时的 clusterId。READABLE 仅表示集群信息可读，DENIED 表示 401/403，EMPTY 表示无内容，INVALID_RESPONSE 表示内容无法识别，HTTP_ERROR 表示其他 HTTP 异常，TIMEOUT 与 UNREACHABLE 表示超时与不可达。远端不可读是检查结果，与平台 API 自身失败分开显示。
 
-## v0.1-beta.2 已实现的实时快照
+## v0.1.0 已实现的实时快照
 
 `GET /api/v1/clusters/{id}/overview` 中 id 为已保存连接的 UUID。此阶段一次返回当前快照及列表，不接收目标地址、历史范围或分页参数。单次 4.5 秒内依次读取 info、metrics、nodes、scheduler、apps?limit=100、info，info 限 64 KiB，其他响应各限 4 MiB。首尾集群 ID 不同、档案不存在、请求使用旧连接编号或采集中档案被替换时返回 409 SOURCE_CHANGED。已换目标的采集结果和错误都丢弃。旧标签页清空样本并提示重新加载。远端检查失败返回 503，code 沿用上面的错误分类。空应用集合有效，HTTP 204 表示接口无响应内容。若汇总字段全部无效或 queues.queue 的类型错误，返回 503 INVALID_RESPONSE，避免把错误响应当成空闲。
 

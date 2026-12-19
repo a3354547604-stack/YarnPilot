@@ -1,6 +1,8 @@
 # YarnPilot
 
-**当前进度为 v0.1-beta.2 只读实时监控。** 按 [构建和运行说明](server/README.md) 启动服务，在设置中测试并保存 ResourceManager 地址。语言、主题和连接配置存入 SQLite，服务重启时重新检查已保存的地址。
+**v0.1.0 已发布，支持只读实时监控。** [下载正式版](https://github.com/a3354547604-stack/YarnPilot/releases/tag/v0.1.0)。使用 Java 21 执行 `java -jar yarnpilot-0.1.0.jar`，打开 [本机设置页](http://127.0.0.1:8080/#settings)。
+
+也可按 [构建和运行说明](server/README.md) 启动服务，在设置中测试并保存 ResourceManager 地址。语言、主题和连接配置存入 SQLite，服务重启时重新检查已保存的地址。
 
 实测环境见 [WSL Docker 演示集群](lab/README.md)。启动后点「查看实时监控」，或打开 [实时概览](http://127.0.0.1:8080/?source=live#overview)。保持页面开启，在仓库根目录的 WSL 终端执行 `bash lab/cluster.sh job`，观察 default 队列、两个工作节点和 WordCount 的资源变化。点击「打开原生 YARN」对照集群 ID 和应用 ID。
 
