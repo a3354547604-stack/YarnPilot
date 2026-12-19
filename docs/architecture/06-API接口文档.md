@@ -1,0 +1,72 @@
+# 06 API 接口文档
+
+本文定义计划中的平台接口，供前后端实现与验收对照。统一前缀为 /api/v1。路径中的花括号表示资源标识。对外使用 JSON，时间按 ISO 8601 UTC 传递，时长字段以 Ms 结尾。列表使用 cursor、limit 和 nextCursor，默认每页 20 项。
+
+## 主要资源
+
+| 方法与路径 | 输入 | 结果 |
+|---|---|---|
+| POST /clusters | name, endpoints, clientProfile, credentialRef | 连接编号和未检测状态 |
+| POST /clusters/{id}/checks | mode 为 read 或 smoke | 自检任务，逐项返回状态、缺失能力和修复提示 |
+| GET /clusters/{id}/overview | from, to, stepSeconds | 指标、来源、单位、最后采样时间、过期标志 |
+| GET /clusters/{id}/nodes | state, cursor | 节点、健康状态和分配量 |
+| GET /clusters/{id}/queues | queue | 队列层级、容量、等待和运行数 |
+| GET /datasets | clusterId, path | 允许范围内的目录、大小、副本和可访问性 |
+| POST /datasets/generations | clusterId, template, seed, rows, target | 生成任务和输入版本 |
+| POST /datasets/uploads | 文件、目标目录、校验摘要 | 上传任务，校验完成后可绑定 |
+| GET /datasets/{id}/preview | maxLines | 截断内容、是否截断及编码 |
+| POST /jobs | templateId, datasetId, queue, parameters | 作业编号和版本 |
+| GET /jobs | clusterId, kind | 模板和已保存作业列表 |
+| POST /jobs/{id}/runs | version, overrides | 新逻辑运行编号 |
+| GET /runs/{id} | 运行编号 | 状态、应用列表、时间来源、输出地址和校验结果 |
+| GET /runs/{id}/logs | appId, cursor, limit | 有权限的日志片段、证据编号与下一页 |
+| POST /runs/{id}/stop | reason | 停止请求，最终结果由详情确认 |
+| POST /plans | 作业版本列表、输入版本、顺序、队列和约束 | 不可变方案版本 |
+| POST /experiments | planVersionId, mode, limits, repeats, budget | 实验编号、预计轮次和初始状态 |
+| GET /experiments | clusterId, state, from, to | 历史实验和筛选结果 |
+| GET /experiments/{id} | 实验编号 | 快照、轮次、各作业状态、事件游标 |
+| POST /experiments/{id}/stop | reason | 停止新任务并追踪在途任务 |
+| POST /experiments/{id}/replay | 可选的参数覆盖及差异确认 | 新实验编号、来源编号、条件差异 |
+| GET /experiments/{id}/report | 可选格式 json、csv、html | 指标、约束、图表数据、缺口和建议 |
+| POST /experiments/{id}/adopt | recommendationId, expectedPlanVersion | 新方案版本，原方案仍可查 |
+| GET /metrics/applications | clusterId, jobType, from, to | HBase 指标及同步信息 |
+| POST /diagnoses/preview | runId 或 experimentId, evidenceIds | 本地规则、脱敏预览、摘要指纹、有效期 |
+| POST /diagnoses | previewId, digest, consent, modelProfile | 对指定快照的分析任务 |
+| GET /operations/{id} | 异步操作编号 | 进度、结果引用或失败信息 |
+
+## 一次对比实验的交互示例
+
+下表中的 ID 和数值仅用于约定字段含义。客户端先取得方案 pv-7，向 POST /experiments 提交请求。服务端返回 202、实验编号 ex-21、状态 QUEUED 和查询地址。客户端随后读取详情并订阅事件。
+
+| 请求字段 | 示例 | 校验 |
+|---|---|---|
+| planVersionId | pv-7 | 版本存在，输入、队列与集群均可用 |
+| mode | compare | compare 为指定策略对比，optimize 为自动搜索 |
+| limits | [1, 4] | 去重正整数，不超过就绪作业数和部署上限 |
+| repeats | 1 | 正整数，优化默认每档 3 次 |
+| budget.maxRounds | 2 | 覆盖计划轮次，优化还需预留复测 |
+| budget.maxDurationMs | 900000 | 到期后停止继续投递，跟踪已提交任务 |
+| criticalJobId | daily-report | 属于当前方案 |
+| deadlineMs | 90000 | 从批次起点算起的关键作业交付上限 |
+
+报告应至少包含 conditions、rounds、perJob、missingMetrics、validation 和 evidenceRefs。每个时间指标返回 value、unit、source 和 estimated。缺失时 value 为空并给出 reason。优化结果额外包含被排除的候选、复测状态、推荐标识和可采用标志。
+
+## 事件与重试
+
+GET /experiments/{id}/events 使用 SSE。事件含递增 id、类型、发生时间、对象编号和变更字段。类型包括 round.started、run.changed、application.linked、sample.received、report.ready 和 experiment.finished。
+
+重连携带 Last-Event-ID。事件超出保留窗口时先重新拉取详情快照，再从返回的游标继续。重复序号在客户端丢弃。界面关闭后任务继续运行。
+
+创建运行、实验、复跑和采用建议均带 Idempotency-Key。同一键与同一请求返回原结果，键相同而内容不同则返回 409。异步操作返回 202 表示已受理。停止请求需要等到运行状态确认后才能显示已取消。
+
+## 错误与访问控制
+
+| HTTP | 业务错误示例 | 用户动作 |
+|---|---|---|
+| 400 / 422 | 参数越界、输入版本不匹配、预算不足 | 指向具体字段和修复办法 |
+| 401 / 403 | 未认证、目录或应用无权限 | 检查服务身份及授权范围 |
+| 404 | 资源不存在、历史日志过期 | 保留原记录并注明来源不可访问 |
+| 409 | 重复键冲突、旧版本建议、状态冲突 | 刷新后重新核对 |
+| 503 | 依赖不可用或采集服务异常 | 显示最后有效结果与重试入口 |
+
+错误响应包含 code、message、field、requestId 和 retryable。敏感凭据及原始异常堆栈只在受控环境处理。模型分析预览变化或过期须重新预览。所有修改接口校验操作者权限、所属集群和资源范围。
