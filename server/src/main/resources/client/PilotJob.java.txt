@@ -1,0 +1,88 @@
+import java.util.Locale;
+import java.io.IOException;
+import org.apache.hadoop.conf.Configuration;
+import org.apache.hadoop.fs.Path;
+import org.apache.hadoop.io.*;
+import org.apache.hadoop.mapreduce.*;
+import org.apache.hadoop.mapreduce.lib.input.FileInputFormat;
+import org.apache.hadoop.mapreduce.lib.output.FileOutputFormat;
+import org.apache.hadoop.yarn.conf.YarnConfiguration;
+
+public class PilotJob {
+    public static class Words extends Mapper<LongWritable,Text,Text,LongWritable> {
+        protected String[] tokens(String line) { return line.split("\\s+"); }
+
+        @Override public void map(LongWritable key, Text value, Context ctx) throws IOException, InterruptedException {
+            for (String token : tokens(value.toString()))
+                if (!token.isEmpty()) ctx.write(new Text(token),new LongWritable(1));
+        }
+    }
+
+    public static class Queries extends Words {
+        @Override protected String[] tokens(String line) {
+            return line.toLowerCase(Locale.ROOT).split("[^a-z0-9]+");
+        }
+    }
+
+    public static class Access extends Mapper<LongWritable,Text,Text,LongWritable> {
+        @Override public void map(LongWritable key, Text value, Context ctx) throws IOException, InterruptedException {
+            String[] fields = value.toString().split(" ",-1);
+            if (fields.length == 3 && fields[0].matches("[0-9]{2}:[0-9]{2}:[0-9]{2}") &&
+                fields[1].matches("[1-5][0-9]{2}") && fields[2].startsWith("/")) {
+                ctx.write(new Text(fields[1]),new LongWritable(1));
+            } else ctx.getCounter("Pilot","Invalid").increment(1);
+        }
+    }
+
+    public static class Orders extends Mapper<LongWritable,Text,Text,LongWritable> {
+        @Override public void map(LongWritable key, Text value, Context ctx) throws IOException, InterruptedException {
+            String order=value.toString();
+            if (!order.matches("[A-Za-z0-9_-]+,[0-9]{4}-[0-9]{2}-[0-9]{2},[A-Za-z0-9_-]+,[0-9]{1,12}")) {
+                ctx.getCounter("Pilot","Invalid").increment(1);
+                return;
+            }
+            String[] parts = order.split(",");
+            ctx.write(new Text(parts[2]),new LongWritable(Long.parseLong(parts[3])));
+        }
+    }
+
+    public static class Totals extends Reducer<Text,LongWritable,Text,Text> {
+        @Override public void reduce(Text key, Iterable<LongWritable> values, Context ctx) throws IOException, InterruptedException {
+            long count=0, total=0;
+            for (LongWritable value:values) { count++; total+=value.get(); }
+            String result = "sales".equals(ctx.getConfiguration().get("pilot.job")) ?
+                count + "\t" + total : Long.toString(count);
+            ctx.write(key,new Text(result));
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        Configuration conf = new YarnConfiguration();
+        conf.addResource("mapred-site.xml");
+        if (!"yarn".equals(conf.get("mapreduce.framework.name")))
+            throw new IllegalStateException("Requires YARN");
+        conf.set("pilot.job",args[0]);
+        conf.set("mapreduce.job.queuename",args[3]);
+        conf.set("mapreduce.job.tags","yp-"+args[4]);
+        Job job=Job.getInstance(conf,"yp-"+args[4]);
+        job.setJarByClass(PilotJob.class);
+        switch (args[0]) {
+            case "wordcount": job.setMapperClass(Words.class);break;
+            case "keywords": job.setMapperClass(Queries.class);break;
+            case "access": job.setMapperClass(Access.class);break;
+            case "sales": job.setMapperClass(Orders.class);break;
+            default: throw new IllegalArgumentException();
+        }
+        job.setReducerClass(Totals.class);
+        job.setNumReduceTasks(1);
+        job.setMapOutputKeyClass(Text.class);
+        job.setMapOutputValueClass(LongWritable.class);
+        job.setOutputKeyClass(Text.class);
+        job.setOutputValueClass(Text.class);
+        FileInputFormat.addInputPath(job,new Path(args[1]));
+        FileOutputFormat.setOutputPath(job,new Path(args[2]));
+        job.submit();
+        System.out.println("YP_JOB "+job.getJobID());
+        if (!job.waitForCompletion(true)) System.exit(2);
+    }
+}

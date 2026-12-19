@@ -38,3 +38,64 @@
 .live-work .studio .soft {
   font-size: 13px;
 }
+.live-work .run-with,
+.live-work details,
+.live-work .run-source {
+  margin-top: 16px;
+}
+.live-work .scroll {
+  max-height: 310px;
+}
+.live-work th {
+  position: sticky;
+  top: 0;
+  background: var(--paper);
+}
+.live-work details {
+  border-radius: 16px;
+  padding: 12px 16px;
+  background: var(--track);
+  font-size: 13px;
+}
+.live-work summary {
+  font-weight: 560;
+  cursor: pointer;
+}
+.live-work .work-fields {
+  display: grid;
+  gap: 3px;
+}
+.live-work .work-fields .field {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  font-size: 13px;
+}
+.live-work .work-fields b {
+  color: var(--ink);
+  font-weight: 520;
+}
+.live-work .run-source a {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.live-work .run-source a:hover {
+  text-decoration: underline;
+}
+.live-work .file-preview pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.live-work .studio-list button {
+  min-width: 0;
+}
+@media (max-width: 500px) {
+  .live-work .work-fields .field {
+    display: flex;
+    gap: 4px;
+    flex-direction: column;
+  }
+  .live-work .work-fields b {
+    text-align: left;
+  }
+}

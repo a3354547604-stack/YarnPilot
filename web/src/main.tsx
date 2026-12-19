@@ -26,6 +26,7 @@ import "./styles.css";
 import { scenarios, selectScenario, tick, time, type Scenario } from "./model";
 import { pages, t, i18n, scenariosText } from "./locale";
 import { Glass, inspector, toggleGlass } from "./Glass";
+import { LiveSetup, LiveRuns, useJobs } from "./LiveJobs";
 import { LiveData, useBinding } from "./LiveData";
 import { Client } from "./Client";
 import { Connection, Feedback } from "./Connection";
@@ -134,12 +135,13 @@ function Dashboard() {
   }, [identity]);
   const studio = useStudio();
   const binding = useBinding(live ? profile?.id : undefined);
+  const work = useJobs();
   const section = sections[page];
   const studioPage = page === "jobs" || page === "data" || page === "runs";
   const tabs =
     section === "Resources"
       ? resourceTabs
-      : section === "Jobs" && !live
+      : section === "Jobs" && (!live || binding)
         ? jobTabs
         : [];
   const title = t(section === "Overview" ? "Cluster overview" : section);
@@ -309,8 +311,21 @@ function Dashboard() {
         </div>
       );
     if (studioPage) {
-      if (live && binding && page === "data")
-        return <LiveData binding={binding} />;
+      if (live && binding) {
+        const props = { binding, work, go: navigate };
+        if (page === "data")
+          return (
+            <LiveData
+              binding={binding}
+              start={(template, input) => {
+                work.choose(template, input);
+                navigate("jobs");
+              }}
+            />
+          );
+        if (page === "jobs") return <LiveSetup {...props} />;
+        return <LiveRuns {...props} />;
+      }
       if (live)
         return (
           <section className="panel studio empty" data-glass=".56">
@@ -384,7 +399,9 @@ function Dashboard() {
                 key={i}
                 aria-current={section === name ? "page" : "false"}
                 onClick={() => {
-                  if (page !== navTargets[name]) navigate(navTargets[name]);
+                  const target =
+                    name === "Jobs" && binding ? "jobs" : navTargets[name];
+                  if (page !== target) navigate(target);
                 }}
               >
                 <Icon size={17} />
@@ -435,6 +452,11 @@ function Dashboard() {
             </div>
             <div className="headline">
               <h1>{title}</h1>
+              {live && binding && studioPage && (
+                <span className="badge green">
+                  {binding.target.mode.toUpperCase()} · {binding.actor}
+                </span>
+              )}
               {!live && studioPage && (
                 <span className="badge blue">{t("Browser demo")}</span>
               )}

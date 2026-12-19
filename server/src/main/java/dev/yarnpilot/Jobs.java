@@ -1,0 +1,207 @@
+package dev.yarnpilot;
+
+import static dev.yarnpilot.WorkError.check;
+import static dev.yarnpilot.PilotClient.*;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import dev.yarnpilot.WorkSpace.Binding;
+import dev.yarnpilot.Datasets.Data;
+import dev.yarnpilot.Samples.Expected;
+import java.time.Instant;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.scheduling.annotation.*;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@EnableScheduling
+@RequestMapping("/api/v1/work")
+final class Jobs {
+    record Draft(String name, String template, String input, String queue) {}
+    record Review(String id, Draft draft, Data data, Binding binding, String output, Expected expected, Instant expires) {}
+    record App(String id,String state,String result,long started,long finished,double progress) {
+        boolean terminal() { return Set.of("FINISHED","FAILED","KILLED").contains(state); }
+    }
+    record Run(Review plan,String state,boolean stopping,Instant submitted,Instant ended,List<App> apps,
+               String log,String issue,List<String> output) {
+        Run update(String next, List<App> observed, String tail, String reason, List<String> rows) {
+            boolean terminal=Set.of("SUCCEEDED","FAILED","CANCELLED").contains(next);
+            return new Run(plan,next,stopping,submitted,terminal?Instant.now():null,observed,tail,reason,rows);
+        }
+        Run stop() {
+            return new Run(plan,"STOPPING",true,submitted,null,apps,log,issue,output);
+        }
+    }
+
+    private final WorkSpace space;
+    private final Datasets datasets;
+    private final WorkStore store;
+    private final Map<String,Review> drafts = new ConcurrentHashMap<>();
+    private final Map<String,Run> runs = new ConcurrentHashMap<>();
+    private final Set<String> working = ConcurrentHashMap.newKeySet();
+
+    Jobs(WorkSpace space,Datasets datasets,WorkStore store) {
+        this.space=space;
+        this.datasets=datasets;
+        this.store=store;
+        for (Run r:store.list("run",Run.class)) runs.put(r.plan.id,r);
+    }
+
+    @PostMapping("/reviews")
+    Review review(@RequestBody Draft draft) {
+        check(draft.name!=null && !draft.name.isBlank() && draft.name.length()<=64 &&
+            draft.name.chars().noneMatch(Character::isISOControl),"BAD_NAME");
+        check(draft.queue!=null && draft.queue.matches("[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}"),"BAD_QUEUE");
+        var b=space.require();
+        Data data=datasets.get(b,draft.input);
+        check(draft.template!=null && data.kind().equals(Samples.FORMATS.get(draft.template)), "BAD_FORMAT");
+        if ("daily".equals(draft.template)) check("yes".equals(b.info().get("hive")),"NO_HIVE");
+        String id=Datasets.id();
+        check("OK".equals(datasets.operation(b,"validate",data,id,null)),"INPUT_CHANGED");
+        Expected expected= data.expected()==null ?
+            Samples.expected(data.kind(),new String(datasets.read(b,data),UTF_8)).get(draft.template) :
+            data.expected().get(draft.template);
+        check(expected!=null && !expected.lines().isEmpty(),"INVALID_INPUT");
+        Review review=new Review(id,draft,data,b,b.target().root()+"/runs/"+id+"/output",expected,Instant.now().plusSeconds(600));
+        drafts.put(id,review);
+        return review;
+    }
+
+    private synchronized Run record(Run r) {
+        store.save("run",r.plan.id,r);
+        runs.put(r.plan.id,r);
+        return r;
+    }
+
+    @PostMapping("/runs/{id}")
+    Run confirm(@PathVariable String id) {
+        synchronized(datasets) {
+            var existing=runs.get(id);
+            if (existing!=null) {
+                check(existing.plan.binding.profile().equals(space.profile().id()),"SOURCE_CHANGED");
+                return existing;
+            }
+            var plan=drafts.get(id);
+            check(plan!=null && plan.expires.isAfter(Instant.now()),"REVIEW_EXPIRED");
+            check(plan.binding.equals(space.require()),"SOURCE_CHANGED");
+            datasets.get(plan.binding,plan.data.id());
+            store.save("reference",id,plan.data.id());
+            var accepted=record(new Run(plan,"QUEUED",false,Instant.now(),null,List.of(),"","",List.of()));
+            drafts.remove(id);
+            return accepted;
+        }
+    }
+
+    @GetMapping("/runs")
+    List<Run> list() {
+        var profile=space.profile();
+        return runs.values().stream().filter(r -> r.plan.binding.profile().equals(profile.id()))
+            .sorted(Comparator.comparing(Run::submitted).reversed()).toList();
+    }
+
+    @PostMapping("/runs/{id}/stop")
+    synchronized Run stop(@PathVariable String id) {
+        Run r=runs.get(id);
+        check(r!=null && r.plan.binding.profile().equals(space.profile().id()),"RUN_MISSING");
+        if (r.ended!=null || r.stopping) return r;
+        if ("QUEUED".equals(r.state)) return record(r.update("CANCELLED",List.of(),"","",List.of()));
+        return record(r.stop());
+    }
+
+    @Scheduled(fixedDelay=1800)
+    void refresh() {
+        drafts.values().removeIf(r->r.expires.isBefore(Instant.now()));
+        for (var r:runs.values()) {
+            if (r.ended==null && working.add(r.plan.id)) {
+                Thread.startVirtualThread(()->{
+                    try { reconcile(r.plan.id); }
+                    catch (RuntimeException problem) {
+                        synchronized(this) {
+                            var latest=runs.get(r.plan.id);
+                            if (latest.ended==null) record(latest.update("UNKNOWN",latest.apps,latest.log,
+                                problem instanceof WorkError ? problem.getMessage() : "CHECK_CONNECTION",List.of()));
+                        }
+                    } finally { working.remove(r.plan.id); }
+                });
+            }
+        }
+    }
+
+    private void launch(Review p) {
+        Binding b=p.binding;
+        space.verify(b);
+        var script=b.begin()+"run="+p.id+"\nfs="+b.fs()+"\nactor="+b.actor()+"\n"+
+            "dataset="+p.data.id()+"\ndigest="+p.data.sha()+"\ntemplate="+p.draft.template+"\nqueue="+p.draft.queue+"\n"+
+            Datasets.tool("WorkspaceIO")+"checker=$jarfile\n"+Datasets.tool("PilotJob")+"job=$jarfile\n"+
+            "worker="+encode(script("worker.sh").getBytes(UTF_8))+"\nhql="+encode(script("daily.sql").getBytes(UTF_8))+"\n"+
+            script("launch.sh");
+        check("OK".equals(space.client.execute(b.target(),script,60)),"NO_RECEIPT");
+    }
+
+    private List<App> applications(Review plan) {
+        String tag="yp-"+plan.id;
+        var result=new ArrayList<App>();
+        var nodes=space.rm.read(plan.binding.url(),"apps?applicationTags="+tag).path("apps").path("app");
+        for(var node:nodes){
+            String id=node.path("id").asText();
+            if (!id.matches("application_"+plan.binding.cluster()+"_[0-9]+") ||
+                !node.path("user").asText().equals(plan.binding.actor()) ||
+                !node.path("name").asText().equals(tag) ||
+                !Arrays.asList(node.path("applicationTags").asText().split(",")).contains(tag)) continue;
+            result.add(new App(id,node.path("state").asText(),node.path("finalStatus").asText(),
+                node.path("startedTime").asLong(),node.path("finishedTime").asLong(),node.path("progress").asDouble()));
+        }
+        result.sort(Comparator.comparing(App::id));
+        return result;
+    }
+
+    private void reconcile(String id) {
+        Run r;
+        boolean dispatch;
+        synchronized(this) {
+            r=runs.get(id);
+            if (r.ended!=null) return;
+            dispatch="QUEUED".equals(r.state);
+            // A lost receipt must never cause resubmission after restart.
+            if (dispatch) record(r.update("SUBMITTING",r.apps,r.log,"",List.of()));
+        }
+        Review p=r.plan;
+        if (dispatch) { launch(p); return; }
+        Binding b=p.binding;
+        space.verify(b);
+        var apps=applications(p);
+        check(apps.stream().map(App::id).toList().containsAll(r.apps.stream().map(App::id).toList()),"MISSING_APP");
+        String response=space.client.execute(b.target(), b.begin()+"run="+id+"\ncancel="+(r.stopping?"yes":"no")+"\n"+script("inspect.sh"),18);
+        var lines=response.split("\n",-1);
+        var phase=lines[0].split(" ")[0];
+        check(lines.length>=2 && !phase.equals("UNKNOWN"),"NO_RECEIPT");
+        String tail=new String(Base64.getDecoder().decode(lines[1]),UTF_8);
+        if (r.stopping) {
+            for(App app:apps) if(!app.terminal()) {
+                space.client.execute(b.target(), b.begin()+"yarn application -kill "+app.id+" >/dev/null",25);
+            }
+        }
+        boolean active=apps.stream().anyMatch(a->!a.terminal());
+        var state=apps.isEmpty()?"SUBMITTING":apps.stream().anyMatch(a->"ACCEPTED".equals(a.state))?"WAITING":"RUNNING";
+        String issue="";
+        List<String> output=List.of();
+        if (!active && "DONE".equals(phase)) {
+            int needed=p.draft.template.equals("daily")?2:1;
+            if (apps.size()<needed) { state="UNKNOWN"; issue="MISSING_APP"; }
+            else {
+                var bytes=Base64.getDecoder().decode(lines.length>=3?lines[2]:"");
+                output=new String(bytes,UTF_8).lines().sorted().toList();
+                boolean verified=apps.stream().allMatch(a->"SUCCEEDED".equals(a.result)) && output.equals(p.expected.lines());
+                state=verified?"SUCCEEDED":"FAILED";
+                if(!verified) issue="OUTPUT_MISMATCH";
+            }
+        } else if (!active && ("FAILED".equals(phase)||"STOPPED".equals(phase))) {
+            state=("STOPPED".equals(phase)||apps.stream().anyMatch(a->a.state.equals("KILLED")))?"CANCELLED":"FAILED";
+            if ("FAILED".equals(state)) issue="CLIENT_FAILED";
+        } else if (r.stopping) state="STOPPING";
+        synchronized(this) {
+            Run latest=runs.get(id);
+            if (!r.stopping && latest.stopping) return;
+            record(latest.update(state,apps,tail,issue,output));
+        }
+    }
+}

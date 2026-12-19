@@ -1,3 +1,5 @@
+import { templates, templateIds, type Template } from "./demo";
+import { t } from "./locale";
 import { useEffect, useState } from "react";
 import {
   Database,
@@ -67,7 +69,13 @@ export function FilePicker({
     </label>
   );
 }
-export function LiveData({ binding }: { binding: Binding }) {
+export function LiveData({
+  binding,
+  start,
+}: {
+  binding: Binding;
+  start: (template: Template, id: string) => void;
+}) {
   const [files, setFiles] = useState<InputFile[]>([]);
   const [picked, pick] = useState("");
   const [preview, show] = useState<Preview | null>(null);
@@ -261,6 +269,19 @@ export function LiveData({ binding }: { binding: Binding }) {
                 )}
               </p>
             )}
+            <div className="file-actions run-with">
+              {templateIds
+                .filter((id) => templates[id].input === current.kind)
+                .map((id) => (
+                  <button
+                    key={id}
+                    className="primary"
+                    onClick={() => start(id, current.id)}
+                  >
+                    {t(templates[id].label)} ↗
+                  </button>
+                ))}
+            </div>
             <div className="footer">
               <a
                 className="soft"

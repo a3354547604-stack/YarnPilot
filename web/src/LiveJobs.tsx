@@ -1,0 +1,590 @@
+import { useEffect, useState } from "react";
+import {
+  ArrowRight,
+  ChevronRight,
+  Download,
+  FileCheck2,
+  Play,
+  RotateCcw,
+  Square,
+  TerminalSquare,
+  FolderOpen,
+} from "lucide-react";
+import { templates, templateIds, type Template } from "./demo";
+import type { InputFile } from "./LiveData";
+import { api, problem, say as l, type Binding } from "./work";
+import { t } from "./locale";
+type Draft = { name: string; template: Template; input: string; queue: string };
+type Plan = {
+  draft: Draft;
+  id: string;
+  data: InputFile;
+  output: string;
+  binding: Binding;
+  expected: { invalid: number; units: number; cents: number; lines: string[] };
+};
+type Application = {
+  id: string;
+  state: string;
+  result: string;
+  started: number;
+  finished: number;
+  progress: number;
+};
+type Run = {
+  plan: Plan;
+  state: string;
+  stopping: boolean;
+  submitted: string;
+  ended: string | null;
+  apps: Application[];
+  log: string;
+  issue: string;
+  output: string[];
+};
+type Actions = {
+  go: (page: "jobs" | "data" | "runs") => void;
+  binding: Binding;
+  work: ReturnType<typeof useJobs>;
+};
+export function useJobs() {
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [selected, select] = useState("");
+  function choose(template: Template, input = "") {
+    setDraft({
+      template,
+      input,
+      name: t(templates[template].label),
+      queue: "default",
+    });
+  }
+  return { draft, setDraft, selected, select, choose };
+}
+function fields(entries: string[][]) {
+  return (
+    <div className="work-fields">
+      {entries.map(([name, value]) => (
+        <div className="row field" key={name}>
+          <span>{name}</span>
+          <b>{value}</b>
+        </div>
+      ))}
+    </div>
+  );
+}
+const locationName = (b: Binding) =>
+  b.target.mode === "ssh"
+    ? "SSH · " + b.actor + "@" + b.target.host + ":" + b.target.port
+    : l("本地客户端", "Local client") + " · " + b.actor;
+function format(d: InputFile) {
+  return d.name + " · v" + d.version + " · " + d.rows + " " + l("行", "rows");
+}
+function time(value: string | number) {
+  return new Date(value).toLocaleString("sv-SE", { hour12: false });
+}
+export function LiveSetup({ binding, work, go }: Actions) {
+  const [files, setFiles] = useState<InputFile[]>([]);
+  const [busy, setBusy] = useState(true);
+  const [error, fail] = useState("");
+  const [review, setReview] = useState<Plan | null>(null);
+  const { choose, setDraft } = work;
+  const draft = work.draft ?? {
+    name: t("Word count"),
+    template: "wordcount",
+    input: "",
+    queue: "default",
+  };
+  const item = templates[draft.template];
+  const compatible = files.filter((d) => d.kind === item.input);
+  const file =
+    compatible.find((f) => f.id === draft.input) ??
+    (!draft.input ? compatible[0] : undefined);
+  useEffect(() => {
+    api<InputFile[]>("/data")
+      .then(setFiles)
+      .catch((e) => fail(problem(e)))
+      .finally(() => setBusy(false));
+  }, []);
+  function edit(change: Partial<Draft>) {
+    setDraft({ ...draft, ...change });
+    setReview(null);
+  }
+  async function submit() {
+    if (!file || busy) return;
+    fail("");
+    setBusy(true);
+    try {
+      if (!review) {
+        const plan = await api<Plan>("/reviews", "POST", {
+          ...draft,
+          input: file.id,
+        });
+        if (plan.binding.checked !== binding.checked)
+          throw Error("SOURCE_CHANGED");
+        setReview(plan);
+      } else {
+        const run = await api<Run>("/runs/" + review.id, "POST");
+        work.select(run.plan.id);
+        go("runs");
+      }
+    } catch (e) {
+      fail(problem(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="studio-grid live-work">
+      <section className="panel studio" data-glass=".56">
+        <div className="row">
+          <h2>{t("Choose template")}</h2>
+          <span className="badge green">YARN</span>
+        </div>
+        <div className="studio-list">
+          {templateIds.map((id) => (
+            <button
+              key={id}
+              aria-pressed={draft.template === id}
+              disabled={busy}
+              onClick={() => {
+                setReview(null);
+                fail("");
+                choose(id);
+              }}
+            >
+              <span className="studio-icon">
+                <FileCheck2 size={20} />
+              </span>
+              <span>
+                <b>{t(templates[id].label)}</b>
+                <small>
+                  {templates[id].engine} ·{" "}
+                  {files.filter((f) => f.kind === templates[id].input).length}{" "}
+                  {l("份输入", "inputs")}
+                </small>
+              </span>
+              <ChevronRight size={15} />
+            </button>
+          ))}
+        </div>
+        <p>
+          {locationName(binding)}
+          <br />
+          {binding.fs}
+          {binding.target.root}
+        </p>
+        <button className="more" onClick={() => go("data")}>
+          <FolderOpen size={15} />
+          {l("管理 HDFS 输入", "Manage HDFS inputs")}
+        </button>
+      </section>
+      <section className="panel studio" data-glass=".61">
+        <div className="row">
+          <h2>{review ? t("Review settings") : t("New job")}</h2>
+          <span className="badge green">{item.engine}</span>
+        </div>
+        <p>
+          {l(
+            "这将向真实集群提交作业，占用队列资源。",
+            "This runs on the live cluster and uses queue resources.",
+          )}
+        </p>
+        {review ? (
+          <div className="review">
+            {fields([
+              [t("Job name"), review.draft.name],
+              [t("Templates"), t(item.label)],
+              [l("执行端", "Client"), locationName(review.binding)],
+              [l("集群 ID", "Cluster ID"), review.binding.cluster],
+              [t("Queue"), review.draft.queue],
+              [t("Input version"), format(review.data)],
+              ["SHA-256", review.data.sha],
+              [l("输出目录", "Output"), review.output],
+              [
+                l("预计有效计数 / 异常行", "Expected count / rejected"),
+                review.expected.units + " / " + review.expected.invalid,
+              ],
+            ])}
+            <div className="footer">
+              <button
+                className="more"
+                onClick={() => setReview(null)}
+                disabled={busy}
+              >
+                {t("Edit settings")}
+              </button>
+              <button className="primary" onClick={submit} disabled={busy}>
+                <Play size={16} />
+                {l("确认提交到 YARN", "Submit to YARN")}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="studio-controls">
+              <label>
+                {t("Job name")}
+                <input
+                  maxLength={64}
+                  value={draft.name}
+                  disabled={busy}
+                  onChange={(e) => edit({ name: e.target.value })}
+                />
+              </label>
+              <label>
+                {t("Queue")}
+                <input
+                  maxLength={64}
+                  value={draft.queue}
+                  disabled={busy}
+                  onChange={(e) => edit({ queue: e.target.value })}
+                />
+              </label>
+            </div>
+            <div className="studio-controls vertical">
+              <label>
+                {t("Input version")}
+                <select
+                  value={file?.id ?? ""}
+                  disabled={busy}
+                  onChange={(e) => edit({ input: e.target.value })}
+                >
+                  <option disabled value="">
+                    {l("选择兼容版本", "Choose an input")}
+                  </option>
+                  {compatible.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {format(f)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {file ? (
+              <div className="run-source">
+                SHA-256 <code>{file.sha}</code>
+              </div>
+            ) : (
+              !busy && (
+                <button className="soft" onClick={() => go("data")}>
+                  {l("先准备输入数据", "Prepare an input first")}
+                  <ArrowRight size={15} />
+                </button>
+              )
+            )}
+            <div className="footer">
+              <small>
+                {l(
+                  "确认前检查权限、文件摘要和输出路径",
+                  "Checks access, input digest and output path",
+                )}
+              </small>
+              <button
+                className="primary"
+                disabled={!file || busy || !draft.name.trim() || !draft.queue}
+                onClick={submit}
+              >
+                {t("Review job")}
+                <ArrowRight size={16} />
+              </button>
+            </div>
+          </>
+        )}
+        {busy && (
+          <p role="status">{l("正在访问集群…", "Contacting cluster…")}</p>
+        )}
+        {error && <p role="alert">{error}</p>}
+      </section>
+    </div>
+  );
+}
+function stateLabel(state: string) {
+  const names: Record<string, string> = {
+    QUEUED: "待提交",
+    SUBMITTING: "提交中",
+    WAITING: "集群等待",
+    RUNNING: "运行中",
+    STOPPING: "停止中",
+    CANCELLED: "已取消",
+    FAILED: "失败",
+    UNKNOWN: "待核实",
+    SUCCEEDED: "成功",
+  };
+  return l(names[state] ?? state, state);
+}
+function Output({ run }: { run: Run }) {
+  const type = run.plan.draft.template;
+  const money = type === "sales" || type === "daily";
+  const headers = [
+    t(templates[type].key),
+    money ? t("Orders") : t("Count"),
+    ...(money ? [l("金额（分）", "Amount (cents)")] : []),
+  ];
+  const csv = [headers, ...run.output.map((row) => row.split("\t"))]
+    .map((r) =>
+      r
+        .map(
+          (cell) =>
+            '"' +
+            (/^[=+@-]/.test(cell) ? "'" : "") +
+            cell.replaceAll('"', '""') +
+            '"',
+        )
+        .join(","),
+    )
+    .join("\r\n");
+  return (
+    <>
+      <div className="row result-head">
+        <h3>
+          {run.state === "SUCCEEDED"
+            ? l("输出已核验", "Verified output")
+            : l("实际输出", "Observed output")}
+        </h3>
+        <a
+          className="more"
+          href={
+            "data:text/csv;charset=utf-8," + encodeURIComponent("\uFEFF" + csv)
+          }
+          download={type + "-" + run.plan.id + ".csv"}
+        >
+          <Download size={15} />
+          {t("Download CSV")}
+        </a>
+      </div>
+      <p>
+        {l("预期计数", "Expected count")} {run.plan.expected.units} ·{" "}
+        {l("异常行", "Rejected")} {run.plan.expected.invalid}{" "}
+        {money ? " · ¥" + (run.plan.expected.cents / 100).toFixed(2) : ""}
+      </p>
+      <div className="scroll">
+        <table>
+          <thead>
+            <tr>
+              {headers.map((h) => (
+                <th key={h}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {run.output.map((line, index) => (
+              <tr key={index}>
+                {line.split("\t").map((x, i) => (
+                  <td key={i}>{x}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+export function LiveRuns({ work, go }: Actions) {
+  const [runs, show] = useState<Run[] | null>(null);
+  const [error, fail] = useState("");
+  const [stop, ask] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [retry, refresh] = useState(0);
+  const run = runs?.find((r) => r.plan.id === work.selected) ?? runs?.[0];
+  useEffect(() => {
+    let gone = false,
+      timer = 0;
+    async function load() {
+      try {
+        const data = await api<Run[]>("/runs");
+        if (!gone) {
+          show(data);
+          fail("");
+          timer = window.setTimeout(
+            load,
+            data.some((r) => !r.ended) ? 2000 : 9000,
+          );
+        }
+      } catch (e) {
+        if (!gone) {
+          fail(problem(e));
+          timer = window.setTimeout(load, 5000);
+        }
+      }
+    }
+    void load();
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+    };
+  }, [retry]);
+  if (!run)
+    return (
+      <section className="panel studio empty" data-glass=".61">
+        <h2>
+          {error || (runs ? l("还没有真实作业", "No jobs yet") : t("Loading"))}
+        </h2>
+        <p />
+        <button className="primary" onClick={() => go("jobs")}>
+          {t("New job")}
+          <ArrowRight size={15} />
+        </button>
+      </section>
+    );
+  const { plan } = run;
+  const template = templates[plan.draft.template];
+  return (
+    <div className="studio-grid live-work">
+      <section className="panel studio" data-glass=".58">
+        <div className="row">
+          <h2>{l("运行记录", "Job history")}</h2>
+          <span className="studio-count">{runs?.length}</span>
+        </div>
+        <div className="studio-list">
+          {runs?.map((r) => (
+            <button
+              key={r.plan.id}
+              aria-pressed={r.plan.id === plan.id}
+              onClick={() => {
+                ask(false);
+                work.select(r.plan.id);
+              }}
+            >
+              <span className="studio-icon">
+                <TerminalSquare size={19} />
+              </span>
+              <span>
+                <b>{r.plan.draft.name}</b>
+                <small>
+                  {r.plan.binding.target.mode.toUpperCase()} ·{" "}
+                  {stateLabel(r.state)} · {time(r.submitted).slice(5)}
+                </small>
+              </span>
+              <ChevronRight size={15} />
+            </button>
+          ))}
+        </div>
+      </section>
+      <section className="panel studio" data-glass=".62">
+        <div className="row">
+          <h2>{plan.draft.name}</h2>
+          <span
+            role="status"
+            className={
+              "badge " +
+              (run.state === "SUCCEEDED"
+                ? "green"
+                : run.ended || run.issue
+                  ? "amber"
+                  : "blue")
+            }
+          >
+            {stateLabel(run.state)}
+          </span>
+        </div>
+        <p>
+          {t(template.label)} · {locationName(plan.binding)} ·{" "}
+          {plan.draft.queue}
+          <br />
+          {time(run.submitted)} {run.ended && " → " + time(run.ended)}
+        </p>
+        {error && <p role="alert">{error}</p>}
+        {run.issue && (
+          <p role="alert">
+            {run.issue} ·{" "}
+            {run.ended
+              ? l("请查看客户端日志。", "See the client log.")
+              : l(
+                  "正在自动核实，请勿重复提交。",
+                  "Checking automatically. Avoid resubmitting.",
+                )}
+          </p>
+        )}
+        <details>
+          <summary>
+            {l("运行快照", "Run snapshot")} · {plan.id.slice(0, 8)}
+          </summary>
+          {fields([
+            ["ID", plan.id],
+            ["Cluster ID", plan.binding.cluster],
+            [t("Input version"), format(plan.data)],
+            ["SHA-256", plan.data.sha],
+            [l("输出目录", "Output"), plan.output],
+          ])}
+        </details>
+        {run.apps.map((app) => (
+          <div className="run-source" key={app.id}>
+            <a
+              target="_blank"
+              rel="noreferrer"
+              href={plan.binding.url + "/cluster/app/" + app.id}
+            >
+              {app.id} ↗
+            </a>
+            <span>
+              {app.state} ·{" "}
+              {app.finished
+                ? ((app.finished - app.started) / 1000).toFixed(2) + " s"
+                : Math.round(app.progress) + "%"}
+            </span>
+          </div>
+        ))}
+        {run.output.length > 0 && <Output run={run} />}
+        <details>
+          <summary>
+            {l("客户端日志 · 最近 12 KiB", "Client log · last 12 KiB")}
+          </summary>
+          <div className="file-preview">
+            <pre tabIndex={0}>{run.log || "—"}</pre>
+          </div>
+        </details>
+        <div className="footer">
+          <button className="more" onClick={() => refresh((v) => v + 1)}>
+            {l("刷新记录", "Refresh")}
+          </button>
+          {run.ended ? (
+            <button
+              className="primary"
+              onClick={() => {
+                work.setDraft(plan.draft);
+                go("jobs");
+              }}
+            >
+              <RotateCcw size={15} />
+              {l("按原参数重跑", "Run again")}
+            </button>
+          ) : stop ? (
+            <>
+              <button className="more" onClick={() => ask(false)}>
+                {l("取消", "Cancel")}
+              </button>
+              <button
+                className="primary"
+                disabled={sending}
+                onClick={async () => {
+                  setSending(true);
+                  try {
+                    await api("/runs/" + plan.id + "/stop", "POST");
+                    ask(false);
+                    refresh((v) => v + 1);
+                  } catch (e) {
+                    fail(problem(e));
+                  } finally {
+                    setSending(false);
+                  }
+                }}
+              >
+                {l("确认停止关联应用", "Confirm stop")}
+              </button>
+            </>
+          ) : (
+            <button
+              className="soft"
+              disabled={run.stopping}
+              onClick={() => ask(true)}
+            >
+              <Square size={14} />
+              {l("停止作业", "Stop job")}
+            </button>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
