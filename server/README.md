@@ -1,4 +1,4 @@
-# YarnPilot 本机服务 · v0.3.0-alpha.2
+# YarnPilot 本机服务 · v0.3.0-beta.1
 
 在同一进程运行[实验调度器](../docs/architecture/04-系统架构设计.md)，持久化至原作业数据库。每个数据目录同时只启动一个进程。降级前等待所有实验结束，详见[使用指南](QUICKSTART.md)。
 
