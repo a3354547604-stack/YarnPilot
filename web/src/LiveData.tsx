@@ -20,6 +20,7 @@ export type InputFile = {
   rows: number;
   generator: string;
   seed: number | null;
+  expected?: Record<string, { units: number; invalid: number; cents: number }>;
 };
 type Preview = { path: string; sha: string; truncated: boolean; text: string };
 export function useBinding(profile?: string) {
@@ -73,6 +74,8 @@ export function LiveData({ binding }: { binding: Binding }) {
   const [error, fail] = useState("");
   const [busy, setBusy] = useState(true);
   const [kind, setKind] = useState<Dataset>("words");
+  const [rows, setRows] = useState(120);
+  const [seed, setSeed] = useState(42);
   const [file, setFile] = useState<File>();
   const [confirm, setConfirm] = useState("");
   const current = files.find((d) => d.id === picked);
@@ -182,6 +185,42 @@ export function LiveData({ binding }: { binding: Binding }) {
             ? l("上传至 HDFS", "Upload to HDFS")
             : l("写入样例", "Save sample") + " · " + datasets[kind].file}
         </button>
+        {kind !== "words" && (
+          <>
+            <div className="studio-controls">
+              <label>
+                {l("生成行数", "Rows")}
+                <input
+                  type="number"
+                  value={rows}
+                  min="1"
+                  max="40000"
+                  onChange={(e) => setRows(Number(e.target.value))}
+                />
+              </label>
+              <label>
+                {l("随机种子", "Seed")}
+                <input
+                  type="number"
+                  value={seed}
+                  onChange={(e) => setSeed(Number(e.target.value))}
+                />
+              </label>
+            </div>
+            <button
+              className="soft"
+              disabled={busy || rows < 1 || rows > 40000 || !!file}
+              onClick={() =>
+                perform(async () => {
+                  await api("/data/generate", "POST", { rows, kind, seed });
+                  await refresh();
+                })
+              }
+            >
+              {l("生成并写入 HDFS", "Generate in HDFS")}
+            </button>
+          </>
+        )}
         {error && <p role="alert">{error}</p>}
       </section>
       <section className="panel studio" data-glass=".61">
@@ -204,6 +243,13 @@ export function LiveData({ binding }: { binding: Binding }) {
               {current.seed != null ? " · seed " + current.seed : ""} ·{" "}
               {current.rows} {l("行", "rows")}
             </p>
+            {Object.entries(current.expected ?? {}).map(([name, value]) => (
+              <p key={name}>
+                {name} · {l("有效计数", "Count")} {value.units} ·{" "}
+                {l("异常行", "Rejected")} {value.invalid}{" "}
+                {value.cents > 0 ? " · ¥" + (value.cents / 100).toFixed(2) : ""}
+              </p>
+            ))}
             <div className="file-preview">
               <pre tabIndex={0}>{preview.text}</pre>
             </div>

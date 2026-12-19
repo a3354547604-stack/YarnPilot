@@ -15,9 +15,9 @@ import dev.yarnpilot.WorkSpace.Binding;
 final class Datasets {
     static final int MAX = 2097152;
     record Data(String id, String scope, String name, String kind, int version, String sha, int size,
-                int rows, Long seed, String generator, Instant created, boolean deleted) {
+                int rows, Long seed, String generator, Map<String,Samples.Expected> expected, Instant created, boolean deleted) {
         Data removed() {
-            return new Data(id,scope,name,kind,version,sha,size,rows,seed,generator,created,true);
+            return new Data(id,scope,name,kind,version,sha,size,rows,seed,generator,expected,created,true);
         }
     }
     record Upload(String name, String kind, String content) {}
@@ -67,6 +67,12 @@ final class Datasets {
         return all(binding).stream().filter(d -> !d.deleted() && ids.contains(d.id())).toList();
     }
 
+    @PostMapping("/generate")
+    Data generate(@RequestBody Samples.Spec spec) {
+        check(spec.kind()!=null,"BAD_FORMAT");
+        return publish(spec.kind()+(spec.kind().equals("orders")?".csv":".txt"),spec.kind(),Samples.generate(spec),spec.seed());
+    }
+
     @PostMapping
     Data upload(@RequestBody Upload input) {
         check(input.content()!=null && input.content().length()<=2800000,"TOO_LARGE");
@@ -85,7 +91,7 @@ final class Datasets {
         var b=space.require();
         int version=1+all(b).stream().filter(d->d.name().equals(name)).mapToInt(Data::version).max().orElse(0);
         Data d=new Data(id(),b.scope(),name,kind,version,sha(bytes),bytes.length,(int)text.lines().count(),seed,
-            seed==null?"upload":"seed-v1",Instant.now(),false);
+            seed==null?"upload":"seed-v1",Samples.expected(kind,text),Instant.now(),false);
         check("OK".equals(operation(b,"put",d,null,bytes)),"PUBLISH_FAILED");
         store.save("dataset", d.id(), d);
         return d;

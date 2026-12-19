@@ -7,7 +7,7 @@
 - [x] alpha.1 在隔离实验目录执行原生词频对照并记录输出。
 - [x] alpha.2 SSH 身份核对和环境自检。
 - [x] alpha.3 HDFS 文件管理。
-- [ ] alpha.4 数据生成、版本与摘要。
+- [x] alpha.4 数据生成、版本与摘要。
 - [ ] beta.1 网页真实运行 WordCount。
 - [ ] beta.2 作业生命周期、日志与恢复。
 - [ ] beta.3 三个自编 MapReduce 模板。
