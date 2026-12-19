@@ -1,0 +1,1687 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>YarnPilot · α1</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      color-scheme: light;
+      --bg: #f5f7fb;
+      --surface: white;
+      --ink: #17243c;
+      --muted: #586983;
+      --line: #e0e6ef;
+      --blue: #245adb;
+      --tint: #eaf1ff;
+      --green: #07755c;
+      --teal: #0b9e92;
+      --gold: #915200;
+      --red: #b92e40;
+      --violet: #8556d5;
+    }
+    :root.dark {
+      color-scheme: dark;
+      --bg: #0c1321;
+      --surface: #141f31;
+      --ink: #edf3ff;
+      --muted: #a3b2ca;
+      --line: #2a3952;
+      --blue: #83adff;
+      --tint: #20375d;
+      --green: #52dfbc;
+      --teal: #35cbb8;
+      --gold: #ffc66c;
+      --red: #ff8794;
+      --violet: #bfa0ff;
+    }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font:
+        14px/1.5 "Segoe UI",
+        "Microsoft YaHei",
+        sans-serif;
+      font-variant-numeric: tabular-nums;
+      --rail: 216px;
+    }
+    svg {
+      vertical-align: middle;
+      flex: none;
+    }
+    button,
+    select {
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 7px 12px;
+    }
+    button:hover,
+    select:hover {
+      background: var(--tint);
+    }
+    button:focus-visible,
+    select:focus-visible {
+      outline: 3px solid var(--blue);
+      outline-offset: 2px;
+    }
+    aside {
+      position: fixed;
+      inset: 0 auto 0 0;
+      width: var(--rail);
+      background: var(--surface);
+      border-right: 1px solid var(--line);
+      padding: 0 15px 20px;
+      display: flex;
+      flex-direction: column;
+      overflow: auto;
+    }
+    .logo,
+    header,
+    .row,
+    .inline,
+    .nav,
+    .badge {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .logo {
+      font:
+        bold 23px "Segoe UI",
+        sans-serif;
+      letter-spacing: -0.8px;
+      height: 72px;
+      padding-left: 10px;
+    }
+    header,
+    .row {
+      justify-content: space-between;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      min-height: 68px;
+      padding: 12px 30px;
+      flex-wrap: wrap;
+    }
+    main {
+      margin-left: var(--rail);
+    }
+    article {
+      max-width: 1700px;
+      margin: auto;
+      padding: 24px 30px 36px;
+    }
+    .nav {
+      width: 100%;
+      height: 44px;
+      gap: 14px;
+      margin: 4px 0;
+      color: var(--muted);
+      border: 0;
+      font-weight: 500;
+      text-align: left;
+    }
+    .nav.active {
+      color: var(--blue);
+      background: var(--tint);
+      font-weight: 650;
+    }
+    small,
+    .muted,
+    .kicker {
+      color: var(--muted);
+    }
+    small,
+    .kicker {
+      font-size: 12px;
+    }
+    .kicker {
+      margin: 30px 14px 10px;
+      letter-spacing: 1px;
+      font-weight: 600;
+    }
+    .spacer {
+      flex: 1;
+      min-height: 36px;
+    }
+    .foot {
+      border-top: 1px solid var(--line);
+      padding: 18px 12px 0;
+      margin-top: 14px;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 26px;
+      letter-spacing: -0.5px;
+    }
+    h2 {
+      font-size: 16px;
+      font-weight: 650;
+    }
+    .card {
+      border: 1px solid var(--line);
+      background: var(--surface);
+      border-radius: 13px;
+      padding: 20px;
+      min-width: 0;
+      box-shadow: 0 2px 4px #17243c03;
+    }
+    .stats,
+    .charts {
+      display: grid;
+      gap: 16px;
+      margin: 18px 0;
+    }
+    .stats {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .charts {
+      grid-template-columns: 1.98fr 1fr;
+    }
+    .badge {
+      display: inline-flex;
+      font-size: 12px;
+      font-weight: 550;
+      gap: 6px;
+      color: var(--c);
+      background: color-mix(in srgb, var(--c) 9%, var(--surface));
+      border-radius: 6px;
+      padding: 4px 9px;
+      white-space: nowrap;
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+      display: inline-block;
+    }
+    .statIcon {
+      padding: 7px;
+      border-radius: 9px;
+      color: var(--c);
+      background: color-mix(in srgb, var(--c) 10%, var(--surface));
+    }
+    .value {
+      font-size: 32px;
+      font-weight: 650;
+      letter-spacing: -0.7px;
+      line-height: 1.2;
+    }
+    .unit {
+      font-size: 15px;
+      font-weight: 450;
+      color: var(--muted);
+    }
+    .meter {
+      height: 8px;
+      background: var(--bg);
+      border-radius: 4px;
+      margin: 9px 0 4px;
+      overflow: hidden;
+    }
+    .meter div {
+      height: 100%;
+      border-radius: 4px;
+    }
+    .queues {
+      display: grid;
+      gap: 20px;
+      margin-top: 24px;
+    }
+    .tableCard {
+      padding: 0;
+      overflow: hidden;
+    }
+    .tableTitle {
+      padding: 17px 20px;
+    }
+    .scroll {
+      overflow: auto;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      text-align: left;
+      white-space: nowrap;
+    }
+    th,
+    td {
+      padding: 12px 20px;
+      border-top: 1px solid var(--line);
+    }
+    th {
+      font-weight: 500;
+      font-size: 13px;
+      color: var(--muted);
+      background: color-mix(in srgb, var(--surface) 35%, var(--bg));
+    }
+    td:first-child {
+      font-weight: 550;
+    }
+    .label {
+      font:
+        12px Consolas,
+        monospace;
+      color: var(--muted);
+    }
+    .link {
+      color: var(--blue);
+      border: 0;
+      font-size: 13px;
+      padding: 5px;
+    }
+    .notice {
+      border-left: 3px solid var(--c);
+      background: var(--surface);
+      padding: 12px 16px;
+      margin-top: 16px;
+      color: var(--c);
+    }
+    .empty {
+      text-align: center;
+      padding: 48px 15px;
+      color: var(--muted);
+    }
+    .empty h2 {
+      color: var(--ink);
+      margin: 14px;
+    }
+    .legend {
+      font-size: 12px;
+      flex-wrap: wrap;
+      color: var(--muted);
+    }
+    .legend b {
+      width: 18px;
+      border-top: 3px solid var(--blue);
+    }
+    .legend b:last-of-type {
+      border-top: 3px dashed var(--teal);
+    }
+    #trend {
+      height: 210px;
+      margin-top: 18px;
+    }
+    #trend svg {
+      width: 100%;
+      height: 100%;
+    }
+    .spark {
+      width: 32%;
+      max-width: 94px;
+    }
+    @media (max-width: 1190px) {
+      body {
+        --rail: 180px;
+      }
+      .stats,
+      .charts {
+        gap: 10px;
+      }
+      .card:not(.tableCard) {
+        padding: 15px;
+      }
+      article,
+      header {
+        padding-inline: 18px;
+      }
+      .spark {
+        width: 24%;
+      }
+      .value {
+        font-size: 28px;
+      }
+    }
+    @media (max-width: 1020px) {
+      .stats {
+        grid-template-columns: 1fr 1fr;
+      }
+      .charts {
+        grid-template-columns: 1fr;
+      }
+      .row,
+      .inline {
+        flex-wrap: wrap;
+      }
+      .queues {
+        margin-top: 16px;
+      }
+      .spark {
+        width: 32%;
+      }
+    }
+    @media (max-width: 760px) {
+      body {
+        --rail: 0px;
+      }
+      aside {
+        position: static;
+        width: 100%;
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        padding: 6px 12px;
+      }
+      .nav {
+        width: auto;
+        height: 36px;
+        gap: 6px;
+        margin: 0;
+        padding: 5px 8px;
+      }
+      .logo {
+        height: 42px;
+        width: 100%;
+        font-size: 20px;
+      }
+      .spacer,
+      .kicker,
+      .foot {
+        display: none;
+      }
+      article,
+      header {
+        padding: 14px;
+      }
+      .value {
+        font-size: 24px;
+      }
+      .statIcon,
+      .spark {
+        display: none;
+      }
+      .stats {
+        font-size: 13px;
+      }
+      .unit {
+        font-size: 13px;
+      }
+      .card:not(.tableCard) {
+        padding: 13px;
+      }
+      td,
+      th {
+        padding: 10px 14px;
+      }
+    }
+    @media (max-width: 1190px) {
+      th,
+      td {
+        padding-inline: 10px;
+      }
+    }
+    @media (max-width: 760px) {
+      .scroll:has(tr > :nth-child(6)) tr {
+        display: grid;
+        grid-template-columns: 1fr auto;
+      }
+      .scroll:has(tr > :nth-child(6)) thead {
+        display: none;
+      }
+      .scroll:has(tr > :nth-child(6)) tbody {
+        display: block;
+      }
+      .scroll:has(tr > :nth-child(6)) table {
+        display: block;
+      }
+      .scroll:has(tr > :nth-child(6)) tr {
+        border-top: 1px solid var(--line);
+        padding: 10px;
+      }
+      .scroll:has(tr > :nth-child(6)) td {
+        border: 0;
+        padding: 3px 0;
+      }
+      td:nth-child(5):has(.badge) {
+        grid-row: 1;
+        grid-column: 2;
+      }
+      td:has(.label) {
+        grid-column: span 2;
+        grid-row: 2;
+      }
+      td:nth-child(6) {
+        grid-column: span 2;
+      }
+    }
+
+    @font-face {
+      font-family: Geist;
+      src: url(fonts/geist.woff2);
+      font-weight: 100 900;
+    }
+    @font-face {
+      font-family: Mono;
+      src: url(fonts/geist-mono.woff2);
+      font-weight: 100 900;
+    }
+    :root {
+      --blue: #165ee4;
+      --bg: #f0f5fb;
+      --teal: #008c88;
+      --shadow:
+        0 1px 2px #1837610b, 0 6px 16px -7px #22426916,
+        0 14px 38px -20px #28446512;
+    }
+    :root.dark {
+      --shadow: 0 6px 28px #0002, inset 0 1px #ffffff0c;
+      --bg: #0c1422;
+    }
+    .aurora {
+      --blue: #5844e6;
+      --bg: #f2f2fc;
+      --ink: #1c1936;
+      --muted: #615f7b;
+      --line: #e7e7f3;
+      --tint: #eeecff;
+    }
+    .aurora.dark {
+      --blue: #aca1ff;
+      --surface: #19192a;
+      --ink: #f4f3fd;
+      --muted: #afaecb;
+      --bg: #0c0c17;
+      --line: #303046;
+      --tint: #2c294a;
+      --teal: #48d6cb;
+    }
+    body {
+      font-family: Geist, "Microsoft YaHei", sans-serif;
+      min-height: 100vh;
+      background:
+        radial-gradient(
+          ellipse 52% 75% at 5% 0%,
+          color-mix(in srgb, var(--blue) 13%, transparent),
+          transparent
+        ),
+        var(--bg);
+      background-attachment: fixed;
+    }
+    .aurora body {
+      background:
+        radial-gradient(ellipse 54% 83% at 12% 0%, #755aff30, transparent),
+        radial-gradient(ellipse 60% 55% at 98% 12%, #3ecce021, transparent),
+        var(--bg);
+      background-attachment: fixed;
+    }
+    h1,
+    h2 {
+      text-wrap: balance;
+      font-weight: 630;
+    }
+    .logo {
+      font-family: Geist;
+      letter-spacing: -1.2px;
+      font-weight: 710;
+      gap: 7px;
+    }
+    .label {
+      font-family: Mono;
+    }
+    aside,
+    header,
+    dialog {
+      background: color-mix(in srgb, var(--surface) 66%, transparent);
+      backdrop-filter: blur(26px) saturate(155%);
+      border: none;
+      box-shadow:
+        inset 0 1px #ffffff35,
+        var(--shadow);
+      z-index: 2;
+    }
+    aside {
+      z-index: 3;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      gap: 8px;
+    }
+    button,
+    select {
+      border: 0;
+      background: transparent;
+      transition:
+        background 0.16s,
+        transform 0.16s;
+      font-size: 13px;
+    }
+    button:active {
+      transform: scale(0.96);
+    }
+    button:disabled {
+      opacity: 0.55;
+    }
+    .active,
+    select,
+    .choice button.selected {
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+    .choice {
+      background: color-mix(in srgb, var(--muted) 10%, transparent);
+      border-radius: 14px;
+      padding: 4px;
+      display: flex;
+      gap: 3px;
+    }
+    .choice button {
+      border-radius: 10px;
+      font-weight: 560;
+      padding: 6px 11px;
+    }
+    .choice .selected {
+      color: var(--blue);
+    }
+    .card {
+      border: 0;
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+    }
+    .badge {
+      border-radius: 30px;
+    }
+    .aurora .card {
+      border-radius: 20px;
+      background: color-mix(in srgb, var(--surface) 94%, transparent);
+    }
+    .aurora header {
+      max-width: 1360px;
+      margin: 16px auto 0;
+      border-radius: 22px;
+      padding: 10px 16px;
+      box-shadow:
+        inset 0 1px 1px #fff7,
+        inset 0 -1px #bcb4ff26,
+        0 8px 32px #2a22510d;
+    }
+    .aurora main {
+      margin: 0;
+      padding: 0 3.5%;
+    }
+    .aurora article {
+      max-width: 1360px;
+      padding-inline: 0;
+    }
+    .aurora .logo {
+      height: auto;
+      padding-left: 0;
+      font-size: 21px;
+    }
+    .aurora .nav {
+      height: 38px;
+      width: auto;
+      padding: 0 14px;
+      gap: 7px;
+      border-radius: 13px;
+      white-space: nowrap;
+    }
+    nav {
+      display: flex;
+      gap: 4px;
+    }
+    .nav.active {
+      color: var(--blue);
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+    #marker {
+      position: absolute;
+      border-radius: inherit;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+      pointer-events: none;
+      z-index: -1;
+    }
+    .nav {
+      position: relative;
+      border-radius: 11px;
+    }
+    .tools {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .tools button {
+      padding: 8px;
+    }
+    h1 {
+      letter-spacing: -0.8px;
+    }
+    .title {
+      margin-bottom: 18px;
+    }
+    .aurora .title {
+      margin-bottom: 20px;
+    }
+    .aurora .stats {
+      grid-template-columns: 1.15fr 1fr;
+    }
+    .hero {
+      position: relative;
+      overflow: hidden;
+      isolation: isolate;
+      padding: 25px 27px;
+      border-radius: 20px;
+      background: linear-gradient(115deg, #201d51, #41389e 65%, #5443b6);
+      color: white;
+      box-shadow: 0 12px 26px -14px #341ead85;
+    }
+    .hero canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: -1;
+    }
+    .hero small {
+      color: #e5e2ff;
+    }
+    .hero h2 {
+      font-size: 30px;
+      letter-spacing: -1px;
+      margin: 10px 0 30px;
+    }
+    .hero .badge {
+      color: white;
+      background: #ffffff20;
+      box-shadow: inset 0 1px #fff3;
+    }
+    .hero .dot {
+      background: #64efd5;
+      box-shadow: 0 0 10px #42eaca;
+    }
+    .hero .inline {
+      gap: 22px;
+    }
+    .hero strong {
+      font-size: 20px;
+      display: block;
+    }
+    .tiles {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      min-width: 0;
+    }
+    .tiles .card {
+      padding: 14px 18px;
+    }
+    .tiles .statIcon {
+      background: none;
+      padding: 0;
+    }
+    .tiles .value {
+      font-size: 29px;
+    }
+    .tiles .spark {
+      max-width: 80px;
+    }
+    .charts {
+      grid-template-columns: minmax(0, 1.85fr) minmax(305px, 1fr);
+    }
+    #trend {
+      height: 185px;
+      position: relative;
+      cursor: crosshair;
+    }
+    #trend svg {
+      overflow: visible;
+    }
+    .legend {
+      gap: 8px;
+    }
+    .legend b:last-of-type {
+      margin-left: 12px;
+    }
+    #tip {
+      position: absolute;
+      top: 0;
+      pointer-events: none;
+      border-left: 1px dashed var(--muted);
+      height: calc(100% - 24px);
+    }
+    #tip div {
+      position: absolute;
+      top: 0;
+      width: 146px;
+      padding: 12px;
+      border-radius: 13px;
+      background: var(--surface);
+      box-shadow: 0 4px 24px #09113526;
+      font-size: 12px;
+      line-height: 2;
+    }
+    #tip i {
+      position: absolute;
+      left: -5px;
+      width: 9px;
+      height: 9px;
+      border: 2px solid var(--surface);
+      border-radius: 50%;
+    }
+    .queues {
+      gap: 16px;
+      margin-top: 17px;
+    }
+    .donut {
+      display: grid;
+      place-items: center;
+      position: relative;
+      width: 132px;
+      height: 132px;
+      margin: 8px auto;
+    }
+    .donut svg {
+      position: absolute;
+      transform: rotate(-90deg);
+    }
+    .donut strong {
+      font-size: 26px;
+      letter-spacing: -1px;
+    }
+    .donut div {
+      text-align: center;
+    }
+    .meter {
+      height: 7px;
+    }
+    tbody tr:hover {
+      background: var(--tint);
+    }
+    .tableTitle {
+      padding: 14px 20px;
+    }
+    td,
+    th {
+      padding-block: 11px;
+    }
+    td:last-child,
+    th:last-child {
+      text-align: right;
+    }
+    .jobIcon {
+      display: inline-grid;
+      place-items: center;
+      margin-right: 10px;
+      font-weight: 660;
+      font-size: 11px;
+      border-radius: 8px;
+      width: 28px;
+      height: 28px;
+      background: var(--tint);
+      color: var(--blue);
+    }
+    .jobIcon.hive {
+      background: #f4af261c;
+      color: var(--gold);
+    }
+    .ranges button {
+      padding: 4px 8px;
+      font-size: 12px;
+    }
+    .pop {
+      animation: appear 0.33s ease-out backwards;
+      animation-delay: var(--delay);
+    }
+    @keyframes appear {
+      from {
+        opacity: 0;
+        transform: translateY(7px);
+      }
+    }
+    @keyframes roll {
+      from {
+        opacity: 0.35;
+        transform: translateY(7px);
+      }
+    }
+    .value {
+      display: inline-block;
+    }
+    .loading {
+      display: grid;
+      gap: 18px;
+      margin-top: 22px;
+    }
+    .loading div {
+      height: 135px;
+      background: linear-gradient(
+        100deg,
+        var(--surface) 25%,
+        var(--tint),
+        var(--surface) 75%
+      );
+      background-size: 250%;
+      animation: load 1.1s infinite;
+      border-radius: 18px;
+    }
+    @keyframes load {
+      to {
+        background-position: 100%;
+      }
+    }
+    @media (max-width: 1280px) {
+      .aurora .nav {
+        padding: 0 10px;
+      }
+      .aurora .nav svg {
+        display: none;
+      }
+      .choice button {
+        padding-inline: 7px;
+      }
+    }
+    @media (max-width: 1150px) {
+      .aurora nav {
+        order: 3;
+        width: 100%;
+        justify-content: space-around;
+      }
+      .aurora header {
+        gap: 2px;
+      }
+      .hero h2 {
+        margin-bottom: 20px;
+      }
+      .hero {
+        padding: 20px;
+      }
+      .tiles .card {
+        padding: 15px;
+      }
+      .tiles .spark {
+        display: none;
+      }
+    }
+    @media (max-width: 940px) {
+      .charts,
+      .aurora .stats {
+        grid-template-columns: 1fr;
+      }
+      .hero h2 {
+        margin-bottom: 22px;
+      }
+      .tiles .spark {
+        display: block;
+      }
+      .hero {
+        min-height: 180px;
+      }
+      .title {
+        gap: 10px;
+      }
+    }
+    @media (max-width: 760px) {
+      .aurora header {
+        position: static;
+        margin-top: 8px;
+        padding: 10px;
+      }
+      .logo,
+      .aurora .logo {
+        width: auto;
+      }
+      .aurora .nav {
+        font-size: 12px;
+        padding: 6px;
+        height: auto;
+      }
+      .aurora main {
+        padding: 0 12px;
+      }
+      nav {
+        overflow: auto;
+        max-width: 100%;
+      }
+      .aurora nav {
+        justify-content: start;
+      }
+      .hero {
+        padding: 18px;
+      }
+      .hero h2 {
+        font-size: 25px;
+      }
+      .tools {
+        gap: 1px;
+      }
+      .title {
+        align-items: start;
+      }
+      .tiles .spark {
+        display: none;
+      }
+      .tiles {
+        gap: 10px;
+      }
+      .tiles .value {
+        font-size: 23px;
+      }
+      .tiles .card {
+        padding: 12px;
+      }
+      .tiles .muted {
+        font-size: 12px;
+      }
+      .inline {
+        gap: 7px;
+      }
+      .title small {
+        font-size: 11px;
+      }
+      .jobIcon {
+        display: none;
+      }
+      .aurora header .tools {
+        justify-content: space-between;
+        width: 100%;
+      }
+      header {
+        position: static;
+      }
+      .choice button,
+      select {
+        font-size: 12px;
+      }
+      h1 {
+        font-size: 23px;
+      }
+      .card h2 {
+        font-size: 15px;
+      }
+      .stats .card {
+        overflow: hidden;
+      }
+      .tools button {
+        padding: 7px;
+      }
+      .hero .inline {
+        gap: 16px;
+      }
+    }
+    .hero {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .hero h2 {
+      margin: 10px 0 26px;
+    }
+    .hero .inline {
+      gap: 16px;
+    }
+    .hero .inline:first-of-type {
+      gap: 9px;
+    }
+    .hero .inline:last-child {
+      gap: 26px;
+    }
+    .hero::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, #201d5145, transparent 56%);
+      z-index: -1;
+    }
+    .aurora header {
+      top: 8px;
+    }
+    .aurora .queues {
+      font-size: 13px;
+    }
+    .donut {
+      margin: 5px auto;
+    }
+    .aurora .title {
+      margin-bottom: 16px;
+    }
+    .card h2 {
+      font-weight: 620;
+    }
+    .statIcon {
+      display: inline-flex;
+    }
+    .nav {
+      isolation: isolate;
+    }
+    @media (max-width: 760px) {
+      .hero .inline:last-child {
+        gap: 12px;
+      }
+      .hero small {
+        font-size: 11px;
+      }
+      .hero h2 {
+        margin: 8px 0 22px;
+      }
+      .hero {
+        min-height: 172px;
+      }
+      .hero strong {
+        font-size: 17px;
+      }
+      .hero canvas {
+        width: 78%;
+        left: 22%;
+      }
+      .aurora .nav {
+        flex-shrink: 0;
+      }
+    }
+    #trend:focus-visible {
+      outline: 2px solid var(--blue);
+      outline-offset: 5px;
+      border-radius: 6px;
+    }
+    #tip {
+      z-index: 1;
+    }
+    @media (max-width: 370px) {
+      .tools .choice button {
+        padding: 5px;
+      }
+      .tools button,
+      select {
+        padding: 5px;
+      }
+      .hero .inline:last-child {
+        gap: 8px;
+      }
+      .hero small {
+        font-size: 10px;
+      }
+      .hero canvas {
+        width: 66%;
+        left: 34%;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+  </style>
+  <body>
+    <aside></aside>
+    <main>
+      <header></header>
+      <article></article>
+    </main>
+    <script>
+      const paths = {
+        grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+        jobs: "M4 4h16v16H4zM8 9h8M8 14h8",
+        nodes: "M3 3h18v7H3zM3 14h18v7H3zM7 6.5h.2M7 17.5h.2",
+        queue: "M3 6h18M3 12h14M3 18h10",
+        settings:
+          "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h9M17 18h3M13 4h4v4h-4zM7 10h4v4H7zM13 16h4v4h-4z",
+        chip: "M5 5h14v14H5zM9 9h6v6H9zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3",
+        memory:
+          "M2 5h20v12H2zM6 9v4M10 9v4M14 9v4M18 9v4M5 17v3M10 17v3M15 17v3M20 17v3",
+        play: "M9 7l8 5-8 5zM22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0",
+        moon: "M20 15A9 9 0 0 1 9 3a9.4 9.4 0 1 0 11 12Z",
+        sun: "M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1 1M18 18l1 1M5 19l1-1M18 6l1-1",
+        layers: "M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5",
+      };
+      const icon = (name) =>
+        `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
+      const badge = (label, color) =>
+        `<span class="badge" style="--c:var(--${color})"><i class="dot"></i>${label}</span>`;
+      let english = false,
+        dark = location.hash !== "ice",
+        page = 0,
+        state = 0;
+      const t = (cn, en) => (english ? en : cn);
+      const labels = () => [
+        t("集群概览", "Overview"),
+        t("作业列表", "Applications"),
+        t("节点监控", "Nodes"),
+        t("队列监控", "Queues"),
+        t("系统设置", "Settings"),
+      ];
+      const cpu = [
+        25, 25, 31.25, 31.25, 37.5, 50, 50, 56.25, 50, 50, 43.75, 43.75, 31.25,
+        31.25, 37.5, 56.25, 56.25, 68.75, 75, 75, 62.5, 68.75, 68.75, 56.25, 50,
+        50, 37.5, 37.5, 50, 56.25, 62.5,
+      ];
+      const memory = [
+        37.5, 37.5, 40, 45, 49, 58, 58, 65, 62, 62, 55, 55, 46, 44, 48, 64, 68,
+        78, 84, 82, 78, 76, 76, 70, 62, 62, 53, 51, 58, 65, 70,
+      ];
+      const time = "14:30:00";
+      function line(data, width, height, color, id, dashed = false) {
+        const coords = data.map((value, i) => [
+          (i * width) / (data.length - 1),
+          height * (1 - value / 100),
+        ]);
+        const d = "M" + coords.map((point) => point.join(",")).join(" L");
+        return `<defs><linearGradient id="${id}" x2="0" y2="1"><stop stop-color="var(--${color})" stop-opacity=".16"/><stop offset="1" stop-color="var(--${color})" stop-opacity=".01"/></linearGradient></defs>
+    <path d="${d} V${height} H0Z" fill="url(#${id})"/>
+    <path d="${d}" stroke="var(--${color})" fill="none" stroke-width="2.3" stroke-linejoin="round" ${dashed ? 'stroke-dasharray="6 4"' : ""}/>`;
+      }
+      const queues = [
+        ["production", 24, 20],
+        ["analytics", 10, 8],
+        ["default", 6, 0],
+      ];
+      function stats() {
+        const cards = [
+          [
+            t("活跃节点", "Active nodes"),
+            "4",
+            "/ 4",
+            "nodes",
+            "green",
+            [76, 76, 76, 76, 76, 76, 76, 76],
+          ],
+          [
+            t("运行中应用", "Running apps"),
+            state === 1 ? 0 : 6,
+            "",
+            "play",
+            "violet",
+            [12, 12, 25, 25, 53, 53, 38, 38, 63, 63, 75],
+          ],
+          [
+            t("已分配 vCore", "Allocated vCores"),
+            state === 1 ? 0 : 10,
+            "/ 16",
+            "chip",
+            "blue",
+            cpu,
+          ],
+          [
+            t("已分配内存", "Allocated memory"),
+            state === 1 ? 0 : 28,
+            "/ 40 GiB",
+            "memory",
+            "teal",
+            memory,
+          ],
+        ];
+        return (
+          '<div class="stats">' +
+          cards
+            .map(
+              ([title, value, unit, symbol, color, series], i) => `
+  <section class="card"><div class="row"><span class="muted">${title}</span><span class="statIcon" style="--c:var(--${color})">${icon(symbol)}</span></div>
+  <div class="row" style="margin-top:15px"><div><span class="value">${value}</span> <span class="unit">${unit}</span></div>
+  <svg class="spark" viewBox="-2 -4 90 42">${line(i && state === 1 ? series.map(() => 0) : series, 86, 36, color, "mini" + i)}</svg></div></section>`,
+            )
+            .join("") +
+          "</div>"
+        );
+      }
+      let aurora = location.hash !== "ice",
+        range = 30;
+      let reduced = () => matchMedia("(prefers-reduced-motion:reduce)").matches;
+      const source = () => badge(t("模拟数据", "Mock data"), "violet");
+      const logoMark = `<svg width="36" height="36" viewBox="0 0 40 40"><path d="M2 6h11l8 13-5 8z" fill="#35c3e8"/><path d="M19 20 29 4h10L20 36H9z" fill="var(--blue)"/><path d="M16 27 21 19 13 6z" fill="#7474fc"/></svg>`;
+      function paintWave() {
+        const canvas = document.querySelector("canvas");
+        if (!canvas) return;
+        const w = canvas.clientWidth,
+          h = canvas.clientHeight,
+          ctx = canvas.getContext("2d");
+        canvas.width = w * 2;
+        canvas.height = h * 2;
+        ctx.scale(2, 2);
+        const glow = ctx.createRadialGradient(
+          w * 0.78,
+          h * 0.38,
+          0,
+          w * 0.78,
+          h * 0.38,
+          w * 0.42,
+        );
+        glow.addColorStop(0, "#a681ff85");
+        glow.addColorStop(1, "#6954e400");
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, w, h);
+        for (let i = 1; i < 160; i++) {
+          const x = w * (0.38 + (0.62 * ((i * 31) % 157)) / 157),
+            y = (h * ((i * i * 17) % 163)) / 163;
+          ctx.fillStyle = "rgba(255,255,255," + (i % 8) / 15 + ")";
+          ctx.beginPath();
+          ctx.arc(x, y, i % 13 === 0 ? 1.3 : 0.55, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        for (let family = 0; family < 2; family++) {
+          for (let i = 0; i < 80; i++) {
+            const f = i / 80;
+            const g = ctx.createLinearGradient(w * 0.2, 0, w, 0);
+            g.addColorStop(0, "#9786ff00");
+            g.addColorStop(0.3, "#c0b8ff04");
+            g.addColorStop(0.67, family ? "#ddd5ff52" : "#87edff7a");
+            g.addColorStop(1, family ? "#bb83ff55" : "#74a2ff65");
+            ctx.strokeStyle = g;
+            ctx.lineWidth = 0.72;
+            ctx.beginPath();
+            ctx.moveTo(w * 0.2, h * (0.68 + f * 0.18));
+            if (family)
+              ctx.bezierCurveTo(
+                w * 0.65,
+                h * (1.12 - f * 0.97),
+                w * 0.72,
+                h * (0.01 + f * 0.6),
+                w * 1.03,
+                h * (0.5 + f * 0.34),
+              );
+            else
+              ctx.bezierCurveTo(
+                w * 0.58,
+                h * (0.2 + f * 0.78),
+                w * 0.68,
+                h * (1.48 - f * 0.5),
+                w * 1.03,
+                h * (-0.23 + f * 0.7),
+              );
+            ctx.stroke();
+          }
+        }
+        // Layered isometric cluster mark, anchored to the right of the metric labels.
+        ctx.save();
+        ctx.translate(w * 0.763, h * 0.48);
+        const scale = Math.min(h / 220, w / 595);
+        ctx.scale(scale, scale);
+        for (let i = 2; i >= 0; i--) {
+          ctx.save();
+          ctx.translate(0, i * 25 - 29);
+          ctx.scale(1, 0.52);
+          ctx.rotate(Math.PI / 4);
+          const glass = ctx.createLinearGradient(-52, 50, 45, -52);
+          glass.addColorStop(0, i === 0 ? "#c7eaff" : "#8783f3");
+          glass.addColorStop(0.55, i === 0 ? "#9384ff" : "#5945d6");
+          glass.addColorStop(1, "#493bafd9");
+          ctx.beginPath();
+          ctx.roundRect(-52, -52, 104, 104, 17);
+          ctx.fillStyle = glass;
+          ctx.shadowColor = "#130d7faa";
+          ctx.shadowBlur = 24;
+          ctx.shadowOffsetY = 18;
+          ctx.fill();
+          ctx.shadowColor = "transparent";
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = "#def6ffcd";
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.translate(0, -29);
+        ctx.scale(1, 0.55);
+        ctx.rotate(-Math.PI / 4);
+        ctx.fillStyle = "#f5fbff";
+        ctx.fill(new Path2D("M-27 -18H-11L0 -2L11 -18H27L7 9V24H-7V9Z"));
+        ctx.restore();
+      }
+      function metrics() {
+        const basic = stats();
+        if (!aurora) return basic;
+        const sample = state === 1;
+        return `<div class="stats"><div class="hero"><canvas aria-hidden="true"></canvas>
+ <div class="inline">${icon("layers")}<small>${t("当前集群", "Active cluster")}</small></div>
+ <h2>lab-hadoop</h2>
+ <div class="inline"><div><small>${t("节点在线率", "Nodes online")}</small><strong>100%</strong></div>
+ <div><small>${t("等待中", "Pending")}</small><strong>${sample ? 0 : 1}</strong></div>
+ <div><small>${t("队列数", "Queues")}</small><strong>3</strong></div></div></div>
+ ${basic.replace('class="stats"', 'class="tiles"')}</div>`;
+      }
+      function samples() {
+        const pick = (data) =>
+          state === 1 ? Array(range + 1).fill(0) : data.slice(-range - 1);
+        return [pick(cpu), pick(memory)];
+      }
+      function drawChart() {
+        const chart = document.querySelector("#trend");
+        if (!chart || !chart.clientWidth) return;
+        const width = chart.clientWidth - 62,
+          height = chart.clientHeight - 34;
+        const [cores, mem] = samples();
+        let grid = "";
+        for (let i = 0; i <= 4; i++) {
+          const y = (height * i) / 4;
+          grid += `<path d="M0 ${y}h${width}" stroke="var(--line)" stroke-dasharray="4 4"/><text x="-9" y="${y + 4}" text-anchor="end">${100 - i * 25}%</text>`;
+        }
+        const divisions =
+          range === 5 ? 5 : width < 410 ? 3 : range === 30 ? 6 : 5;
+        for (let i = 0; i <= divisions; i++) {
+          const mins = Math.round(30 - range + (i * range) / divisions);
+          grid += `<text x="${((mins - 30 + range) * width) / range}" y="${height + 24}" text-anchor="middle">14:${String(mins).padStart(2, "0")}</text>`;
+        }
+        chart.innerHTML = `<svg><g transform="translate(40 9)" fill="var(--muted)" font-size="11">${grid}${line(cores, width, height, "blue", "cpu")}${line(mem, width, height, "teal", "mem", true)}</g></svg><div hidden id="tip"></div>`;
+        let index = range;
+        const tip = chart.querySelector("#tip");
+        function show(i) {
+          index = Math.max(0, Math.min(i, range));
+          const x = 40 + (index * width) / range;
+          tip.hidden = false;
+          tip.style.left = x + "px";
+          const stamp = "14:" + String(30 - range + index).padStart(2, "0");
+          chart.setAttribute("aria-valuenow", index);
+          chart.setAttribute(
+            "aria-valuetext",
+            stamp +
+              " vCore " +
+              cores[index] +
+              "% " +
+              t("内存", "Memory") +
+              " " +
+              mem[index] +
+              "%",
+          );
+          tip.innerHTML = `<i style="background:var(--blue);top:${5 + height * (1 - cores[index] / 100)}px"></i><i style="background:var(--teal);top:${5 + height * (1 - mem[index] / 100)}px"></i>
+   <div style="left:${Math.max(-x, Math.min(x > width * 0.5 ? -155 : 10, chart.clientWidth - x - 146))}px">${stamp} UTC+8<br><b style="color:var(--blue)">vCore · ${cores[index]}%</b><br>${t("内存", "Memory")} · ${mem[index]}%</div>`;
+        }
+        chart.onpointermove = (e) =>
+          show(
+            Math.round(
+              ((e.clientX - chart.getBoundingClientRect().left - 40) * range) /
+                width,
+            ),
+          );
+        chart.onpointerleave = () => {
+          if (document.activeElement !== chart) tip.hidden = true;
+        };
+        chart.onblur = () => (tip.hidden = true);
+        chart.onfocus = () => show(index);
+        chart.onkeydown = (e) => {
+          if (e.key === "Escape") tip.hidden = true;
+          if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
+            e.preventDefault();
+            show(index + (e.key === "ArrowLeft" ? -1 : 1));
+          }
+        };
+      }
+      function distribution() {
+        if (!aurora) return "";
+        let start = 0;
+        const slices = [20, 8, 0]
+          .map((used, i) => {
+            const length = state === 1 ? 0 : (used / 40) * 100;
+            const arc = length
+              ? `<circle cx="66" cy="66" r="56" fill="none" stroke="var(--${["blue", "teal", "violet"][i]})" stroke-width="13" pathLength="100" stroke-dasharray="${length - 0.6} 100" stroke-dashoffset="${-start}"/>`
+              : "";
+            start += length;
+            return arc;
+          })
+          .join("");
+        return `<div class="donut"><svg width="132" height="132"><circle cx="66" cy="66" r="56" fill="none" stroke="var(--line)" stroke-width="13"/>${slices}</svg><div><strong>${state === 1 ? 0 : 70}%</strong><br><small>${t("已分配", "Allocated")}</small></div></div><center><small>${t("可用内存", "Available")} · ${state === 1 ? 40 : 12} GiB</small></center>`;
+      }
+      function charts() {
+        const colors = ["blue", "teal", "violet"];
+        return `<div class="charts"><section class="card">
+ <div class="row"><h2>${t("资源分配趋势", "Resource allocation")}</h2><div class="choice ranges">${[5, 15, 30].map((n) => `<button class="${range === n ? "selected" : ""}" onclick="range=${n};render()">${n}m</button>`).join("")}</div></div>
+ <div class="inline legend" style="margin:9px 0"><b></b>vCore <strong>${state === 1 ? 0 : 62.5}%</strong><b></b>${t("内存", "Memory")} <strong>${state === 1 ? 0 : 70}%</strong></div>
+ <div id="trend" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="${range}" aria-valuenow="${range}" aria-label="${t("按方向键查看趋势", "Explore samples with arrow keys")}"></div></section>
+ <section class="card"><div class="row"><h2>${t("队列内存分配", "Queue memory")}</h2><button class="link" onclick="navigate(3)">${t("查看队列", "Queues")} →</button></div>
+ ${distribution()}
+ <div class="queues" style="${aurora ? "gap:8px;margin-top:8px" : ""}">${queues
+   .map(([name, total, used], i) => {
+     const actual = state === 1 ? 0 : used;
+     const color = "var(--" + colors[i] + ")";
+     return `<div><div class="row"><span class="inline"><i class="dot" style="color:${color}"></i>${name}</span><span><b>${actual}</b> <span class="muted">/ ${total} GiB</span></span></div>
+   ${aurora ? "" : `<div class="meter"><div style="width:${(actual / total) * 100}%;background:${color}"></div></div><small>${t("已分配", "Allocated")} ${Math.round((actual / total) * 100)}%</small>`}</div>`;
+   })
+   .join("")}</div></section></div>`;
+      }
+      function table(title, headers, rows, preview = false) {
+        return `<section class="card tableCard"><div class="row tableTitle"><h2>${title}</h2>${preview ? `<button class="link" onclick="navigate(1)">${t("查看全部", "View all")} →</button>` : ""}</div>
+ ${
+   rows.length
+     ? `<div class="scroll"><table><thead><tr>${headers.map((h) => "<th>" + h + "</th>").join("")}</tr></thead>
+ <tbody>${rows.map((row) => "<tr>" + row.map((cell) => "<td>" + cell + "</td>").join("") + "</tr>").join("")}</tbody></table></div>`
+     : `<div class="empty">${icon("jobs")}<h2>${t("暂无应用", "No applications")}</h2>${t("当前时间范围内没有作业记录。", "No jobs in this time range.")}</div>`
+ }</section>`;
+      }
+      function apps(preview) {
+        const tasks = [
+          "OrderAggregation",
+          "AccessLogAnalysis",
+          "SalesByCategory",
+          "SearchWordCount",
+          "RevenueDaily",
+          "ProductViews",
+          "SessionCount",
+          "VisitsByHour",
+          "SalesWeekly",
+        ];
+        const statuses = [
+          badge(t("运行中", "Running"), "blue"),
+          badge(t("等待中", "Pending"), "gold"),
+          badge(t("失败", "Failed"), "red"),
+          badge(t("成功", "Succeeded"), "green"),
+        ];
+        const rows = tasks
+          .slice(0, preview ? 4 : 9)
+          .map((name, i) => [
+            '<span class="jobIcon ' +
+              (i % 4 === 0 ? "hive" : "") +
+              '">' +
+              (i % 4 === 0 ? "H" : "MR") +
+              "</span>" +
+              name,
+            '<span class="label">application_1765792800000_00' +
+              (48 - i) +
+              "</span>",
+            i % 4 === 0 ? "Hive" : "MapReduce",
+            queues[[0, 1, 0, 2, 0, 1, 0, 1, 0][i]][0],
+            statuses[[0, 0, 1, 2, 0, 0, 0, 0, 3][i]],
+            [
+              "02:18",
+              "03:42",
+              "04:01",
+              "00:12",
+              "05:40",
+              "06:44",
+              "07:13",
+              "09:21",
+              "08:39",
+            ][i],
+          ]);
+        return table(
+          t("最近应用", "Recent applications"),
+          [
+            t("应用名称", "Name"),
+            "Application ID",
+            t("类型", "Type"),
+            t("队列", "Queue"),
+            t("状态", "Status"),
+            t("耗时", "Elapsed") + " (mm:ss)",
+          ],
+          state === 1 ? [] : rows,
+          preview,
+        );
+      }
+      function section() {
+        if (page === 4)
+          return `<section class="card"><h2>${t("设计稿预览", "Design preview")}</h2>
+ ${[
+   [t("示例集群", "Sample cluster"), "lab-hadoop"],
+   [t("来源", "Source"), t("模拟数据", "Mock data")],
+   [t("时区", "Time zone"), "UTC+8"],
+   [t("界面语言", "Language"), t("中文", "English")],
+   [t("主题", "Theme"), dark ? t("深色", "Dark") : t("浅色", "Light")],
+ ]
+   .map(
+     ([key, val]) =>
+       `<div class="row" style="border-top:1px solid var(--line);padding:20px 0;margin-top:10px">${key}<strong>${val}</strong></div>`,
+   )
+   .join("")}</section>`;
+        if (state === 3)
+          return `<section class="card empty">${icon("layers")}<h2>${t("无法连接集群", "Cluster unreachable")}</h2>${t("未收到有效响应，请检查 ResourceManager 地址和网络。", "No response. Check the ResourceManager address and network.")}</section>`;
+        if (page === 0) return metrics() + charts() + apps(true);
+        if (page === 1) return apps(false);
+        if (page === 2)
+          return table(
+            t("工作节点", "Worker nodes"),
+            [
+              t("节点", "Node"),
+              t("状态", "Status"),
+              t("已分配内存", "Allocated memory"),
+              t("已分配 vCore", "Allocated vCores"),
+            ],
+            [8, 8, 6, 6].map((used, i) => [
+              "worker-0" + (i + 1),
+              badge(t("正常", "Healthy"), "green"),
+              (state === 1 ? 0 : used) + " / 10 GiB",
+              (state === 1 ? 0 : [3, 3, 2, 2][i]) + " / 4",
+            ]),
+          );
+        return table(
+          t("容量与分配", "Capacity and allocation"),
+          [
+            t("队列", "Queue"),
+            t("内存配额", "Memory quota"),
+            t("已分配", "Allocated"),
+            t("运行中", "Running"),
+            t("等待中", "Pending"),
+          ],
+          queues.map(([name, total, used], i) => [
+            name,
+            total + " GiB",
+            (state === 1 ? 0 : used) + " GiB",
+            state === 1 ? 0 : [3, 3, 0][i],
+            state === 1 ? 0 : [1, 0, 0][i],
+          ]),
+        );
+      }
+      function navigate(i) {
+        const previous = document
+          .querySelector(".nav.active")
+          .getBoundingClientRect();
+        page = i;
+        render(true);
+        const active = document.querySelector(".nav.active");
+        const next = active.getBoundingClientRect();
+        if (!reduced()) {
+          const marker = document.createElement("div");
+          marker.id = "marker";
+          active.style.background = "transparent";
+          active.style.boxShadow = "none";
+          active.append(marker);
+          marker.animate(
+            [
+              {
+                transform:
+                  "translate(" +
+                  (previous.x - next.x) +
+                  "px," +
+                  (previous.y - next.y) +
+                  "px)",
+              },
+              { transform: "none" },
+            ],
+            { duration: 260, easing: "ease-out" },
+          );
+        }
+        active.focus({ preventScroll: true });
+        window.scrollTo(0, 0);
+      }
+      function setMode(next) {
+        aurora = next;
+        history.replaceState(null, "", next ? "#aurora" : "#ice");
+        render(true);
+      }
+      function toggleTheme() {
+        dark = !dark;
+        if (document.startViewTransition && !reduced())
+          document.startViewTransition(() => render());
+        else render();
+      }
+      function render(enter = false) {
+        const root = document.documentElement;
+        root.classList.toggle("aurora", aurora);
+        root.classList.toggle("dark", dark);
+        root.lang = t("zh-CN", "en");
+        const brand = `<div class="logo">${logoMark}YarnPilot</div>`;
+        const nav = (i) =>
+          `<button class="nav ${page === i ? "active" : ""}" aria-current="${page === i ? "page" : "false"}" onclick="navigate(${i})">${icon(["grid", "jobs", "nodes", "queue", "settings"][i])}${labels()[i]}</button>`;
+        const sidebar = document.querySelector("aside");
+        sidebar.style.display = aurora ? "none" : "flex";
+        sidebar.innerHTML = aurora
+          ? ""
+          : brand +
+            `<div class="kicker">${t("工作区", "WORKSPACE")}</div>${nav(0)}${nav(1)}
+ <div class="kicker">${t("集群资源", "RESOURCES")}</div>${nav(2)}${nav(3)}
+ <div class="spacer"></div>${nav(4)}<div class="foot"><small>YarnPilot · v0.1-alpha.1</small></div>`;
+        const states = [
+          t("在线", "Online"),
+          t("空闲", "Idle"),
+          t("采集过期", "Stale"),
+          t("离线", "Offline"),
+          t("加载中", "Loading"),
+        ];
+        document.querySelector("header").innerHTML = `
+ ${
+   aurora
+     ? brand +
+       "<nav>" +
+       labels()
+         .map((_, i) => nav(i))
+         .join("") +
+       "</nav>"
+     : '<div class="inline">' +
+       icon("layers") +
+       "<b>lab-hadoop</b>" +
+       source() +
+       "</div>"
+ }
+ <div class="tools">
+ <div class="choice"><button class="${aurora ? "" : "selected"}" onclick="setMode(false)">A · ${t("冰川", "Ice")}</button><button class="${aurora ? "selected" : ""}" onclick="setMode(true)">B · ${t("极光", "Aurora")}</button></div>
+ <select aria-label="${t("预览状态", "Preview state")}" onchange="state=this.selectedIndex;render(true)">${states.map((s, i) => `<option ${i === state ? "selected" : ""}>${s}</option>`).join("")}</select>
+ <button onclick="english=!english;render()">${t("EN", "中文")}</button>
+ <button aria-label="${t("切换主题", "Toggle theme")}" onclick="toggleTheme()">${icon(dark ? "sun" : "moon")}</button></div>`;
+        document.querySelector("article").innerHTML =
+          `<div class="row title"><div class="inline"><h1>${labels()[page]}</h1>${badge(states[state], ["green", "green", "gold", "red", "blue"][state])}${aurora ? source() : ""}</div>
+ <small>${state >= 3 ? t("无有效采样", "No samples") : t("最后采样", "Last sample") + " " + time + " UTC+8"}</small></div>
+ ${state === 2 ? `<div class="notice" style="--c:var(--gold);margin-bottom:16px">${t("连续 3 次采样失败，以下为最后一次有效数据。", "Three missed samples. Showing the last available data.")}</div>` : ""}
+ ${state === 4 && page !== 4 ? '<div class="loading"><div></div><div></div><div></div></div>' : section()}`;
+        paintWave();
+        drawChart();
+        if (enter && !reduced()) {
+          document.querySelectorAll(".hero,.card").forEach((el, i) => {
+            el.style.setProperty("--delay", i * 38 + "ms");
+            el.classList.add("pop");
+          });
+          document.querySelectorAll(".value").forEach((el, i) => {
+            const end = Number(el.textContent);
+            if (end === 0) return;
+            let start;
+            function roll(at) {
+              if (!start) start = at;
+              const progress = Math.min(1, (at - start) / 480);
+              el.textContent = Math.round(end * (1 - (1 - progress) ** 3));
+              if (progress < 1) requestAnimationFrame(roll);
+            }
+            requestAnimationFrame(roll);
+          });
+        }
+      }
+      let lastWidth = window.innerWidth;
+      window.addEventListener("resize", () => {
+        if (window.innerWidth === lastWidth) return;
+        lastWidth = window.innerWidth;
+        paintWave();
+        drawChart();
+      });
+      render(true);
+    </script>
+  </body>
+</html>
