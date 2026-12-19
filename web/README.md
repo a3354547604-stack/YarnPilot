@@ -1,4 +1,4 @@
-# YarnPilot Web · v0.3.0-alpha.1
+# YarnPilot Web · v0.3.0-alpha.2
 
 启用作业客户端后进入[性能实验](http://127.0.0.1:8080/?source=live#experiments)。保存方案只读取并核对输入，确认启动才真实提交。历史详情使用 `?source=live&experiment=编号#experiments`。浏览器演练不生成性能结果。运行 `npm run test:settings` 时用隔离的浏览器响应验证复核、停止、刷新和复制。
 
