@@ -6,7 +6,7 @@
 
 - 单用户 Web，默认本机访问。只保留概览、作业列表、节点、队列和设置五个入口。
 - 先用同一份数据契约接模拟与实时数据。实时版只依赖可访问的 YARN 查询服务。HDFS、Hive、HBase、SSH 作业执行和 AI 按后续路线分别接入。
-- SQLite 保存连接元数据、主题和语言偏好。前端采用 React、TypeScript、Vite、Tailwind、shadcn/ui、i18next 和 ECharts。后端采用 Java、Spring Boot。版本号在初始化时按本机及依赖兼容性锁定。
+- SQLite 保存连接元数据、主题和语言偏好。前端采用 React、TypeScript、Vite、Tailwind CSS、i18next 和 ECharts。山湖界面的材质和动效由项目内的 React 组件、WebGL 2 与 CSS 实现，原计划的 shadcn/ui 未引入。后端采用 Java、Spring Boot。版本号在初始化时按本机及依赖兼容性锁定。
 - 默认按 5 秒刷新，连续三个周期没有有效样本显示过期。保留最后有效时间和来源，切换数据源时清空旧视图。
 
 ## 六个检查点

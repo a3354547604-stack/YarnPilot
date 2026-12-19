@@ -4,6 +4,8 @@
 
 实测环境见 [WSL Docker 演示集群](lab/README.md)。启动后点「查看实时监控」，或打开 [实时概览](http://127.0.0.1:8080/?source=live#overview)。保持页面开启，在仓库根目录的 WSL 终端执行 `bash lab/cluster.sh job`，观察 default 队列、两个工作节点和 WordCount 的资源变化。点击「打开原生 YARN」对照集群 ID 和应用 ID。
 
+本版使用单个已保存连接，最多显示 YARN 本次返回的 100 项应用。趋势仅保留当前页面会话近 30 分钟。真实集群的作业由外部 Hadoop 客户端提交。已测环境、异常恢复及限制见 [v0.1 验收记录](plans/v0.1/ACCEPTANCE.md)。
+
 仅演示监控交互时可使用 [离线预览](web/README.md)。先选「设置 → 队列积压 → 前往概览」，再点 production 查看等待应用。
 
 [山湖版界面预览](docs/design/index.html) 可在本地浏览器中打开。试着按住顶部选中项左右拖动，再点月亮切换明暗。右上角「玻璃调节」可以调整折射与光影。另见 [11 秒动效演示](docs/design/alpine-motion.mp4)、[浅色图](docs/design/alpine-day.png)、[深色图](docs/design/alpine-night.png) 和 [调节面板](docs/design/alpine-settings.png)。

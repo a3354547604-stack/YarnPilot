@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-开发时打开终端显示的本机地址。运行 `npm run build` 会先检查类型，再生成可离线打开的 `dist/index.html`，该文件是构建产物，不纳入 Git。现场使用这份文件即可，不需要启动服务或虚拟机。
+开发时打开终端显示的本机地址。运行 `npm run build` 会先检查类型，再生成可离线打开的 `dist/index.html`，该文件是构建产物，不纳入 Git。仅演练模拟场景时，双击这份文件即可，无需启动服务或虚拟机。也可在构建后执行 `npm run preview`。开发和预览命令在未设置 `YARNPILOT_API` 时均为离线模式。要联调已启动的后端，在启动 Vite 前将 `YARNPILOT_API` 设为本机服务根地址。代理目标必须为本机可信服务。
 
 ## 实时监控
 
@@ -34,4 +34,4 @@ npm run build
 npm run test:e2e
 ```
 
-单元测试使用 Node.js 内置测试运行器。浏览器测试在本机 Chrome 中直接打开构建后的离线文件，需先执行构建。也可用环境变量 BROWSER_CHANNEL 指定已安装的 Playwright 浏览器通道。
+单元测试使用 Node.js 内置测试运行器。浏览器测试在本机 Chrome 中打开构建后的离线文件并验证 Vite 预览，需先执行构建。测试覆盖六种模拟场景、组合筛选、趋势键盘读数、玻璃参数、预设和 WebGL 2 降级。也可用环境变量 BROWSER_CHANNEL 指定已安装的 Playwright 浏览器通道。
