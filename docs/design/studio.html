@@ -1118,8 +1118,134 @@
         transition: none !important;
       }
     }
+    .liquid.aurora body {
+      background: var(--bg);
+    }
+    .liquid.aurora body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: -1;
+
+      background:
+        radial-gradient(
+          ellipse 68% 61% at 81% -13%,
+          transparent 52%,
+          #907aff33 55%,
+          #857dff88 62%,
+          #bbd8ffaa 63%,
+          #46c4ff80 64%,
+          #485ddd66 67%,
+          transparent 76%
+        ),
+        radial-gradient(
+          ellipse 80% 80% at 8% 81%,
+          transparent 57%,
+          #7356fc4d 64%,
+          #b699ffbb 65%,
+          #8453ff85 66%,
+          #4924d960 72%,
+          transparent 88%
+        ),
+        radial-gradient(ellipse at 64% 10%, #384fb65c, transparent 68%);
+      transform: translate(var(--shift-x, 0px), var(--shift-y, 0px))
+        scale(1.075);
+      mask-image: linear-gradient(black 5%, #000c 42%, transparent 90%);
+    }
+    .liquid.aurora header,
+    .liquid.aurora .tiles .card,
+    .liquid.aurora .hero,
+    .liquid.aurora .nav.active {
+      --glass: rgba(255, 255, 255, 0.53);
+      background:
+        linear-gradient(135deg, #ffffff28, transparent 47%, #ffffff14),
+        var(--glass);
+      backdrop-filter: var(--lens, blur(5px) saturate(140%));
+      box-shadow:
+        inset 0 1px 1px #ffffffcf,
+        inset 1px 0 1px #ffffff70,
+        inset -1px -1px 1px #ffffff6b,
+        inset 0 -3px 9px #bbccff42,
+        0 12px 30px -12px #14134344,
+        0 2px 5px #11124414;
+    }
+    .liquid.aurora.dark :is(header, .tiles .card, .hero, .nav.active) {
+      --glass: rgba(18, 19, 52, 0.43);
+    }
+    .liquid.aurora .hero {
+      --glass: #28186499;
+    }
+    .liquid.aurora header {
+      border-radius: 32px;
+    }
+    .liquid.aurora .hero,
+    .liquid.aurora .tiles .card {
+      border-radius: 26px;
+    }
+    .liquid.aurora .hero canvas {
+      opacity: 0.78;
+    }
+    .liquid.aurora .nav.active {
+      border-radius: 19px;
+      color: var(--ink);
+      --glass: #ffffff36;
+    }
+    .liquid.aurora:not(.dark) .nav.active {
+      background: #ffffffaf;
+      color: var(--blue);
+      backdrop-filter: none;
+    }
+    .liquid.aurora .tiles .card,
+    .liquid.aurora .hero {
+      position: relative;
+      isolation: isolate;
+    }
+    .liquid.aurora :is(header, .tiles .card, .hero)::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      padding: 1.5px;
+      background: radial-gradient(
+        ellipse 165px 85px at var(--mx, 20%) var(--my, 0%),
+        white,
+        transparent
+      );
+      mask:
+        linear-gradient(white, white) content-box,
+        linear-gradient(white, white);
+      mask-composite: exclude;
+    }
+    .liquid.aurora .hero::after {
+      background: linear-gradient(90deg, #18134399, transparent 75%);
+    }
+    .liquid.aurora .tiles .muted,
+    .liquid.aurora .tiles .unit,
+    .liquid.aurora .nav,
+    .liquid.aurora .title small {
+      color: var(--ink);
+    }
+    .liquid.aurora .charts .card,
+    .liquid.aurora .tableCard {
+      background: color-mix(in srgb, var(--surface) 90%, transparent);
+      backdrop-filter: blur(18px);
+    }
+    #glassToggle {
+      border-radius: 20px;
+      box-shadow: inset 0 0 0 1px #9194c780;
+      padding: 6px 13px;
+    }
+    #glassToggle[aria-pressed="true"] {
+      background: #827bff33;
+      color: var(--ink);
+    }
   </style>
   <body>
+    <svg aria-hidden="true" width="0" height="0" style="position: absolute">
+      <defs id="optics"></defs>
+    </svg>
     <aside></aside>
     <main>
       <header></header>
@@ -1605,7 +1731,111 @@
           document.startViewTransition(() => render());
         else render();
       }
+      let liquid = true;
+      let motionFrame = 0;
+      document.addEventListener("pointermove", (event) => {
+        if (!liquid || !aurora || reduced() || event.pointerType !== "mouse")
+          return;
+        cancelAnimationFrame(motionFrame);
+        motionFrame = requestAnimationFrame(() => {
+          const style = document.documentElement.style;
+          style.setProperty(
+            "--shift-x",
+            (event.clientX / innerWidth - 0.5) * 38 + "px",
+          );
+          style.setProperty(
+            "--shift-y",
+            (event.clientY / innerHeight - 0.5) * 32 + "px",
+          );
+        });
+      });
+      const lensCache = new Map();
+      // R and G encode the inward sampling offsets of a rounded bevel.
+      function bevelMap(w, h, r) {
+        const key = [w, h, r].join("-");
+        if (lensCache.has(key)) return lensCache.get(key);
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        const image = ctx.createImageData(w, h);
+        const band = Math.min(15, r * 0.73);
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const dx = x + 0.5 - w / 2,
+              dy = y + 0.5 - h / 2;
+            const qx = Math.abs(dx) - w / 2 + r,
+              qy = Math.abs(dy) - h / 2 + r;
+            const u = Math.max(qx, 0),
+              v = Math.max(qy, 0);
+            const length = Math.hypot(u, v);
+            const depth = r - length - Math.min(0, Math.max(qx, qy));
+            const p = Math.max(0, Math.min(1, depth / band));
+            const shift = 126 * Math.pow(1 - p, 2) * Math.min(1, p * 9);
+            const offset = 4 * (y * w + x);
+            image.data[offset] =
+              128 - (shift * Math.sign(dx) * u) / (length || 1);
+            image.data[offset + 1] =
+              128 - (shift * Math.sign(dy) * v) / (length || 1);
+            image.data[offset + 3] = 255;
+          }
+        }
+        ctx.putImageData(image, 0, 0);
+        if (lensCache.size >= 16) lensCache.clear();
+        const url = canvas.toDataURL();
+        lensCache.set(key, url);
+        return url;
+      }
+      function refreshLenses() {
+        const defs = document.getElementById("optics");
+        if (!aurora || !liquid) {
+          defs.replaceChildren();
+          return;
+        }
+        const targets = [
+          ...document.querySelectorAll("header,.tiles .card,.hero"),
+        ];
+        const shapes = targets.map((el) => [
+          el.offsetWidth,
+          el.offsetHeight,
+          parseFloat(getComputedStyle(el).borderRadius),
+        ]);
+        defs.innerHTML = shapes
+          .map(([w, h, r], index) => {
+            const map = bevelMap(w, h, r);
+            const channels = [65, 59, 53]
+              .map(
+                (scale, n) => `
+            <feDisplacementMap in="soft" in2="map" scale="${scale}" xChannelSelector="R" yChannelSelector="G"/>
+            <feColorMatrix values="${[0, 1, 2].map((i) => [0, 1, 2, 3, 4].map((j) => Number(i === j && i === n)).join(" ")).join(" ")} 0 0 0 1 0" result="ch${n}"/>`,
+              )
+              .join("");
+            return `<filter id="lens${index}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+            <feGaussianBlur in="SourceGraphic" stdDeviation="1.8" result="soft"/>
+            <feImage href="${map}" width="${w}" height="${h}" preserveAspectRatio="none" result="map"/>
+            ${channels}
+            <feBlend in="ch0" in2="ch1" mode="screen"/>
+            <feBlend in2="ch2" mode="screen"/>
+          </filter>`;
+          })
+          .join("");
+        targets.forEach((el, i) => {
+          el.style.setProperty(
+            "--lens",
+            navigator.userAgent.includes("Chrome/")
+              ? "url(#lens" + i + ") saturate(135%)"
+              : "blur(5px) saturate(140%)",
+          );
+          el.onpointermove = (e) => {
+            if (reduced()) return;
+            const rect = el.getBoundingClientRect();
+            el.style.setProperty("--mx", e.clientX - rect.left + "px");
+            el.style.setProperty("--my", e.clientY - rect.top + "px");
+          };
+        });
+      }
       function render(enter = false) {
+        document.documentElement.classList.toggle("liquid", liquid);
         const root = document.documentElement;
         root.classList.toggle("aurora", aurora);
         root.classList.toggle("dark", dark);
@@ -1653,6 +1883,17 @@
  <small>${state >= 3 ? t("无有效采样", "No samples") : t("最后采样", "Last sample") + " " + time + " UTC+8"}</small></div>
  ${state === 2 ? `<div class="notice" style="--c:var(--gold);margin-bottom:16px">${t("连续 3 次采样失败，以下为最后一次有效数据。", "Three missed samples. Showing the last available data.")}</div>` : ""}
  ${state === 4 && page !== 4 ? '<div class="loading"><div></div><div></div><div></div></div>' : section()}`;
+        if (aurora) {
+          document
+            .querySelector(".title small")
+            .insertAdjacentHTML(
+              "beforebegin",
+              `<button id="glassToggle" aria-pressed="${liquid}" onclick="liquid=!liquid;render()">${liquid ? t("液态玻璃", "Liquid glass") : t("普通磨砂", "Frosted")}</button>`,
+            );
+          const title = document.querySelector(".title");
+          title.querySelector("#glassToggle").style.marginLeft = "auto";
+        }
+        refreshLenses();
         paintWave();
         drawChart();
         if (enter && !reduced()) {
@@ -1678,10 +1919,12 @@
       window.addEventListener("resize", () => {
         if (window.innerWidth === lastWidth) return;
         lastWidth = window.innerWidth;
+        refreshLenses();
         paintWave();
         drawChart();
       });
       render(true);
+      document.fonts.ready.then(refreshLenses);
     </script>
   </body>
 </html>
