@@ -1,5 +1,7 @@
 # YarnPilot
 
+[山湖版界面预览](docs/design/index.html) 可在本地浏览器中打开。右上角「玻璃调节」可以调整折射与光影。GitHub 上可直接查看 [浅色图](docs/design/alpine-day.png)、[深色图](docs/design/alpine-night.png) 和 [调节面板](docs/design/alpine-settings.png)。
+
 面向 Hadoop 使用者的作业管理、性能实验与诊断平台。用户把一批真实作业保存为实验，比较不同并发度下的总耗时、关键作业完成时间和资源占用，查看支持结论的原始记录，再复跑验证建议。
 
 **当前状态为设计阶段，文档版 0.3。** 仓库目前提供产品规格与验证计划。下文描述的是目标能力，尚无可安装的软件版本、跑分或经过验证的兼容性承诺。
