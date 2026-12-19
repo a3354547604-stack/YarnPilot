@@ -78,6 +78,59 @@ const zh = {
   "5 seconds": "5 秒",
   "Only local samples are used. No connection to Hadoop.":
     "仅使用本地模拟数据，不连接 Hadoop。",
+  "The dashboard uses mock samples. Connection checks do not replace them.":
+    "监控页面使用模拟数据。测试连接不会替换这些数据。",
+  "Connection settings": "连接配置",
+  "Connection name": "连接名称",
+  "Service URL": "服务地址",
+  "Lab cluster": "实验集群",
+  "Use the ResourceManager web address without a path or credentials.":
+    "填写 ResourceManager 的 Web 地址，不含路径或账号密码。",
+  "Test connection": "测试连接",
+  "Save and check": "保存并检查",
+  "Clear connection": "清除连接",
+  "Only remove this profile from this computer?":
+    "确认从本机清除这条连接配置？",
+  Remove: "确认清除",
+  Cancel: "取消",
+  Revert: "撤销修改",
+  "Checking…": "正在检查…",
+  "Saving…": "正在保存…",
+  "Reading settings…": "正在读取配置…",
+  Saved: "已保存",
+  Unsaved: "未保存",
+  "Not configured": "未配置",
+  "Saved locally": "已保存到本机",
+  Checked: "检查时间",
+  Retry: "重试",
+  "Offline preview": "离线预览",
+  "Open the local YarnPilot service to save settings and test a cluster.":
+    "通过 YarnPilot 本机服务打开页面，即可保存配置并测试集群连接。",
+  "The saved address is checked when the service starts. Only cluster information is read.":
+    "服务启动时自动复查已保存的地址。只读取集群信息。",
+  "Unable to load settings. Check the local service.":
+    "无法读取配置，请检查本机服务。",
+  "Preferences not saved.": "界面偏好未保存。",
+  "Service unavailable. Check YarnPilot and retry.":
+    "无法访问本机服务，请检查 YarnPilot 后重试。",
+  "Database unavailable. Check the data directory and retry.":
+    "数据库不可用，请检查数据目录后重试。",
+  "Enter a name of 1 to 64 characters.": "请填写 1 至 64 个字符的连接名称。",
+  "Enter an HTTP or HTTPS root URL without credentials, path or query.":
+    "请填写 HTTP 或 HTTPS 根地址，去掉账号密码、路径和查询参数。",
+  "Cluster information readable": "集群信息可读",
+  "Access denied. Check the read permissions.":
+    "服务已响应，但没有读取权限。请检查授权。",
+  "No cluster information was returned.": "服务已响应，未返回集群信息。",
+  "Unexpected response. Verify the ResourceManager URL.":
+    "响应格式不符，请核对 ResourceManager 地址。",
+  "The server returned an error. Check the URL and status code.":
+    "服务返回异常，请核对地址和状态码。",
+  "Request timed out. Check the network and retry.":
+    "请求超时，请检查网络后重试。",
+  "Cannot reach the service. Check the address, network and certificate.":
+    "无法连接服务，请检查地址、网络和证书。",
+  "Test only": "仅测试",
   "Open overview": "前往概览",
   "Three missed samples. Showing the last valid snapshot.":
     "连续 3 次采样失败，当前保留最后一帧有效数据。",

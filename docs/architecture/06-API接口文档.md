@@ -2,6 +2,20 @@
 
 本文定义计划中的平台接口，供前后端实现与验收对照。统一前缀为 /api/v1。路径中的花括号表示资源标识。对外使用 JSON，时间按 ISO 8601 UTC 传递，时长字段以 Ms 结尾。列表使用 cursor、limit 和 nextCursor，默认每页 20 项。
 
+## v0.1-alpha.3 已实现的单连接设置
+
+本机同源 JSON 接口。下列路径沿用 /api/v1 前缀。修改及测试请求携带 `X-YarnPilot: 1`，有请求体时使用 `application/json`。其他表格是后续版本设计。
+
+| 路径 | 操作 | 返回 |
+|---|---|---|
+| GET /settings | 读取服务状态 | preferences、connection 和 check。未配置时后两者为 null |
+| PUT /settings/preferences | language 为 zh 或 en，theme 为 light 或 dark | 已保存的偏好 |
+| POST /settings/connection/checks | name、url。只读测试草稿，不保存 | 检查结果 |
+| PUT /settings/connection | name、url。保存配置并重新检查 | connection 和 check。地址有效但不可达时仍可保存 |
+| DELETE /settings/connection | 清除本机已保存的连接 | 204 |
+
+name 去除首尾空白后为 1–64 个字符。url 是 HTTP(S) 服务根地址，不含用户信息、子路径、查询或片段。connection 含 id、name、url。按 [ResourceManager REST API](https://hadoop.apache.org/docs/stable/hadoop-yarn/hadoop-yarn-site/ResourceManagerRest.html) 仅读取 `/ws/v1/cluster/info`，不跟随重定向，不发凭据。check 含 status、checkedAt、httpStatus 及可读时的 clusterId。READABLE 仅表示集群信息可读，DENIED 表示 401/403，EMPTY 表示无内容，INVALID_RESPONSE 表示内容无法识别，HTTP_ERROR 表示其他 HTTP 异常，TIMEOUT 与 UNREACHABLE 表示超时与不可达。远端不可读是检查结果，与平台 API 自身失败分开显示。
+
 ## 主要资源
 
 | 方法与路径 | 输入 | 结果 |

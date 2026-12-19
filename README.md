@@ -1,12 +1,14 @@
 # YarnPilot
 
-**当前进度为 v0.1-alpha.2 可交互原型。** 见 [运行与演示步骤](web/README.md)。在 web 目录运行 `npm ci` 和 `npm run build` 后可直接打开 dist/index.html。先选「设置 → 队列积压 → 前往概览」，再点 production 查看等待应用。
+**当前进度为 v0.1-alpha.3 本机服务与配置管理。** 按 [构建和运行说明](server/README.md) 启动服务，在设置中测试并保存 ResourceManager 地址。语言、主题和连接配置存入 SQLite，服务重启时重新检查已保存的地址。
+
+仅演示监控交互时可使用 [离线预览](web/README.md)。先选「设置 → 队列积压 → 前往概览」，再点 production 查看等待应用。
 
 [山湖版界面预览](docs/design/index.html) 可在本地浏览器中打开。试着按住顶部选中项左右拖动，再点月亮切换明暗。右上角「玻璃调节」可以调整折射与光影。另见 [11 秒动效演示](docs/design/alpine-motion.mp4)、[浅色图](docs/design/alpine-day.png)、[深色图](docs/design/alpine-night.png) 和 [调节面板](docs/design/alpine-settings.png)。
 
 面向 Hadoop 使用者的作业管理、性能实验与诊断平台。用户把一批真实作业保存为实验，比较不同并发度下的总耗时、关键作业完成时间和资源占用，查看支持结论的原始记录，再复跑验证建议。
 
-原型仅使用模拟数据。下文描述的是目标能力，尚未接入真实集群，也没有实测跑分或部署兼容性承诺。
+监控页面使用模拟数据。连接检查会对填写的地址发起只读请求。尚未对接真实集群验证，以下场景描述长期目标。
 
 ## 从一次实验理解产品
 

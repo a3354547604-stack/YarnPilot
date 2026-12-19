@@ -25,6 +25,8 @@ import "./styles.css";
 import { scenarios, selectScenario, tick, time, type Scenario } from "./model";
 import { pages, t, i18n, scenariosText } from "./locale";
 import { Glass, inspector, toggleGlass } from "./Glass";
+import { Connection, Feedback } from "./Connection";
+import { offline, useSettings } from "./settings";
 import {
   Overview,
   Applications,
@@ -60,6 +62,13 @@ function Dashboard() {
   const [page, setPage] = useState(locationPage);
   const [dark, setDark] = useState(false);
   const [en, setEn] = useState(false);
+  const config = useSettings(({ language, theme }) => {
+    void i18n.changeLanguage(language);
+    setEn(language === "en");
+    setDark(theme === "dark");
+    document.body.classList.toggle("night", theme === "dark");
+  });
+  const loading = config.loading || config.loadFailed;
   const [span, setSpan] = useState(30);
   const [filters, setFilters] = useState<Filters>({});
   const [panel, setPanel] = useState<{ detail: Detail; stamp: string } | null>(
@@ -88,12 +97,20 @@ function Dashboard() {
     motion.transition(trigger, () => flushSync(update));
   }
   function theme(button: HTMLElement) {
+    config.persist({
+      language: en ? "en" : "zh",
+      theme: dark ? "light" : "dark",
+    });
     transition(button, () => {
       document.body.classList.toggle("night", !dark);
       setDark(!dark);
     });
   }
   function language(button: HTMLElement) {
+    config.persist({
+      language: en ? "zh" : "en",
+      theme: dark ? "dark" : "light",
+    });
     transition(button, () => {
       void i18n.changeLanguage(en ? "zh" : "en");
       setEn(!en);
@@ -136,6 +153,7 @@ function Dashboard() {
     if (page === 4)
       return (
         <div className="settings-grid">
+          <Connection config={config} />
           <section className="panel config" data-glass=".54">
             <h2>{t("Cluster")}</h2>
             <div className="row">
@@ -155,7 +173,11 @@ function Dashboard() {
               <b>{t("5 seconds")}</b>
             </div>
             <p className="description">
-              {t("Only local samples are used. No connection to Hadoop.")}
+              {offline
+                ? t("Only local samples are used. No connection to Hadoop.")
+                : t(
+                    "The dashboard uses mock samples. Connection checks do not replace them.",
+                  )}
             </p>
             <button className="primary" onClick={() => navigate(0)}>
               {t("Open overview")}
@@ -166,13 +188,19 @@ function Dashboard() {
             <h2>{t("Appearance")}</h2>
             <div className="row">
               {t("Language")}
-              <button onClick={(e) => language(e.currentTarget)}>
+              <button
+                disabled={loading}
+                onClick={(e) => language(e.currentTarget)}
+              >
                 {en ? "English → 中文" : "中文 → English"}
               </button>
             </div>
             <div className="row">
               {t("Theme")}
-              <button onClick={(e) => theme(e.currentTarget)}>
+              <button
+                disabled={loading}
+                onClick={(e) => theme(e.currentTarget)}
+              >
                 {dark ? t("Light mode") : t("Dark mode")}
                 {dark ? <Sun size={17} /> : <Moon size={17} />}
               </button>
@@ -184,6 +212,17 @@ function Dashboard() {
                 <SlidersHorizontal size={17} />
               </button>
             </div>
+            {!offline && (
+              <p className="description" role="status">
+                {config.loading
+                  ? t("Reading settings…")
+                  : config.saving
+                    ? t("Saving…")
+                    : config.failedPrefs || config.loadFailed
+                      ? t("Unsaved")
+                      : t("Saved locally") + " · SQLite"}
+              </p>
+            )}
           </section>
         </div>
       );
@@ -242,12 +281,14 @@ function Dashboard() {
           <div className="appearance" data-glass=".08">
             <button
               aria-label={t("Theme")}
+              disabled={loading}
               onClick={(e) => theme(e.currentTarget)}
             >
               {dark ? <Sun size={19} /> : <Moon size={19} />}
             </button>
             <button
               aria-label={en ? "中文" : "English"}
+              disabled={loading}
               onClick={(e) => language(e.currentTarget)}
             >
               {en ? "中" : "EN"}
@@ -270,48 +311,50 @@ function Dashboard() {
           <div>
             <div className="cluster">
               <Layers size={16} />
-              lab-hadoop <span>/</span> {t("Mock data")}
+              {page === 4 ? "YarnPilot" : "lab-hadoop"} <span>/</span>{" "}
+              {t("Mock data")}
             </div>
             <div className="headline">
               <h1>{title}</h1>
-              <label className="switch">
-                <span
-                  className={
-                    "badge " +
-                    (scenario === "online"
-                      ? "green"
-                      : scenario === "offline"
-                        ? "red"
-                        : ["pressure", "stale"].includes(scenario)
-                          ? "amber"
-                          : "blue")
-                  }
-                >
-                  {t(scenariosText[scenario])}
-                </span>
-                {page !== 4 && (
-                  <>
-                    <ChevronDown size={14} />
-                    <select
-                      aria-label={t("Mock scenario")}
-                      value={scenario}
-                      onChange={(e) => change(e.target.value as Scenario)}
-                    >
-                      {choices}
-                    </select>
-                  </>
-                )}
-              </label>
+              {page !== 4 && (
+                <label className="switch">
+                  <span
+                    className={
+                      "badge " +
+                      (scenario === "online"
+                        ? "green"
+                        : scenario === "offline"
+                          ? "red"
+                          : ["pressure", "stale"].includes(scenario)
+                            ? "amber"
+                            : "blue")
+                    }
+                  >
+                    {t(scenariosText[scenario])}
+                  </span>
+                  <ChevronDown size={14} />
+                  <select
+                    aria-label={t("Mock scenario")}
+                    value={scenario}
+                    onChange={(e) => change(e.target.value as Scenario)}
+                  >
+                    {choices}
+                  </select>
+                </label>
+              )}
             </div>
           </div>
-          <div className="timestamp" data-glass=".18">
-            <Clock size={16} />
-            {s
-              ? t("Last sample") + " " + time(s.sampledAt) + " UTC+8"
-              : t("No sample")}
-          </div>
+          {page !== 4 && (
+            <div className="timestamp" data-glass=".18">
+              <Clock size={16} />
+              {s
+                ? t("Last sample") + " " + time(s.sampledAt) + " UTC+8"
+                : t("No sample")}
+            </div>
+          )}
         </div>
-        {scenario === "stale" && (
+        <Feedback config={config} />
+        {scenario === "stale" && page !== 4 && (
           <div role="alert" className="warning row">
             {t("Three missed samples. Showing the last valid snapshot.")}
             {recover}
