@@ -387,19 +387,40 @@ export function LiveRuns({ work, go }: Actions) {
   const [runs, show] = useState<Run[] | null>(null);
   const [error, fail] = useState("");
   const [query, setQuery] = useState("");
-  const [stopId, ask] = useState("");
-  const [sending, setSending] = useState(false);
   const [retry, refresh] = useState(0);
-  const run = runs?.find((r) => r.plan.id === work.selected) ?? runs?.[0];
+  const visible =
+    runs?.filter((r) =>
+      [
+        r.plan.draft.name,
+        r.plan.draft.queue,
+        r.plan.data.name,
+        r.plan.id,
+        r.plan.binding.target.mode,
+        stateLabel(r.state),
+        r.state,
+        ...r.apps.map((a) => a.id),
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+    ) ?? [];
+  // A link to a missing run must never act on a different run.
+  const filtering = query.trim().length > 0;
+  const run =
+    visible.find((r) => r.plan.id === work.selected) ??
+    (filtering || !work.selected ? visible[0] : undefined);
+  const selectedId = run?.plan.id;
   useEffect(() => {
-    if (!run) return;
-    if (work.selected !== run.plan.id) work.select(run.plan.id);
+    if (!runs) return;
+    if (selectedId && work.selected !== selectedId) work.select(selectedId);
     const url = new URL(location.href);
-    if (url.hash === "#runs" && url.searchParams.get("run") !== run.plan.id) {
-      url.searchParams.set("run", run.plan.id);
-      history.replaceState(history.state, "", url);
-    }
-  }, [run?.plan.id]);
+    if (url.hash !== "#runs") return;
+    const id = selectedId ?? (filtering ? "" : work.selected);
+    if ((url.searchParams.get("run") ?? "") === id) return;
+    if (id) url.searchParams.set("run", id);
+    else url.searchParams.delete("run");
+    history.replaceState(history.state, "", url);
+  }, [selectedId, filtering, work.selected, !!runs]);
   const list = useVisibleChoice(
     (run?.plan.id ?? "") + query + (runs?.length ?? 0),
   );
@@ -430,7 +451,7 @@ export function LiveRuns({ work, go }: Actions) {
       clearTimeout(timer);
     };
   }, [retry]);
-  if (!run)
+  if (!runs || (!runs.length && !work.selected))
     return (
       <section className="panel studio empty" data-glass=".61">
         <h2>
@@ -443,35 +464,6 @@ export function LiveRuns({ work, go }: Actions) {
         </button>
       </section>
     );
-  const { plan } = run;
-  const template = templates[plan.draft.template];
-  const partner = runs?.find(
-    (other) =>
-      other.state === "SUCCEEDED" &&
-      other.plan.draft.template === plan.draft.template &&
-      other.plan.data.id === plan.data.id &&
-      other.plan.binding.target.mode !== plan.binding.target.mode,
-  );
-  const matches =
-    partner && JSON.stringify(partner.output) === JSON.stringify(run.output);
-  const visible =
-    runs?.filter((r) =>
-      [
-        r.plan.draft.name,
-        r.plan.draft.queue,
-        r.plan.data.name,
-        r.plan.id,
-        r.plan.binding.target.mode,
-        stateLabel(r.state),
-        ...r.apps.map((a) => a.id),
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
-    ) ?? [];
-  const elapsed = run.ended
-    ? (Date.parse(run.ended) - Date.parse(run.submitted)) / 1000
-    : null;
   return (
     <div className="studio-grid live-work">
       <section className="panel studio" data-glass=".58">
@@ -491,16 +483,12 @@ export function LiveRuns({ work, go }: Actions) {
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
-        {!visible.length && <p>{l("没有匹配的记录。", "No matching runs.")}</p>}
         <div className="studio-list" ref={list}>
           {visible.map((r) => (
             <button
               key={r.plan.id}
-              aria-pressed={r.plan.id === plan.id}
-              onClick={() => {
-                ask("");
-                work.select(r.plan.id);
-              }}
+              aria-pressed={r.plan.id === selectedId}
+              onClick={() => work.select(r.plan.id)}
             >
               <span className="studio-icon">
                 <TerminalSquare size={19} />
@@ -517,170 +505,244 @@ export function LiveRuns({ work, go }: Actions) {
           ))}
         </div>
       </section>
-      <section className="panel studio" data-glass=".62">
-        <div className="row">
-          <h2>{plan.draft.name}</h2>
-          <span
-            role="status"
-            className={
-              "badge " +
-              (run.state === "SUCCEEDED"
-                ? "green"
-                : run.ended || run.issue
-                  ? "amber"
-                  : "blue")
-            }
-          >
-            {stateLabel(run.state)}
-          </span>
-        </div>
-        <p>
-          {t(template.label)} · {locationName(plan.binding)} ·{" "}
-          {plan.draft.queue}
-          <br />
-          {time(run.submitted)} {run.ended && " → " + time(run.ended)}
-        </p>
-        <div className="job-stats">
-          <div>
-            <small>{l("输入行数", "Input rows")}</small>
-            <b>{plan.data.rows.toLocaleString()}</b>
-          </div>
-          <div>
-            <small>{l("YARN 应用", "Applications")}</small>
-            <b>{run.apps.length || "—"}</b>
-          </div>
-          <div>
-            <small>{l("平台历时", "Elapsed")}</small>
-            <b>{elapsed === null ? "—" : elapsed.toFixed(1) + " s"}</b>
-          </div>
-        </div>
-        {error && <p role="alert">{error}</p>}
-        {run.issue && (
-          <p role="alert">
-            {run.issue === "UNKNOWN_QUEUE"
-              ? l(
-                  "队列不存在，请使用有效队列重跑",
-                  "Queue not found. Retry with a valid queue.",
-                )
-              : run.issue}{" "}
-            ·{" "}
-            {run.ended
-              ? l("请查看客户端日志。", "See the client log.")
+      {run ? (
+        <RunDetails
+          key={run.plan.id}
+          run={run}
+          runs={runs}
+          work={work}
+          go={go}
+          onCompare={(id) => {
+            setQuery("");
+            work.select(id);
+          }}
+          error={error}
+          reload={() => refresh((v) => v + 1)}
+        />
+      ) : (
+        <section className="panel studio empty" data-glass=".62">
+          <h2 role="status">
+            {filtering
+              ? l("没有匹配的记录。", "No matching runs.")
               : l(
-                  "正在自动核实，请勿重复提交。",
-                  "Checking automatically. Avoid resubmitting.",
+                  "当前连接中找不到这条运行记录。",
+                  "Run not found on this connection.",
                 )}
-          </p>
-        )}
-        <details>
-          <summary>
-            {l("运行快照", "Run snapshot")} · {plan.id.slice(0, 8)}
-          </summary>
-          {fields([
-            ["ID", plan.id],
-            ["Cluster ID", plan.binding.cluster],
-            [t("Input version"), format(plan.data)],
-            ["SHA-256", plan.data.sha],
-            [l("输出目录", "Output"), plan.output],
-          ])}
-        </details>
-        {run.apps.map((app) => (
-          <div className="run-source" key={app.id}>
-            <a
-              target="_blank"
-              rel="noreferrer"
-              href={plan.binding.url + "/cluster/app/" + app.id}
-            >
-              {app.id} ↗
-            </a>
-            <span>
-              {app.finished ? app.result : app.state} ·{" "}
-              {app.finished
-                ? ((app.finished - app.started) / 1000).toFixed(2) + " s"
-                : Math.round(app.progress) + "%"}
-            </span>
-            {!app.finished && (
-              <progress aria-label={app.id} value={app.progress} max="100" />
-            )}
-          </div>
-        ))}
-        {run.state === "SUCCEEDED" && partner && (
-          <div className="stage">
-            <FileCheck2 size={16} />
-            {matches
-              ? l("本地与 SSH 结果逐行一致", "Local and SSH output match")
-              : l("本地与 SSH 结果不一致", "Outputs differ")}
-            <button
-              className="more"
-              onClick={() => {
-                setQuery("");
-                work.select(partner.plan.id);
-              }}
-            >
-              {l("查看对照记录", "Compare")} ↗
-            </button>
-          </div>
-        )}
-        {run.output.length > 0 && <Output run={run} />}
-        <details>
-          <summary>
-            {l("客户端日志 · 最近 12 KiB", "Client log · last 12 KiB")}
-          </summary>
-          <div className="file-preview">
-            <pre tabIndex={0}>{run.log || "—"}</pre>
-          </div>
-        </details>
-        <div className="footer">
-          <button className="more" onClick={() => refresh((v) => v + 1)}>
-            {l("刷新记录", "Refresh")}
+          </h2>
+          {error && <p role="alert">{error}</p>}
+          <button
+            className="soft"
+            onClick={() => {
+              if (filtering) setQuery("");
+              else work.select("");
+            }}
+          >
+            {filtering
+              ? l("清空搜索", "Clear search")
+              : l("查看全部运行", "View all runs")}
           </button>
-          {run.ended ? (
-            <button
-              className="primary"
-              onClick={() => {
-                work.setDraft(plan.draft);
-                go("jobs");
-              }}
-            >
-              <RotateCcw size={15} />
-              {l("按原参数重跑", "Run again")}
-            </button>
-          ) : stopId === plan.id ? (
-            <>
-              <button className="more" onClick={() => ask("")}>
-                {l("取消", "Cancel")}
-              </button>
-              <button
-                className="primary"
-                disabled={sending}
-                onClick={async () => {
-                  setSending(true);
-                  try {
-                    await api("/runs/" + plan.id + "/stop", "POST");
-                    ask("");
-                    refresh((v) => v + 1);
-                  } catch (e) {
-                    fail(problem(e));
-                  } finally {
-                    setSending(false);
-                  }
-                }}
-              >
-                {l("确认停止关联应用", "Confirm stop")}
-              </button>
-            </>
-          ) : (
-            <button
-              className="soft"
-              disabled={run.stopping}
-              onClick={() => ask(plan.id)}
-            >
-              <Square size={14} />
-              {l("停止作业", "Stop job")}
-            </button>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function RunDetails({
+  run,
+  runs,
+  work,
+  go,
+  onCompare,
+  error,
+  reload,
+}: Pick<Actions, "go" | "work"> & {
+  run: Run;
+  runs: Run[];
+  onCompare: (id: string) => void;
+  error: string;
+  reload: () => void;
+}) {
+  const [stopId, ask] = useState("");
+  const [sending, setSending] = useState(false);
+  const [stopError, fail] = useState("");
+  const { plan } = run;
+  const template = templates[plan.draft.template];
+  const partner = runs.find(
+    (other) =>
+      other.state === "SUCCEEDED" &&
+      other.plan.draft.template === plan.draft.template &&
+      other.plan.data.id === plan.data.id &&
+      other.plan.binding.target.mode !== plan.binding.target.mode,
+  );
+  const matches =
+    partner && JSON.stringify(partner.output) === JSON.stringify(run.output);
+  const elapsed = run.ended
+    ? (Date.parse(run.ended) - Date.parse(run.submitted)) / 1000
+    : null;
+  return (
+    <section className="panel studio" data-glass=".62">
+      <div className="row">
+        <h2>{plan.draft.name}</h2>
+        <span
+          role="status"
+          className={
+            "badge " +
+            (run.state === "SUCCEEDED"
+              ? "green"
+              : run.ended || run.issue
+                ? "amber"
+                : "blue")
+          }
+        >
+          {stateLabel(run.state)}
+        </span>
+      </div>
+      <p>
+        {t(template.label)} · {locationName(plan.binding)} · {plan.draft.queue}
+        <br />
+        {time(run.submitted)} {run.ended && " → " + time(run.ended)}
+      </p>
+      <div className="job-stats">
+        <div>
+          <small>{l("输入行数", "Input rows")}</small>
+          <b>{plan.data.rows.toLocaleString()}</b>
+        </div>
+        <div>
+          <small>{l("YARN 应用", "Applications")}</small>
+          <b>{run.apps.length || "—"}</b>
+        </div>
+        <div>
+          <small>{l("平台历时", "Elapsed")}</small>
+          <b>{elapsed === null ? "—" : elapsed.toFixed(1) + " s"}</b>
+        </div>
+      </div>
+      {(stopError || error) && <p role="alert">{stopError || error}</p>}
+      {run.issue && (
+        <p role="alert">
+          {run.issue === "UNKNOWN_QUEUE"
+            ? l(
+                "队列不存在，请使用有效队列重跑",
+                "Queue not found. Retry with a valid queue.",
+              )
+            : run.issue}{" "}
+          ·{" "}
+          {run.ended
+            ? l("请查看客户端日志。", "See the client log.")
+            : l(
+                "正在自动核实，请勿重复提交。",
+                "Checking automatically. Avoid resubmitting.",
+              )}
+        </p>
+      )}
+      <details>
+        <summary>
+          {l("运行快照", "Run snapshot")} · {plan.id.slice(0, 8)}
+        </summary>
+        {fields([
+          ["ID", plan.id],
+          ["Cluster ID", plan.binding.cluster],
+          [t("Input version"), format(plan.data)],
+          ["SHA-256", plan.data.sha],
+          [l("输出目录", "Output"), plan.output],
+        ])}
+      </details>
+      {run.apps.map((app) => (
+        <div className="run-source" key={app.id}>
+          <a
+            target="_blank"
+            rel="noreferrer"
+            href={plan.binding.url + "/cluster/app/" + app.id}
+          >
+            {app.id} ↗
+          </a>
+          <span>
+            {app.finished ? app.result : app.state} ·{" "}
+            {app.finished
+              ? ((app.finished - app.started) / 1000).toFixed(2) + " s"
+              : Math.round(app.progress) + "%"}
+          </span>
+          {!app.finished && (
+            <progress aria-label={app.id} value={app.progress} max="100" />
           )}
         </div>
-      </section>
-    </div>
+      ))}
+      {run.state === "SUCCEEDED" && partner && (
+        <div className="stage">
+          <FileCheck2 size={16} />
+          {matches
+            ? l("本地与 SSH 结果逐行一致", "Local and SSH output match")
+            : l("本地与 SSH 结果不一致", "Outputs differ")}
+          <button className="more" onClick={() => onCompare(partner.plan.id)}>
+            {l("查看对照记录", "Compare")} ↗
+          </button>
+        </div>
+      )}
+      {run.output.length > 0 && <Output run={run} />}
+      <details>
+        <summary>
+          {l("客户端日志 · 最近 12 KiB", "Client log · last 12 KiB")}
+        </summary>
+        <div className="file-preview">
+          <pre tabIndex={0}>{run.log || "—"}</pre>
+        </div>
+      </details>
+      <div className="footer">
+        <button
+          className="more"
+          onClick={() => {
+            fail("");
+            reload();
+          }}
+        >
+          {l("刷新记录", "Refresh")}
+        </button>
+        {run.ended ? (
+          <button
+            className="primary"
+            onClick={() => {
+              work.setDraft(plan.draft);
+              go("jobs");
+            }}
+          >
+            <RotateCcw size={15} />
+            {l("按原参数重跑", "Run again")}
+          </button>
+        ) : stopId === plan.id ? (
+          <>
+            <button className="more" onClick={() => ask("")}>
+              {l("取消", "Cancel")}
+            </button>
+            <button
+              className="primary"
+              disabled={sending}
+              onClick={async () => {
+                fail("");
+                setSending(true);
+                try {
+                  await api("/runs/" + plan.id + "/stop", "POST");
+                  ask("");
+                  reload();
+                } catch (e) {
+                  fail(problem(e));
+                } finally {
+                  setSending(false);
+                }
+              }}
+            >
+              {l("确认停止关联应用", "Confirm stop")}
+            </button>
+          </>
+        ) : (
+          <button
+            className="soft"
+            disabled={run.stopping}
+            onClick={() => ask(plan.id)}
+          >
+            <Square size={14} />
+            {l("停止作业", "Stop job")}
+          </button>
+        )}
+      </div>
+    </section>
   );
 }

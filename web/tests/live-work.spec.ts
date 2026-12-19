@@ -44,11 +44,11 @@ test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({
     name,
     { timeout: 18000 },
   );
-  await page.locator(".live-work input").first().fill("RC1 Web · WordCount");
+  await page.locator(".live-work input").first().fill("RC2 Web · WordCount");
   await button(/核对作业|Review job/).click();
   await expect(side.locator(".review")).toContainText(sha, { timeout: 15000 });
   await button(/确认提交到 YARN|Submit to YARN/).click();
-  await expect(side.locator("h2")).toHaveText("RC1 Web · WordCount", {
+  await expect(side.locator("h2")).toHaveText("RC2 Web · WordCount", {
     timeout: 12000,
   });
   await expect(side.locator(".run-source a")).toHaveCount(1, {

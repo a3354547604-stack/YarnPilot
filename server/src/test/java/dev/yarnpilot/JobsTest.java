@@ -52,8 +52,8 @@ class JobsTest {
                 .put("name","yp-"+id).put("applicationTags","yp-"+id).put("state","FINISHED").put("finalStatus","SUCCEEDED");
         }
         when(rm.read(url,"apps?applicationTags=yp-"+id)).thenReturn(tree);
-        when(client.execute(eq(target),contains("read -r phase"),eq(18)))
-            .thenReturn("DONE 123\n"+PilotClient.encode("log".getBytes(UTF_8))+"\n"+PilotClient.encode(result.getBytes(UTF_8)));
+        doReturn("DONE 123\n"+PilotClient.encode("log".getBytes(UTF_8))+"\n"+PilotClient.encode(result.getBytes(UTF_8)))
+            .when(client).execute(eq(target),contains("read -r phase"),eq(18));
     }
 
     @Test void consumedReviewAndCancelledQueueSurviveRestart() {
@@ -73,6 +73,42 @@ class JobsTest {
         assertThrows(WorkError.class,()->jobs.confirm(id));
         assertTrue(store.list("reference",String.class).isEmpty());
         assertTrue(jobs.list().isEmpty());
+    }
+
+    @Test void stopDuringPreflightPreventsHandoffEvenWhenChecksFail() {
+        for (boolean failCheck: List.of(false,true)) {
+            var id=prepare("wordcount");
+            jobs.confirm(id);
+            doAnswer(call -> {
+                jobs.stop(id);
+                if (failCheck) throw new WorkError("SOURCE_CHANGED");
+                return null;
+            }).when(space).verify(binding);
+            jobs.reconcile(id);
+            assertEquals("CANCELLED",new Jobs(space,datasets,store).confirm(id).state());
+        }
+        verifyNoInteractions(client);
+    }
+
+    @Test void observedApplicationSurvivesLostClientAndRestart() throws Exception {
+        var id=prepare("daily");
+        jobs.confirm(id);
+        when(client.execute(eq(target),anyString(),eq(60))).thenReturn("OK");
+        jobs.reconcile(id);
+        response(id,1,"apple\t1");
+        when(client.execute(eq(target),contains("read -r phase"),eq(18)))
+            .thenThrow(new WorkError("SSH_FAILED"));
+        jobs.reconcile(id);
+        var restored=new Jobs(space,datasets,store);
+        var pending=restored.confirm(id);
+        assertEquals("UNKNOWN",pending.state());
+        assertEquals("SSH_FAILED",pending.issue());
+        assertEquals("application_1234_0000",pending.apps().getFirst().id());
+        assertNull(pending.ended());
+        response(id,2,"apple\t1");
+        restored.reconcile(id);
+        assertEquals("SUCCEEDED",restored.confirm(id).state());
+        verify(client,times(1)).execute(eq(target),anyString(),eq(60));
     }
 
     @Test void noSecondDispatchAfterLostReceipt() throws Exception {
@@ -110,6 +146,11 @@ class JobsTest {
         response(id,1,"apple\t1");
         jobs.reconcile(id);
         assertEquals("UNKNOWN",jobs.list().getFirst().state());
+        var rmApps=(com.fasterxml.jackson.databind.node.ArrayNode)rm.read(url,"apps?applicationTags=yp-"+id).at("/apps/app");
+        rmApps.add(rmApps.get(0).deepCopy());
+        jobs.reconcile(id);
+        assertEquals("UNKNOWN",jobs.list().getFirst().state());
+        assertEquals(1,jobs.list().getFirst().apps().size());
         response(id,2,"apple\t1");
         jobs.reconcile(id);
         assertEquals(2,jobs.list().getFirst().apps().size());
@@ -123,6 +164,24 @@ class JobsTest {
         assertThrows(WorkError.class,()->jobs.confirm("bogus"));
         assertTrue(jobs.list().isEmpty());
         verifyNoInteractions(client);
+    }
+
+    @Test void staleDataPageCannotWriteToAnotherClient() {
+        var data=new Datasets(store,space);
+        var file=new Datasets.Upload("words.txt","words",PilotClient.encode("blue".getBytes(UTF_8)));
+        for (String stale : Arrays.asList(null,binding.checked().minusSeconds(1).toString())) {
+            assertEquals("SOURCE_CHANGED",assertThrows(WorkError.class,
+                ()->data.upload(file,stale)).getMessage());
+            assertEquals("SOURCE_CHANGED",assertThrows(WorkError.class,
+                ()->data.generate(new Samples.Spec("orders",1,42),stale)).getMessage());
+            assertEquals("SOURCE_CHANGED",assertThrows(WorkError.class,
+                ()->data.remove("id","id",stale)).getMessage());
+        }
+        verifyNoInteractions(client);
+        when(client.execute(eq(target),anyString(),eq(55))).thenReturn("OK");
+        var saved=data.upload(file,binding.checked().toString());
+        assertEquals(saved,data.get(binding,saved.id()));
+        assertTrue(data.remove(saved.id(),saved.id(),binding.checked().toString()).deleted());
     }
 
     @Test void rejectsUnsupportedTargetsAndQueues() {

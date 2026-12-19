@@ -357,3 +357,99 @@ test("运行状态差异、连续三次掉线、恢复、换地址与旧页面�
     await removeTestDir(data, { recursive: true, force: true });
   }
 });
+
+test("模拟两条运行记录，核对筛选、空结果、失效链接和停止确认", async ({
+  page,
+}) => {
+  const data = await mkdtemp(join(tmpdir(), "yarnpilot-history-"));
+  const profile = { id: "fixture", name: "模拟连接", url: "http://rm.invalid" };
+  const binding = {
+    profile: profile.id,
+    target: { mode: "local" },
+    actor: "pilot",
+    cluster: "123",
+    url: profile.url,
+  };
+  const sample = (name: string, id: string, app: string) => ({
+    plan: {
+      id,
+      draft: { name, template: "wordcount", queue: "default" },
+      data: { id, name: name + ".txt", version: 1, rows: 2, sha: "fixture" },
+      output: "/sample",
+      binding,
+    },
+    state: "RUNNING",
+    submitted: "2026-01-01T00:00:00Z",
+    ended: null,
+    stopping: false,
+    log: "",
+    issue: "",
+    output: [],
+    apps: [
+      {
+        id: app,
+        state: "RUNNING",
+        progress: 50,
+        started: 1,
+        finished: 0,
+        result: "",
+      },
+    ],
+  });
+  const runs = [
+    sample("第一项", "a".repeat(32), "application_123_0001"),
+    sample("第二项", "b".repeat(32), "application_123_0002"),
+  ];
+  const writes: string[] = [];
+  try {
+    const base = await start(data);
+    await page.route("**/api/v1/**", (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (route.request().method() !== "GET") writes.push(path);
+      if (path.endsWith("/settings"))
+        return route.fulfill({
+          json: {
+            connection: profile,
+            check: null,
+            preferences: { language: "zh", theme: "light" },
+          },
+        });
+      if (path.endsWith("/work/client"))
+        return route.fulfill({ json: binding });
+      if (path.endsWith("/work/runs")) return route.fulfill({ json: runs });
+      return route.fulfill({ status: 503, json: { code: "UNREACHABLE" } });
+    });
+    await page.goto(base + "/?source=live&run=missing#runs");
+    const list = page.locator(".live-work .studio-list");
+    const detail = page.locator(".live-work section").last();
+    const search = page.getByRole("searchbox");
+    await expect(detail).toContainText("找不到这条运行记录");
+    await expect(page).toHaveURL(/run=missing#runs$/);
+    await expect(detail.locator(".run-source")).toHaveCount(0);
+    await page.getByRole("button", { name: "查看全部运行" }).click();
+    await expect(detail.locator("h2")).toHaveText("第一项");
+    await detail.getByRole("button", { name: "停止作业" }).click();
+    await expect(detail).toContainText("确认停止关联应用");
+    await search.fill("application_123_0002");
+    await expect(list.locator("button[aria-pressed=true]")).toContainText(
+      "第二项",
+    );
+    await expect(detail.locator("h2")).toHaveText("第二项");
+    await expect(detail).not.toContainText("确认停止关联应用");
+    await expect(page).toHaveURL(
+      new RegExp("run=" + runs[1].plan.id + "#runs$"),
+    );
+    await search.fill("无此应用");
+    await expect(detail).toContainText("没有匹配的记录");
+    await expect(detail.locator(".run-source")).toHaveCount(0);
+    await expect(page).not.toHaveURL(/run=/);
+    await detail.getByRole("button", { name: "清空搜索" }).click();
+    await expect(detail.locator("h2")).toHaveText("第二项");
+    await page.reload();
+    await expect(detail.locator("h2")).toHaveText("第二项");
+    expect(writes).toEqual([]);
+  } finally {
+    await stop();
+    await removeTestDir(data, { recursive: true, force: true });
+  }
+});

@@ -139,7 +139,7 @@ final class Jobs {
 
     private List<App> applications(Review plan) {
         String tag="yp-"+plan.id;
-        var result=new ArrayList<App>();
+        var result=new TreeMap<String,App>();
         var nodes=space.rm.read(plan.binding.url(),"apps?applicationTags="+tag).path("apps").path("app");
         for(var node:nodes){
             String id=node.path("id").asText();
@@ -147,30 +147,30 @@ final class Jobs {
                 !node.path("user").asText().equals(plan.binding.actor()) ||
                 !node.path("name").asText().equals(tag) ||
                 !Arrays.asList(node.path("applicationTags").asText().split(",")).contains(tag)) continue;
-            result.add(new App(id,node.path("state").asText(),node.path("finalStatus").asText(),
+            result.put(id,new App(id,node.path("state").asText(),node.path("finalStatus").asText(),
                 node.path("startedTime").asLong(),node.path("finishedTime").asLong(),node.path("progress").asDouble()));
         }
-        result.sort(Comparator.comparing(App::id));
-        return result;
+        return List.copyOf(result.values());
     }
 
     void reconcile(String id) {
-        Run r;
-        boolean dispatch;
-        synchronized(this) {
-            r=runs.get(id);
-            if (r.ended!=null) return;
-            dispatch="QUEUED".equals(r.state);
-            // A lost receipt must never cause resubmission after restart.
-            if (dispatch) record(r.update("SUBMITTING",r.apps,r.log,"",List.of()));
-        }
+        Run r=runs.get(id);
+        if (r.ended!=null) return;
         Review p=r.plan;
-        if (dispatch) {
+        if ("QUEUED".equals(r.state)) {
+            // Verification is read-only. A stop or restart here is safe before handoff.
             try {
                 space.verify(p.binding);
             } catch (RuntimeException ex) {
-                record(r.update("FAILED",List.of(),"","CHECK_CONNECTION",List.of()));
+                synchronized(this) {
+                    if (runs.get(id)==r) record(r.update("FAILED",List.of(),"","CHECK_CONNECTION",List.of()));
+                }
                 return;
+            }
+            synchronized(this) {
+                if (runs.get(id)!=r) return;
+                // Persist the handoff before calling the client. Never retry a lost receipt.
+                record(r.update("SUBMITTING",r.apps,r.log,"",List.of()));
             }
             try {
                 launch(p);
@@ -178,7 +178,10 @@ final class Jobs {
                 // Only failures known to precede the background handoff can finalize the run.
                 if (!Set.of("KEY_MISSING","HOST_IDENTITY","COMPILE_FAILED","CLIENT_BUSY","BAD_USER",
                     "CLIENT_MANAGER","SOURCE_CHANGED","CLIENT_RESOURCES").contains(ex.getMessage())) throw ex;
-                record(r.update("FAILED",List.of(),"",ex.getMessage(),List.of()));
+                synchronized(this) {
+                    var latest=runs.get(id);
+                    record(latest.update(latest.stopping?"CANCELLED":"FAILED",List.of(),"",ex.getMessage(),List.of()));
+                }
             }
             return;
         }
@@ -186,16 +189,27 @@ final class Jobs {
         space.verify(b);
         var apps=applications(p);
         check(apps.stream().map(App::id).toList().containsAll(r.apps.stream().map(App::id).toList()),"MISSING_APP");
-        String response=space.client.execute(b.target(), b.begin()+"run="+id+"\ncancel="+(r.stopping?"yes":"no")+"\n"+script("inspect.sh"),18);
-        var lines=response.split("\n",-1);
-        var phase=lines[0].split(" ")[0];
-        check(!phase.equals("UNKNOWN"),"NO_RECEIPT");
-        String tail=lines.length<2?"":new String(Base64.getDecoder().decode(lines[1]),UTF_8);
-        if (r.stopping) {
-            for(App app:apps) if(!app.terminal()) {
-                space.client.execute(b.target(), b.begin()+"yarn application -kill "+app.id+" >/dev/null",25);
+        String[] lines;
+        String phase;
+        try {
+            String response=space.client.execute(b.target(), b.begin()+"run="+id+"\ncancel="+(r.stopping?"yes":"no")+"\n"+script("inspect.sh"),18);
+            lines=response.split("\n",-1);
+            phase=lines[0].split(" ")[0];
+            check(!phase.equals("UNKNOWN"),"NO_RECEIPT");
+            if (r.stopping) {
+                for(App app:apps) if(!app.terminal()) {
+                    space.client.execute(b.target(), b.begin()+"yarn application -kill "+app.id+" >/dev/null",25);
+                }
             }
+        } catch (WorkError failure) {
+            // RM and the client can fail independently. Keep already verified application IDs.
+            synchronized(this) {
+                var latest=runs.get(id);
+                if (latest.ended==null) record(latest.update("UNKNOWN",apps,latest.log,failure.getMessage(),List.of()));
+            }
+            return;
         }
+        String tail=lines.length<2?"":new String(Base64.getDecoder().decode(lines[1]),UTF_8);
         boolean active=apps.stream().anyMatch(a->!a.terminal());
         var state=apps.isEmpty()?"SUBMITTING":apps.stream().anyMatch(a->"ACCEPTED".equals(a.state))?"WAITING":"RUNNING";
         String issue="";

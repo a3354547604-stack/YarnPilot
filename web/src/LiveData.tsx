@@ -208,10 +208,10 @@ export function LiveData({
     show(null);
     if (id) show(await api<Preview>("/data/" + id));
   }
-  async function refresh() {
+  async function refresh(preferred?: string) {
     const list = await api<InputFile[]>("/data");
     setFiles(list);
-    await view(list[0]?.id ?? "");
+    await view(preferred ?? list[0]?.id ?? "");
   }
   useEffect(() => {
     void perform(refresh);
@@ -223,12 +223,17 @@ export function LiveData({
     let content = "";
     for (let i = 0; i < bytes.length; i += 8192)
       content += String.fromCharCode(...bytes.subarray(i, i + 8192));
-    await api("/data", "POST", {
-      kind,
-      name: file?.name ?? datasets[kind].file,
-      content: btoa(content),
-    });
-    await refresh();
+    const saved = await api<InputFile>(
+      "/data",
+      "POST",
+      {
+        kind,
+        name: file?.name ?? datasets[kind].file,
+        content: btoa(content),
+      },
+      binding,
+    );
+    await refresh(saved.id);
   }
   return (
     <div className="studio-grid live-work">
@@ -325,8 +330,13 @@ export function LiveData({
               disabled={busy || rows < 1 || rows > 40000 || !!file}
               onClick={() =>
                 perform(async () => {
-                  await api("/data/generate", "POST", { rows, kind, seed });
-                  await refresh();
+                  const saved = await api<InputFile>(
+                    "/data/generate",
+                    "POST",
+                    { rows, kind, seed },
+                    binding,
+                  );
+                  await refresh(saved.id);
                 })
               }
             >
@@ -431,6 +441,8 @@ export function LiveData({
                         await api(
                           "/data/" + confirm + "?confirm=" + confirm,
                           "DELETE",
+                          undefined,
+                          binding,
                         );
                         await refresh();
                       })

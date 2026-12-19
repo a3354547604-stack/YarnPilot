@@ -1,4 +1,4 @@
-# YarnPilot Web · v0.2.0-rc.1
+# YarnPilot Web · v0.2.0-rc.2
 
 实时监控、连接管理与配置持久化需要启动 [本机服务](../server/README.md)。前端使用 React、TypeScript、Vite、Tailwind CSS、i18next 和 ECharts，沿用 [山湖设计](../docs/design/07-UI设计规范.md) 的本地字体、壁纸、样式与动效。请保留仓库里的 docs/design 目录。
 

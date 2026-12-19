@@ -26,11 +26,16 @@ export async function api<T>(
   path: string,
   method = "GET",
   body?: unknown,
+  client?: Binding,
 ): Promise<T> {
   const response = await fetch("/api/v1/work" + path, {
     method,
     cache: "no-store",
-    headers: { "X-YarnPilot": "1", "Content-Type": "application/json" },
+    headers: {
+      "X-YarnPilot": "1",
+      "Content-Type": "application/json",
+      ...(client && { "X-YarnPilot-Client": client.checked }),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(75000),
   });
@@ -94,8 +99,8 @@ export function problem(error: unknown) {
       "Check SSH host, port and key.",
     ],
     SOURCE_CHANGED: [
-      "目标集群已变化，请重新检查并保存客户端。",
-      "Recheck and save the client for this cluster.",
+      "连接或客户端已变化。请刷新页面，核对工作目录后重试。",
+      "The connection or client changed. Reload and check the workspace before retrying.",
     ],
     CLIENT_MANAGER: [
       "客户端无法读取集群信息，请检查内网地址。",

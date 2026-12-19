@@ -18,7 +18,7 @@ bash lab/cluster.sh stop
 - job 通过 Hadoop 客户端在独立 HDFS 目录提交 WordCount，打印路径并断言 blue 为 3、red 为 1。baseline 同样提交独立作业，写入两行 blue blue 与 green，断言 blue 为 2、green 为 1。两种命令均打印 HDFS 工作目录和 master 容器内的独立客户端日志名。这两条命令均由实验脚本提交，独立于网页作业记录。
 - stop 保留容器，up 可重新启动。HDFS 文件在容器可写层，删除容器会丢失数据，ResourceManager 重启后集群 ID 及应用历史可能变化。若 Windows 重启或 WSL 停止，先恢复 Docker 并再次执行 up，再启动 YarnPilot。可在 HDFS 中检查原来的输出目录。
 
-## v0.2.0-rc.1 作业环境
+## v0.2.0-rc.2 作业环境
 
 适用于 Windows、WSL 2 Docker 和上述实验镜像。先完成 up 并确认两个工作节点正常。本次客户端使用同一镜像内的 OpenSSH Server、Java 8 JDK、Hadoop 3.3.6、Bash、curl 及 GNU coreutils。在仓库根目录的 PowerShell 执行下列命令。
 

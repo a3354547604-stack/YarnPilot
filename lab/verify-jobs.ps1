@@ -7,11 +7,12 @@ param(
 )
 # Explicit integration test. Requires an isolated, enabled YarnPilot workspace.
 $ErrorActionPreference="Stop"
+$headers=@{'X-YarnPilot'='1'}
 function Invoke-JobApi([string]$Path, $Body=$null){
     $request=@{
         Uri="$BaseUrl/api/v1/work$Path"
         TimeoutSec=80
-        Headers=@{'X-YarnPilot'='1'}
+        Headers=$headers
         ContentType="application/json"
     }
     if($null -ne $Body){
@@ -22,6 +23,7 @@ function Invoke-JobApi([string]$Path, $Body=$null){
 }
 $binding=Invoke-JobApi /client
 if(!$binding.ready -or $binding.target.mode -ne $Mode){throw 'Check the selected job client before testing'}
+$headers['X-YarnPilot-Client']=$binding.checked
 if($Prepare){
     $samples=@{
         words="blue blue`ngreen`n"

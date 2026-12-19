@@ -1,8 +1,10 @@
 # YarnPilot
 
-**开发分支已到 v0.2.0-rc.1，等待维护者验收。** 候选版支持真实 HDFS 输入、作业提交、结果核验和执行路径对照。[v0.1.0 正式版](https://github.com/a3354547604-stack/YarnPilot/releases/tag/v0.1.0) 保留只读监控能力。
+**开发分支已到 v0.2.0-rc.2，等待维护者验收。** 候选版支持真实 HDFS 输入、作业提交、结果核验和执行路径对照。[v0.1.0 正式版](https://github.com/a3354547604-stack/YarnPilot/releases/tag/v0.1.0) 保留只读监控能力。
 
 ## 上手演示
+
+已拿到 ZIP 时，先完整解压并阅读包内的 [试用指南](server/QUICKSTART.md)。只需 Java 21 即可启动本机服务和模拟页面。真实作业另需 Hadoop 环境。从源码构建或使用已配置的实验集群时按以下步骤进行。
 
 1. 按 [服务说明](server/README.md) 构建并启动。首次使用时，在 [设置](http://127.0.0.1:8080/#settings) 保存可访问的 ResourceManager 根地址，再检查并启用作业客户端。使用本地实验环境时，先按 [WSL 2 实验集群](lab/README.md) 准备客户端和专用目录。
 2. 打开 [实时数据管理](http://127.0.0.1:8080/?source=live#data)，选择「订单 CSV」，输入 120 行、种子 42，点击「生成并写入 HDFS」。确认输入版本、摘要、块和副本数。

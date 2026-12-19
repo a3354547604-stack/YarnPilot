@@ -14,6 +14,7 @@ import dev.yarnpilot.WorkSpace.Binding;
 @RequestMapping("/api/v1/work/data")
 final class Datasets {
     static final int MAX = 2097152;
+    static final String CLIENT_HEADER = "X-YarnPilot-Client";
     record Data(String id, String scope, String name, String kind, int version, String sha, int size,
                 int rows, Long seed, String generator, Map<String,Samples.Expected> expected, Instant created, boolean deleted) {
         Data removed() {
@@ -88,27 +89,35 @@ final class Datasets {
     }
 
     @PostMapping("/generate")
-    Data generate(@RequestBody Samples.Spec spec) {
+    Data generate(@RequestBody Samples.Spec spec,
+                  @RequestHeader(value=CLIENT_HEADER, required=false) String checked) {
         check(spec.kind()!=null,"BAD_FORMAT");
-        return publish(spec.kind()+(spec.kind().equals("orders")?".csv":".txt"),spec.kind(),Samples.generate(spec),spec.seed());
+        return publish(spec.kind()+(spec.kind().equals("orders")?".csv":".txt"),spec.kind(),Samples.generate(spec),spec.seed(),checked);
     }
 
     @PostMapping
-    Data upload(@RequestBody Upload input) {
+    Data upload(@RequestBody Upload input,
+                @RequestHeader(value=CLIENT_HEADER, required=false) String checked) {
         check(input.content()!=null && input.content().length()<=2800000,"TOO_LARGE");
         byte[] bytes;
         try { bytes=Base64.getDecoder().decode(input.content()); }
         catch (IllegalArgumentException ex) { throw new WorkError("INVALID_INPUT"); }
-        return publish(input.name(),input.kind(),bytes,null);
+        return publish(input.name(),input.kind(),bytes,null,checked);
     }
 
-    synchronized Data publish(String name, String kind, byte[] bytes, Long seed) {
+    private Binding writeTarget(String checked) {
+        var b=space.require();
+        check(b.checked().toString().equals(checked),"SOURCE_CHANGED");
+        return b;
+    }
+
+    synchronized Data publish(String name, String kind, byte[] bytes, Long seed, String checked) {
         check(name!=null && name.matches("[\\p{L}0-9_-][\\p{L}0-9_. -]{0,79}"), "BAD_NAME");
         check(kind!=null && Set.of("words","search","logs","orders").contains(kind),"BAD_FORMAT");
         check(bytes.length>0 && bytes.length<=MAX, "TOO_LARGE");
         String text=new String(bytes,UTF_8);
         check(!text.isBlank() && !text.contains("\0") && Arrays.equals(bytes,text.getBytes(UTF_8)),"INVALID_INPUT");
-        var b=space.require();
+        var b=writeTarget(checked);
         int version=1+all(b).stream().filter(d->d.name().equals(name)).mapToInt(Data::version).max().orElse(0);
         Data d=new Data(id(),b.scope(),name,kind,version,sha(bytes),bytes.length,(int)text.lines().count(),seed,
             seed==null?"upload":"seed-v1",Samples.expected(kind,text),Instant.now(),false);
@@ -149,8 +158,9 @@ final class Datasets {
     }
 
     @DeleteMapping("/{id}")
-    synchronized Data remove(@PathVariable String id,@RequestParam String confirm) {
-        var b=space.require();
+    synchronized Data remove(@PathVariable String id,@RequestParam String confirm,
+                             @RequestHeader(value=CLIENT_HEADER, required=false) String checked) {
+        var b=writeTarget(checked);
         var d=get(b,id);
         check(id.equals(confirm),"CONFIRM_REQUIRED");
         check(!store.list("reference",String.class).contains(id), "IN_USE");
