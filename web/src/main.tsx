@@ -26,6 +26,7 @@ import "./styles.css";
 import { scenarios, selectScenario, tick, time, type Scenario } from "./model";
 import { pages, t, i18n, scenariosText } from "./locale";
 import { Glass, inspector, toggleGlass } from "./Glass";
+import { LiveData, useBinding } from "./LiveData";
 import { Client } from "./Client";
 import { Connection, Feedback } from "./Connection";
 import { useStudio, DataStudio, Setup, Runs } from "./Studio";
@@ -132,6 +133,7 @@ function Dashboard() {
     }
   }, [identity]);
   const studio = useStudio();
+  const binding = useBinding(live ? profile?.id : undefined);
   const section = sections[page];
   const studioPage = page === "jobs" || page === "data" || page === "runs";
   const tabs =
@@ -307,6 +309,8 @@ function Dashboard() {
         </div>
       );
     if (studioPage) {
+      if (live && binding && page === "data")
+        return <LiveData binding={binding} />;
       if (live)
         return (
           <section className="panel studio empty" data-glass=".56">

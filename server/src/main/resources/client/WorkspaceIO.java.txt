@@ -1,0 +1,90 @@
+import java.io.*;
+import java.security.MessageDigest;
+import java.util.*;
+import org.apache.hadoop.fs.*;
+import org.apache.hadoop.fs.permission.FsPermission;
+import org.apache.hadoop.yarn.conf.YarnConfiguration;
+import org.apache.hadoop.security.UserGroupInformation;
+
+public class WorkspaceIO {
+    static final int MAX = 2 * 1024 * 1024;
+    static void check(boolean ok, String code) {
+        if (!ok) {
+            System.err.println("YP_ERROR " + code);
+            System.exit(2);
+        }
+    }
+
+    static byte[] read(FileSystem fs, Path path, String expected) throws Exception {
+        FileStatus st = fs.getFileStatus(path);
+        check(st.isFile() && st.getLen() <= MAX, "TOO_LARGE");
+        byte[] data = new byte[(int)st.getLen()];
+        try (DataInputStream stream = fs.open(path)) {
+            stream.readFully(data);
+            check(stream.read() == -1, "INPUT_CHANGED");
+        }
+        StringBuilder hash = new StringBuilder();
+        for (byte b : MessageDigest.getInstance("SHA-256").digest(data))
+            hash.append(String.format("%02x", b));
+        check(expected.contentEquals(hash), "INPUT_CHANGED");
+        return data;
+    }
+
+    public static void main(String[] args) throws Exception {
+        YarnConfiguration conf = new YarnConfiguration();
+        String root = args[0], uri = args[1], actor = args[2], op = args[3];
+        try (FileSystem fs = FileSystem.get(conf)) {
+            check(uri.equals(fs.getUri().toString()) && "hdfs".equals(fs.getScheme()), "SOURCE_CHANGED");
+            check(UserGroupInformation.getCurrentUser().getShortUserName().equals(actor), "BAD_USER");
+            Path base = new Path(root);
+            check(fs.getFileStatus(base).isDirectory(), "BAD_ROOT");
+            Path input = new Path(base, "inputs");
+            if (op.equals("list")) {
+                if (fs.exists(input)) {
+                    for (FileStatus file : fs.listStatus(input)) {
+                        String id = file.getPath().getName();
+                        if (id.matches("[a-f0-9]{32}") && file.isDirectory()) System.out.println(id);
+                    }
+                }
+                return;
+            }
+            String id = args[4], expected = args[5];
+            check(id.matches("[a-f0-9]{32}"),"BAD_INPUT");
+            Path version = new Path(input, id);
+            Path file = new Path(version, "data");
+            if (op.equals("put")) {
+                Path staged = new Path(base, ".incoming-" + id);
+                check(!fs.exists(staged) && !fs.exists(version), "VERSION_CONFLICT");
+                fs.mkdirs(input);
+                fs.mkdirs(staged);
+                try {
+                    Path temp = new Path(staged, "data");
+                    try (InputStream src = new FileInputStream(args[6]); OutputStream dest = fs.create(temp,false)) {
+                        org.apache.hadoop.io.IOUtils.copyBytes(src, dest, 8192, false);
+                    }
+                    read(fs,temp,expected);
+                    fs.setPermission(temp, new FsPermission((short)0440));
+                    check(fs.rename(staged,version), "PUBLISH_FAILED");
+                } finally {
+                    if (fs.exists(staged)) fs.delete(staged,true);
+                }
+                System.out.println("OK");
+            } else {
+                check(fs.exists(file), "INPUT_MISSING");
+                byte[] bytes = read(fs,file,expected);
+                if (op.equals("get")) System.out.println(Base64.getEncoder().encodeToString(bytes));
+                if (op.equals("delete")) {
+                    check(fs.listStatus(version).length == 1 && fs.delete(file,false), "DELETE_FAILED");
+                    fs.delete(version,false);
+                    System.out.println("OK");
+                }
+                if (op.equals("validate")) {
+                    check(args[6].matches("[a-f0-9]{32}"), "BAD_RUN");
+                    check(!fs.exists(new Path(base,"runs/"+args[6])), "OUTPUT_EXISTS");
+                    fs.access(base, org.apache.hadoop.fs.permission.FsAction.WRITE);
+                    System.out.println("OK");
+                }
+            }
+        }
+    }
+}

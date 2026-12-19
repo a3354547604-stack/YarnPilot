@@ -1,0 +1,277 @@
+import { useEffect, useState } from "react";
+import {
+  Database,
+  Download,
+  Upload,
+  Trash2,
+  RefreshCw,
+  FileText,
+} from "lucide-react";
+import { api, say as l, problem, type Binding } from "./work";
+import { type Dataset, datasets, sampleIds } from "./demo";
+import "./live-work.css";
+export type InputFile = {
+  id: string;
+  kind: Dataset;
+  name: string;
+  sha: string;
+  version: number;
+  size: number;
+  rows: number;
+  generator: string;
+  seed: number | null;
+};
+type Preview = { path: string; sha: string; truncated: boolean; text: string };
+export function useBinding(profile?: string) {
+  const [saved, setSaved] = useState<Binding | null>(null);
+  useEffect(() => {
+    let active = true;
+    if (profile)
+      api<Binding | null>("/client")
+        .then((b) => {
+          if (active) setSaved(b);
+        })
+        .catch(() => setSaved(null));
+    return () => {
+      active = false;
+    };
+  }, [profile]);
+  return saved && saved.profile === profile ? saved : null;
+}
+export function FilePicker({
+  label,
+  kind,
+  setKind,
+}: {
+  label: string;
+  kind: Dataset;
+  setKind: (k: Dataset) => void;
+}) {
+  return (
+    <label>
+      {label}
+      <select value={kind} onChange={(e) => setKind(e.target.value as Dataset)}>
+        {sampleIds.map((k) => (
+          <option value={k} key={k}>
+            {k === "words"
+              ? l("通用词频", "Word count")
+              : k === "search"
+                ? l("搜索记录", "Queries")
+                : k === "logs"
+                  ? l("访问日志", "Access log")
+                  : l("订单 CSV", "Orders CSV")}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+export function LiveData({ binding }: { binding: Binding }) {
+  const [files, setFiles] = useState<InputFile[]>([]);
+  const [picked, pick] = useState("");
+  const [preview, show] = useState<Preview | null>(null);
+  const [error, fail] = useState("");
+  const [busy, setBusy] = useState(true);
+  const [kind, setKind] = useState<Dataset>("words");
+  const [file, setFile] = useState<File>();
+  const [confirm, setConfirm] = useState("");
+  const current = files.find((d) => d.id === picked);
+  async function perform(task: () => Promise<void>) {
+    setBusy(true);
+    fail("");
+    setConfirm("");
+    try {
+      await task();
+    } catch (e) {
+      fail(problem(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function view(id: string) {
+    pick(id);
+    show(null);
+    if (id) show(await api<Preview>("/data/" + id));
+  }
+  async function refresh() {
+    const list = await api<InputFile[]>("/data");
+    setFiles(list);
+    await view(list[0]?.id ?? "");
+  }
+  useEffect(() => {
+    void perform(refresh);
+  }, []);
+  async function upload() {
+    const bytes = file
+      ? new Uint8Array(await file.arrayBuffer())
+      : new TextEncoder().encode(datasets[kind].rows.join("\n") + "\n");
+    let content = "";
+    for (let i = 0; i < bytes.length; i += 8192)
+      content += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    await api("/data", "POST", {
+      kind,
+      name: file?.name ?? datasets[kind].file,
+      content: btoa(content),
+    });
+    await refresh();
+  }
+  return (
+    <div className="studio-grid live-work">
+      <section className="panel studio" data-glass=".57">
+        <div className="row">
+          <h2>HDFS · {l("输入目录", "Inputs")}</h2>
+          <button
+            className="soft"
+            disabled={busy}
+            onClick={() => perform(refresh)}
+            aria-label={l("刷新文件", "Refresh files")}
+          >
+            <RefreshCw size={15} />
+          </button>
+        </div>
+        <p>
+          {binding.fs}
+          {binding.target.root}/inputs
+        </p>
+        <div className="studio-list">
+          {files.map((d) => (
+            <button
+              key={d.id}
+              disabled={busy}
+              aria-pressed={d.id === picked}
+              onClick={() => perform(() => view(d.id))}
+            >
+              <span className="studio-icon">
+                <FileText size={18} />
+              </span>
+              <span>
+                <b>{d.name}</b>
+                <small>
+                  v{d.version} · {d.rows} {l("行", "rows")} · {d.size} B
+                </small>
+              </span>
+            </button>
+          ))}
+        </div>
+        {!busy && !files.length && (
+          <p>{l("尚无输入，请先写入一份数据。", "Create your first input.")}</p>
+        )}
+        <h3>{l("写入新版本", "Create version")}</h3>
+        <div className="studio-controls vertical">
+          <FilePicker
+            label={l("数据格式", "Format")}
+            kind={kind}
+            setKind={setKind}
+          />
+          <label>
+            {l("本地文件（UTF-8，最大 2 MiB）", "UTF-8 file up to 2 MiB")}
+            <input
+              type="file"
+              disabled={busy}
+              onChange={(e) => setFile(e.target.files?.[0])}
+            />
+          </label>
+        </div>
+        <button
+          className="primary"
+          disabled={busy || (!!file && file.size > 2097152)}
+          onClick={() => perform(upload)}
+        >
+          <Upload size={16} />
+          {file
+            ? l("上传至 HDFS", "Upload to HDFS")
+            : l("写入样例", "Save sample") + " · " + datasets[kind].file}
+        </button>
+        {error && <p role="alert">{error}</p>}
+      </section>
+      <section className="panel studio" data-glass=".61">
+        <div className="row">
+          <h2>{current?.name ?? l("文件预览", "Preview")}</h2>
+          <span className="badge green">
+            <Database size={13} />
+            HDFS
+          </span>
+        </div>
+        {busy && <p role="status">{l("正在访问 HDFS…", "Accessing HDFS…")}</p>}
+        {!busy && preview && current ? (
+          <>
+            <p>{preview.path}</p>
+            <div className="run-source">
+              SHA-256 <code>{preview.sha}</code>
+            </div>
+            <p>
+              {current.kind} · v{current.version} · {current.generator}{" "}
+              {current.seed != null ? " · seed " + current.seed : ""} ·{" "}
+              {current.rows} {l("行", "rows")}
+            </p>
+            <div className="file-preview">
+              <pre tabIndex={0}>{preview.text}</pre>
+            </div>
+            {preview.truncated && (
+              <p>
+                {l(
+                  "仅显示前 100 行且不超过 16 KiB。",
+                  "First 100 lines, limited to 16 KiB.",
+                )}
+              </p>
+            )}
+            <div className="footer">
+              <a
+                className="soft"
+                href={"/api/v1/work/data/" + current.id + "/file"}
+                download
+              >
+                <Download size={15} />
+                {l("下载原文件", "Download")}
+              </a>
+              <button
+                className="more"
+                disabled={busy}
+                onClick={() => setConfirm(current.id)}
+              >
+                <Trash2 size={15} />
+                {l("删除版本", "Delete version")}
+              </button>
+            </div>
+            {confirm === current.id && (
+              <div className="notice">
+                <p>
+                  {l(
+                    "永久删除此版本？已关联作业的输入无法删除。",
+                    "Delete this version? Referenced versions are protected.",
+                  )}
+                </p>
+                <div className="file-actions">
+                  <button className="soft" onClick={() => setConfirm("")}>
+                    {l("取消", "Cancel")}
+                  </button>
+                  <button
+                    className="primary"
+                    onClick={() =>
+                      perform(async () => {
+                        await api(
+                          "/data/" + confirm + "?confirm=" + confirm,
+                          "DELETE",
+                        );
+                        await refresh();
+                      })
+                    }
+                  >
+                    {l("确认删除", "Confirm deletion")}
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
+        ) : (
+          <p>
+            {l(
+              "选中一个输入版本后可查看路径、摘要和预览。",
+              "Select a version to inspect its path, digest and preview.",
+            )}
+          </p>
+        )}
+      </section>
+    </div>
+  );
+}

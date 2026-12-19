@@ -1,0 +1,130 @@
+package dev.yarnpilot;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static dev.yarnpilot.WorkError.check;
+import java.time.Instant;
+import java.util.*;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+import dev.yarnpilot.WorkSpace.Binding;
+
+@RestController
+@RequestMapping("/api/v1/work/data")
+final class Datasets {
+    static final int MAX = 2097152;
+    record Data(String id, String scope, String name, String kind, int version, String sha, int size,
+                int rows, Long seed, String generator, Instant created, boolean deleted) {
+        Data removed() {
+            return new Data(id,scope,name,kind,version,sha,size,rows,seed,generator,created,true);
+        }
+    }
+    record Upload(String name, String kind, String content) {}
+    record Preview(String text, boolean truncated, String path, String sha) {}
+    private final WorkStore store;
+    private final WorkSpace space;
+    Datasets(WorkStore store, WorkSpace space) { this.store=store; this.space=space; }
+
+    static String sha(byte[] bytes) {
+        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)); }
+        catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+    }
+    static String id() { return UUID.randomUUID().toString().replace("-",""); }
+
+    static String tool(String name) {
+        byte[] source = PilotClient.script(name+".java.txt").getBytes(UTF_8);
+        return "artifact="+sha(source)+"\nmain="+name+"\nsrc="+PilotClient.encode(source)+"\n"+
+            PilotClient.script("build.sh")+"\n";
+    }
+
+    String operation(Binding b, String action, Data data, String runId, byte[] upload) {
+        StringBuilder script = new StringBuilder(b.begin()).append(tool("WorkspaceIO"));
+        if (upload!=null) {
+            script.append("temp=$(mktemp \"$cache/put.XXXXXXXX\")\ntrap 'rm -f \"$temp\"' EXIT\n")
+                .append("base64 -d > \"$temp\" <<'DATA'\n").append(PilotClient.encode(upload)).append("\nDATA\n");
+        }
+        script.append("hadoop jar \"$jarfile\" WorkspaceIO \"$root\" ").append(b.fs()).append(" ")
+            .append(b.actor()).append(" ").append(action);
+        if (data!=null) script.append(" ").append(data.id()).append(" ").append(data.sha());
+        if (upload!=null) script.append(" \"$temp\"");
+        if (runId!=null) script.append(" ").append(runId);
+        return space.client.execute(b.target(),script.toString(),55);
+    }
+
+    List<Data> all(Binding b) {
+        return store.list("dataset", Data.class).stream().filter(d -> b.scope().equals(d.scope())).toList();
+    }
+    Data get(Binding b,String id) {
+        return all(b).stream().filter(d->!d.deleted() && d.id().equals(id)).findFirst()
+            .orElseThrow(()->new WorkError("INPUT_MISSING"));
+    }
+
+    @GetMapping
+    List<Data> list() {
+        var binding = space.require();
+        var ids = operation(binding,"list",null,null,null).lines().toList();
+        return all(binding).stream().filter(d -> !d.deleted() && ids.contains(d.id())).toList();
+    }
+
+    @PostMapping
+    Data upload(@RequestBody Upload input) {
+        check(input.content()!=null && input.content().length()<=2800000,"TOO_LARGE");
+        byte[] bytes;
+        try { bytes=Base64.getDecoder().decode(input.content()); }
+        catch (IllegalArgumentException ex) { throw new WorkError("INVALID_INPUT"); }
+        return publish(input.name(),input.kind(),bytes,null);
+    }
+
+    synchronized Data publish(String name, String kind, byte[] bytes, Long seed) {
+        check(name!=null && name.matches("[\\p{L}0-9_-][\\p{L}0-9_. -]{0,79}"), "BAD_NAME");
+        check(kind!=null && Set.of("words","search","logs","orders").contains(kind),"BAD_FORMAT");
+        check(bytes.length>0 && bytes.length<=MAX, "TOO_LARGE");
+        String text=new String(bytes,UTF_8);
+        check(!text.isBlank() && !text.contains("\0") && Arrays.equals(bytes,text.getBytes(UTF_8)),"INVALID_INPUT");
+        var b=space.require();
+        int version=1+all(b).stream().filter(d->d.name().equals(name)).mapToInt(Data::version).max().orElse(0);
+        Data d=new Data(id(),b.scope(),name,kind,version,sha(bytes),bytes.length,(int)text.lines().count(),seed,
+            seed==null?"upload":"seed-v1",Instant.now(),false);
+        check("OK".equals(operation(b,"put",d,null,bytes)),"PUBLISH_FAILED");
+        store.save("dataset", d.id(), d);
+        return d;
+    }
+
+    byte[] read(Binding b, Data d) {
+        byte[] content = Base64.getDecoder().decode(operation(b,"get",d,null,null));
+        check(sha(content).equals(d.sha()),"INPUT_CHANGED");
+        return content;
+    }
+
+    @GetMapping("/{id}")
+    Preview preview(@PathVariable String id) {
+        var b=space.require();
+        var d=get(b,id);
+        var bytes=read(b,d);
+        int limit=Math.min(16384,bytes.length);
+        while(limit<bytes.length && limit>0 && (bytes[limit]&192)==128) limit--;
+        String text=String.join("\n",new String(bytes,0,limit,UTF_8).lines().limit(100).toList());
+        return new Preview(text,d.rows()>100 || bytes.length>limit,b.target().root()+"/inputs/"+id+"/data",d.sha());
+    }
+
+    @GetMapping("/{id}/file")
+    ResponseEntity<byte[]> download(@PathVariable String id) {
+        var b=space.require();
+        var d=get(b,id);
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM)
+            .header("Content-Disposition", ContentDisposition.attachment().filename(d.name(),UTF_8).build().toString())
+            .body(read(b,d));
+    }
+
+    @DeleteMapping("/{id}")
+    synchronized Data remove(@PathVariable String id,@RequestParam String confirm) {
+        var b=space.require();
+        var d=get(b,id);
+        check(id.equals(confirm),"CONFIRM_REQUIRED");
+        check(!store.list("reference",String.class).contains(id), "IN_USE");
+        check("OK".equals(operation(b,"delete",d,null,null)),"DELETE_FAILED");
+        store.save("dataset",id,d.removed());
+        return d.removed();
+    }
+}

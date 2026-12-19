@@ -1,0 +1,40 @@
+.live-work :is(code, p, small, .run-source),
+.work-client {
+  overflow-wrap: anywhere;
+}
+.live-work .studio-controls.vertical {
+  grid-template-columns: minmax(0, 1fr);
+}
+.live-work .studio-list + h3 {
+  margin-top: 30px;
+}
+.live-work .file-preview pre {
+  max-height: 345px;
+}
+.live-work .notice {
+  margin-top: 16px;
+}
+.live-work .studio-controls input[type="file"] {
+  width: 100%;
+  font-size: 12px;
+}
+.live-work code {
+  font:
+    12px/1.7 Mono,
+    monospace;
+}
+.live-work [role="alert"] {
+  background: var(--track);
+  padding: 14px;
+  border-radius: 16px;
+}
+.live-work select,
+.live-work input {
+  max-width: 100%;
+}
+.studio-controls label {
+  min-width: 0;
+}
+.live-work .studio .soft {
+  font-size: 13px;
+}
