@@ -128,7 +128,6 @@ final class Jobs {
 
     private void launch(Review p) {
         Binding b=p.binding;
-        space.verify(b);
         var script=b.begin()+"run="+p.id+"\nfs="+b.fs()+"\nactor="+b.actor()+"\n"+
             "dataset="+p.data.id()+"\ndigest="+p.data.sha()+"\ntemplate="+p.draft.template+"\nqueue="+p.draft.queue+"\n"+
             Datasets.tool("WorkspaceIO")+"checker=$jarfile\n"+Datasets.tool("PilotJob")+"job=$jarfile\n"+
@@ -154,7 +153,7 @@ final class Jobs {
         return result;
     }
 
-    private void reconcile(String id) {
+    void reconcile(String id) {
         Run r;
         boolean dispatch;
         synchronized(this) {
@@ -165,7 +164,23 @@ final class Jobs {
             if (dispatch) record(r.update("SUBMITTING",r.apps,r.log,"",List.of()));
         }
         Review p=r.plan;
-        if (dispatch) { launch(p); return; }
+        if (dispatch) {
+            try {
+                space.verify(p.binding);
+            } catch (RuntimeException ex) {
+                record(r.update("FAILED",List.of(),"","CHECK_CONNECTION",List.of()));
+                return;
+            }
+            try {
+                launch(p);
+            } catch (WorkError ex) {
+                // Only failures known to precede the background handoff can finalize the run.
+                if (!Set.of("KEY_MISSING","HOST_IDENTITY","COMPILE_FAILED","CLIENT_BUSY","BAD_USER",
+                    "CLIENT_MANAGER","SOURCE_CHANGED","CLIENT_RESOURCES").contains(ex.getMessage())) throw ex;
+                record(r.update("FAILED",List.of(),"",ex.getMessage(),List.of()));
+            }
+            return;
+        }
         Binding b=p.binding;
         space.verify(b);
         var apps=applications(p);
@@ -173,8 +188,8 @@ final class Jobs {
         String response=space.client.execute(b.target(), b.begin()+"run="+id+"\ncancel="+(r.stopping?"yes":"no")+"\n"+script("inspect.sh"),18);
         var lines=response.split("\n",-1);
         var phase=lines[0].split(" ")[0];
-        check(lines.length>=2 && !phase.equals("UNKNOWN"),"NO_RECEIPT");
-        String tail=new String(Base64.getDecoder().decode(lines[1]),UTF_8);
+        check(!phase.equals("UNKNOWN"),"NO_RECEIPT");
+        String tail=lines.length<2?"":new String(Base64.getDecoder().decode(lines[1]),UTF_8);
         if (r.stopping) {
             for(App app:apps) if(!app.terminal()) {
                 space.client.execute(b.target(), b.begin()+"yarn application -kill "+app.id+" >/dev/null",25);
@@ -196,7 +211,7 @@ final class Jobs {
             }
         } else if (!active && ("FAILED".equals(phase)||"STOPPED".equals(phase))) {
             state=("STOPPED".equals(phase)||apps.stream().anyMatch(a->a.state.equals("KILLED")))?"CANCELLED":"FAILED";
-            if ("FAILED".equals(state)) issue="CLIENT_FAILED";
+            if ("FAILED".equals(state)) issue=tail.contains("unknown queue")?"UNKNOWN_QUEUE":"CLIENT_FAILED";
         } else if (r.stopping) state="STOPPING";
         synchronized(this) {
             Run latest=runs.get(id);

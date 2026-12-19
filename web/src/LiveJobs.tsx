@@ -487,7 +487,7 @@ export function LiveRuns({ work, go }: Actions) {
         {error && <p role="alert">{error}</p>}
         {run.issue && (
           <p role="alert">
-            {run.issue} ·{" "}
+            {run.issue==="UNKNOWN_QUEUE"?l("队列不存在，请使用有效队列重跑","Queue not found. Retry with a valid queue."):run.issue} ·{" "}
             {run.ended
               ? l("请查看客户端日志。", "See the client log.")
               : l(

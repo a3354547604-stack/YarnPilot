@@ -9,7 +9,7 @@
 - [x] alpha.3 HDFS 文件管理。
 - [x] alpha.4 数据生成、版本与摘要。
 - [x] beta.1 网页真实运行 WordCount。
-- [ ] beta.2 作业生命周期、日志与恢复。
+- [x] beta.2 作业生命周期、日志与恢复。
 - [ ] beta.3 三个自编 MapReduce 模板。
 - [ ] beta.4 Hive 及多应用关联。
 - [ ] rc.1 本地与远端对照。
