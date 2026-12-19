@@ -50,6 +50,7 @@ final class Samples {
                 for (String word:tokens) if (!word.isEmpty()) {
                     check(word.length()<=128,"INVALID_INPUT");
                     counts.computeIfAbsent(word,k->new long[2])[0]++;
+                    check(counts.size()<=4000,"TOO_MANY_GROUPS");
                     total++;
                 }
             } else if (job.equals("access")) {
@@ -68,9 +69,11 @@ final class Samples {
             }
             check(counts.size()<=4000,"TOO_MANY_GROUPS");
         }
+        check(amount<=9007199254740991L,"INVALID_INPUT");
         var lines=new ArrayList<String>();
         boolean sales=job.equals("sales")||job.equals("daily");
         counts.forEach((key,value)->lines.add(key+"\t"+value[0]+(sales?"\t"+value[1]:"")));
+        check(String.join("\n",lines).getBytes(UTF_8).length < 1048576,"OUTPUT_SIZE");
         return new Expected(bad,total,amount,lines);
     }
 }

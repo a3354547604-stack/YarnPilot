@@ -12,7 +12,7 @@ export type Target = {
 };
 export type Binding = {
   target: Target;
-  url:string;
+  url: string;
   profile: string;
   actor: string;
   cluster: string;

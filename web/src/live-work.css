@@ -99,3 +99,72 @@
     text-align: left;
   }
 }
+.live-work .directory .scroll {
+  max-height: 215px;
+}
+.live-work .dir-entry {
+  display: flex;
+  justify-content: start;
+  gap: 9px;
+  text-align: left;
+  width: 100%;
+  padding: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.live-work .dir-entry small {
+  display: block;
+  font-size: 11px;
+}
+.live-work .dir-entry:not([disabled]):hover {
+  background: var(--selected);
+}
+.live-work .dir-entry:disabled {
+  opacity: 1;
+}
+.live-work .directory .file-actions {
+  gap: 4px;
+}
+.live-work .file-actions code {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.work-client {
+  grid-column: 1/-1;
+}
+.work-client .result {
+  margin-top: 16px;
+}
+.work-client .result .file-actions {
+  margin: 12px 0;
+}
+.live-work .studio a {
+  max-width: 100%;
+}
+.live-work .job-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 10px;
+  margin: 20px 0 10px;
+}
+.live-work .job-stats div {
+  background: color-mix(in srgb, var(--paper) 47%, transparent);
+  border-radius: 16px;
+  padding: 12px;
+}
+.live-work .job-stats b {
+  display: block;
+  font:
+    590 20px/1.45 Geist,
+    SC,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.live-work .run-source progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--green);
+}
+.live-work .dir-entry span {
+  min-width: 0;
+}

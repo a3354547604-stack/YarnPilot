@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react";
 import { KeyRound, ShieldCheck } from "lucide-react";
 import { api, problem, say as l, type Binding, type Target } from "./work";
-export function Client({ url }: { url: string }) {
+export function Client({
+  url,
+  onSaved,
+}: {
+  url: string;
+  onSaved: (binding: Binding) => void;
+}) {
   const [draft, setDraft] = useState<Target>({
     mode: "ssh",
     host: "",
@@ -43,13 +49,13 @@ export function Client({ url }: { url: string }) {
     setSaved(false);
     setBinding(null);
     try {
-      setBinding(
-        await api<Binding>(
-          save ? "/client" : "/client/check",
-          save ? "PUT" : "POST",
-          draft,
-        ),
+      const checked = await api<Binding>(
+        save ? "/client" : "/client/check",
+        save ? "PUT" : "POST",
+        draft,
       );
+      setBinding(checked);
+      if (save) onSaved(checked);
       setSaved(save);
     } catch (e) {
       setError(problem(e));
@@ -77,7 +83,7 @@ export function Client({ url }: { url: string }) {
     );
   }
   return (
-    <section data-glass=".55" className="panel connection studio work-client">
+    <section data-glass=".55" className="panel studio work-client">
       <div className="row">
         <h2>{l("作业客户端", "Job client")}</h2>
         <span className="badge blue">

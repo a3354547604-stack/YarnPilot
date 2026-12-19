@@ -30,14 +30,52 @@ public class WorkspaceIO {
         return data;
     }
 
+    // Check the ResourceManager actually selected by Hadoop's own configuration as well.
+    static void verifyCluster(YarnConfiguration conf) throws Exception {
+        String endpoint = org.apache.hadoop.yarn.webapp.util.WebAppUtils.getRMWebAppURLWithScheme(conf);
+        java.net.HttpURLConnection request = (java.net.HttpURLConnection)
+            new java.net.URL(endpoint + "/ws/v1/cluster/info").openConnection(java.net.Proxy.NO_PROXY);
+        request.setInstanceFollowRedirects(false);
+        request.setReadTimeout(5000);
+        request.setConnectTimeout(5000);
+        request.setRequestProperty("Accept","application/json");
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(request.getInputStream(),"UTF-8"))) {
+            String text = in.lines().collect(java.util.stream.Collectors.joining());
+            java.util.regex.Matcher match = java.util.regex.Pattern.compile("\"id\"\\s*:\\s*([0-9]+)").matcher(text);
+            check(match.find() && match.group(1).equals(System.getenv("YP_CLUSTER_ID")), "SOURCE_CHANGED");
+        } finally {
+            request.disconnect();
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         YarnConfiguration conf = new YarnConfiguration();
+        verifyCluster(conf);
         String root = args[0], uri = args[1], actor = args[2], op = args[3];
         try (FileSystem fs = FileSystem.get(conf)) {
             check(uri.equals(fs.getUri().toString()) && "hdfs".equals(fs.getScheme()), "SOURCE_CHANGED");
             check(UserGroupInformation.getCurrentUser().getShortUserName().equals(actor), "BAD_USER");
             Path base = new Path(root);
             check(fs.getFileStatus(base).isDirectory(), "BAD_ROOT");
+            if (op.equals("browse")) {
+                Path dir = base;
+                if (args.length == 5) {
+                    for (String part : args[4].split("/")) {
+                        check(part.matches("[a-zA-Z0-9_][a-zA-Z0-9_.-]*"),"BAD_ROOT");
+                        dir = new Path(dir,part);
+                        check(!fs.getFileLinkStatus(dir).isSymlink(),"BAD_ROOT");
+                    }
+                }
+                check(fs.getFileStatus(dir).isDirectory(), "BAD_ROOT");
+                for (FileStatus entry : fs.listStatus(dir)) {
+                    String name = entry.getPath().getName();
+                    if (!name.matches("[a-zA-Z0-9_][a-zA-Z0-9_.-]*") || entry.isSymlink()) continue;
+                    if (dir.equals(base) && !name.matches("inputs|runs")) continue;
+                    System.out.println(name + "\t" + entry.isDirectory() + "\t" + entry.getLen() +
+                        "\t" + entry.getPermission() + "\t" + entry.getModificationTime());
+                }
+                return;
+            }
             Path input = new Path(base, "inputs");
             if (op.equals("list")) {
                 if (fs.exists(input)) {

@@ -134,7 +134,7 @@ function Dashboard() {
     }
   }, [identity]);
   const studio = useStudio();
-  const binding = useBinding(live ? profile?.id : undefined);
+  const { binding, setBinding } = useBinding(live ? profile?.id : undefined);
   const work = useJobs();
   const section = sections[page];
   const studioPage = page === "jobs" || page === "data" || page === "runs";
@@ -156,7 +156,7 @@ function Dashboard() {
     document.body.classList.toggle("night", dark);
     motion.sync();
     optics.schedule();
-  }, [title, page, scenario, dark, en]);
+  }, [title, page, scenario, dark, en, binding]);
   function change(next: Scenario) {
     optics.finish();
     setMonitor((old) => selectScenario(next, old));
@@ -233,7 +233,9 @@ function Dashboard() {
       return (
         <div className="settings-grid">
           <Connection config={config}>{!live && sourceSwitch}</Connection>
-          {!offline && profile && <Client key={profile.id} url={profile.url} />}
+          {!offline && profile && (
+            <Client key={profile.id} url={profile.url} onSaved={setBinding} />
+          )}
           <section className="panel config" data-glass=".54">
             <h2>{t("Cluster")}</h2>
             <div className="row">
@@ -335,8 +337,12 @@ function Dashboard() {
                 "The live connection is read-only. Open the demo to explore sample data and jobs.",
               )}
             </p>
+            <button className="primary" onClick={() => navigate("settings")}>
+              {t("Settings")}
+              <ArrowRight size={15} />
+            </button>{" "}
             <a
-              className="primary"
+              className="more"
               href={page === "data" ? "?source=mock#data" : "?source=mock#jobs"}
             >
               {t("Explore samples")}
@@ -512,7 +518,7 @@ function Dashboard() {
             >
               {t("Open YARN")} ↗
             </a>
-            {s && (
+            {s && !studioPage && (
               <span>{t("Missing or inapplicable values appear as —.")}</span>
             )}
           </div>

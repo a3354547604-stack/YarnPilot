@@ -84,5 +84,8 @@ public class PilotJob {
         job.submit();
         System.out.println("YP_JOB "+job.getJobID());
         if (!job.waitForCompletion(true)) System.exit(2);
+        // This is a real MapReduce counter, compared with the independently parsed source.
+        long invalid = job.getCounters().findCounter("Pilot", "Invalid").getValue();
+        System.out.println("YP_REJECTED " + invalid);
     }
 }

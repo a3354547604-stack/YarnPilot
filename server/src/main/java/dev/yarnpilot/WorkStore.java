@@ -25,6 +25,29 @@ final class WorkStore {
         }
     }
 
+    synchronized void accept(String id, String input, Jobs.Run run) {
+        // A run and the lock protecting its input must survive or roll back together.
+        try (var c = DriverManager.getConnection(db);
+             var stmt = c.prepareStatement("INSERT INTO records(kind,id,data) VALUES(?,?,?)")) {
+            c.setAutoCommit(false);
+            try {
+                stmt.setString(1, "reference");
+                stmt.setString(2, id);
+                stmt.setString(3, json.writeValueAsString(input));
+                stmt.executeUpdate();
+                stmt.setString(1, "run");
+                stmt.setString(3, json.writeValueAsString(run));
+                stmt.executeUpdate();
+                c.commit();
+            } catch (IOException | SQLException failure) {
+                c.rollback();
+                throw failure;
+            }
+        } catch (IOException | SQLException failure) {
+            throw new WorkError("WORK_STORAGE");
+        }
+    }
+
     synchronized void save(String kind, String id, Object value) {
         try (var c = DriverManager.getConnection(db); var s = c.prepareStatement("""
                 INSERT INTO records VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data

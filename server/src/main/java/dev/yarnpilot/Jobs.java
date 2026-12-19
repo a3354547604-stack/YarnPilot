@@ -84,8 +84,9 @@ final class Jobs {
             check(plan!=null && plan.expires.isAfter(Instant.now()),"REVIEW_EXPIRED");
             check(plan.binding.equals(space.require()),"SOURCE_CHANGED");
             datasets.get(plan.binding,plan.data.id());
-            store.save("reference",id,plan.data.id());
-            var accepted=record(new Run(plan,"QUEUED",false,Instant.now(),null,List.of(),"","",List.of()));
+            var accepted=new Run(plan,"QUEUED",false,Instant.now(),null,List.of(),"","",List.of());
+            store.accept(id,plan.data.id(),accepted);
+            runs.put(id,accepted);
             drafts.remove(id);
             return accepted;
         }
@@ -208,6 +209,11 @@ final class Jobs {
                 boolean verified=apps.stream().allMatch(a->"SUCCEEDED".equals(a.result)) && output.equals(p.expected.lines());
                 state=verified?"SUCCEEDED":"FAILED";
                 if(!verified) issue="OUTPUT_MISMATCH";
+                if (Set.of("access","sales").contains(p.draft.template)
+                    && !tail.lines().anyMatch(line -> line.equals("YP_REJECTED "+p.expected.invalid()))) {
+                    state="FAILED";
+                    issue="COUNTER_MISMATCH";
+                }
             }
         } else if (!active && ("FAILED".equals(phase)||"STOPPED".equals(phase))) {
             state=("STOPPED".equals(phase)||apps.stream().anyMatch(a->a.state.equals("KILLED")))?"CANCELLED":"FAILED";

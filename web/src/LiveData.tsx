@@ -1,3 +1,4 @@
+import { FolderOpen, ChevronLeft } from "lucide-react";
 import { templates, templateIds, type Template } from "./demo";
 import { t } from "./locale";
 import { useEffect, useState } from "react";
@@ -39,7 +40,10 @@ export function useBinding(profile?: string) {
       active = false;
     };
   }, [profile]);
-  return saved && saved.profile === profile ? saved : null;
+  return {
+    binding: saved && saved.profile === profile ? saved : null,
+    setBinding: setSaved,
+  };
 }
 export function FilePicker({
   label,
@@ -69,6 +73,96 @@ export function FilePicker({
     </label>
   );
 }
+type Entry = {
+  name: string;
+  folder: boolean;
+  bytes: number;
+  permission: string;
+  modified: number;
+};
+function Explorer() {
+  const [path, setPath] = useState("");
+  const [list, show] = useState<Entry[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, fail] = useState("");
+  const [visible, setVisible] = useState(false);
+  async function visit(next: string) {
+    setVisible(true);
+    setBusy(true);
+    fail("");
+    try {
+      show(await api<Entry[]>("/data/browse?path=" + encodeURIComponent(next)));
+      setPath(next);
+    } catch (e) {
+      fail(problem(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="directory">
+      <button
+        className="more"
+        disabled={busy}
+        onClick={() => (visible ? setVisible(false) : visit(""))}
+      >
+        <FolderOpen size={16} />
+        {visible
+          ? l("收起目录", "Close browser")
+          : l("浏览 HDFS 工作区", "Browse workspace")}
+      </button>
+      {visible && (
+        <div className="notice">
+          <div className="file-actions">
+            <button
+              disabled={!path || busy}
+              className="more"
+              onClick={() => visit(path.split("/").slice(0, -1).join("/"))}
+            >
+              <ChevronLeft size={16} />
+              {l("上级", "Up")}
+            </button>
+            <code>/{path}</code>
+          </div>
+          {error && <p role="alert">{error}</p>}
+          {busy ? (
+            <p role="status">{t("Loading")}</p>
+          ) : (
+            <div className="scroll">
+              {list.map((entry) => (
+                <button
+                  className="dir-entry"
+                  key={entry.name}
+                  disabled={!entry.folder}
+                  onClick={() =>
+                    visit(path ? path + "/" + entry.name : entry.name)
+                  }
+                >
+                  {entry.folder ? (
+                    <FolderOpen size={15} />
+                  ) : (
+                    <FileText size={15} />
+                  )}
+                  <span>
+                    {entry.name}
+                    <small>
+                      {entry.permission} ·{" "}
+                      {entry.folder
+                        ? new Date(entry.modified).toLocaleDateString()
+                        : entry.bytes + " B"}
+                    </small>
+                  </span>
+                </button>
+              ))}
+              {!list.length && <p>{l("目录为空", "Empty folder")}</p>}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function LiveData({
   binding,
   start,
@@ -142,8 +236,9 @@ export function LiveData({
         </div>
         <p>
           {binding.fs}
-          {binding.target.root}/inputs
+          {binding.target.root}
         </p>
+        <Explorer />
         <div className="studio-list">
           {files.map((d) => (
             <button

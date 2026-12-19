@@ -38,7 +38,7 @@ final class Datasets {
             PilotClient.script("build.sh")+"\n";
     }
 
-    String operation(Binding b, String action, Data data, String runId, byte[] upload) {
+    String operation(Binding b, String action, Data data, String argument, byte[] upload) {
         StringBuilder script = new StringBuilder(b.begin()).append(tool("WorkspaceIO"));
         if (upload!=null) {
             script.append("temp=$(mktemp \"$cache/put.XXXXXXXX\")\ntrap 'rm -f \"$temp\"' EXIT\n")
@@ -48,7 +48,10 @@ final class Datasets {
             .append(b.actor()).append(" ").append(action);
         if (data!=null) script.append(" ").append(data.id()).append(" ").append(data.sha());
         if (upload!=null) script.append(" \"$temp\"");
-        if (runId!=null) script.append(" ").append(runId);
+        if (argument!=null) {
+            check(argument.matches("[a-zA-Z0-9_.\\-/]+"), "BAD_ROOT");
+            script.append(" ").append(argument);
+        }
         return space.client.execute(b.target(),script.toString(),55);
     }
 
@@ -58,6 +61,23 @@ final class Datasets {
     Data get(Binding b,String id) {
         return all(b).stream().filter(d->!d.deleted() && d.id().equals(id)).findFirst()
             .orElseThrow(()->new WorkError("INPUT_MISSING"));
+    }
+
+    record Entry(String name,boolean folder,long bytes,String permission,long modified) {}
+
+    static String relative(String path) {
+        check(path!=null && path.length()<=512 && (path.isEmpty() ||
+            path.matches("(inputs|runs)(/[a-zA-Z0-9_][a-zA-Z0-9_.-]*){0,8}")),"BAD_ROOT");
+        return path.isEmpty()?null:path;
+    }
+
+    @GetMapping("/browse")
+    List<Entry> browse(@RequestParam(defaultValue="") String path) {
+        String relative=relative(path);
+        return operation(space.require(),"browse",null,relative,null).lines().map(line->{
+            var f=line.split("\t");
+            return new Entry(f[0],Boolean.parseBoolean(f[1]),Long.parseLong(f[2]),f[3],Long.parseLong(f[4]));
+        }).toList();
     }
 
     @GetMapping

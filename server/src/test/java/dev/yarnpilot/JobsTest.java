@@ -52,7 +52,6 @@ class JobsTest {
                 .put("name","yp-"+id).put("applicationTags","yp-"+id).put("state","FINISHED").put("finalStatus","SUCCEEDED");
         }
         when(rm.read(url,"apps?applicationTags=yp-"+id)).thenReturn(tree);
-        when(client.execute(eq(target),contains("inspect"),anyInt())).thenReturn("");
         when(client.execute(eq(target),contains("read -r phase"),eq(18)))
             .thenReturn("DONE 123\n"+PilotClient.encode("log".getBytes(UTF_8))+"\n"+PilotClient.encode(result.getBytes(UTF_8)));
     }
@@ -66,6 +65,14 @@ class JobsTest {
         restored.reconcile(id);
         assertEquals(1,restored.list().size());
         verifyNoInteractions(client);
+    }
+
+    @Test void failedInsertRollsBackTheInputReference() {
+        var id=prepare("wordcount");
+        store.save("run",id,"occupied");
+        assertThrows(WorkError.class,()->jobs.confirm(id));
+        assertTrue(store.list("reference",String.class).isEmpty());
+        assertTrue(jobs.list().isEmpty());
     }
 
     @Test void noSecondDispatchAfterLostReceipt() throws Exception {
