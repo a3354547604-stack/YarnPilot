@@ -52,3 +52,30 @@ bash lab/hive.sh /path/to/apache-hive-3.1.3-bin.tar.gz
 ### 复验真实作业
 
 在隔离环境启用 SSH 后，PowerShell 运行 `.\lab\verify-jobs.ps1 -Prepare`。脚本会发布四份小文件并真实提交五个作业，对每个确认请求重复调用一次，核对终态和应用数。然后在设置中切换并保存本地客户端，执行 `.\lab\verify-jobs.ps1 -Mode local`，验证同输入版本的逐行输出。两次须沿用相同 RunSet，第二次不要加 Prepare。默认样本组名 RC1 用于沿用历史测试文件，新验收可以在两次命令中都加 `-RunSet release020`。测试记录和输入会保留。日常浏览历史无需重跑。
+
+## 可选的单机 HBase 实验
+
+本轮单独运行 HBase 2.5.16-hadoop3，使用内置 ZooKeeper 和容器内文件系统。Hadoop 使用原集群。此组合只用于本机实验，无 Kerberos，不要对外开放网关。已有受信任的 HBase 2.x [REST 网关](https://hbase.apache.org/docs/external-apis/)时，可以跳过脚本，直接填写服务端可访问的根地址。
+
+1. 从 [Apache HBase 下载目录](https://downloads.apache.org/hbase/)或[官方归档](https://archive.apache.org/dist/hbase/)取得 `2.5.16/hbase-2.5.16-hadoop3-bin.tar.gz`，自行核对签名或 SHA-512。安装包和镜像不包含在 YarnPilot 中。脚本首次解压前会核对固定 SHA-512。
+2. 在 WSL 的项目根目录执行下列命令。首次启动可通过 HBASE_PORT 调整宿主端口，默认仅绑定回环地址。容器名为 LAB_NAME 加上 `-hbase`，与 Hadoop 启停分开。后续启动无需再传安装包。
+
+```bash
+bash lab/hbase.sh up /path/to/hbase-2.5.16-hadoop3-bin.tar.gz
+curl -H 'Accept: application/json' http://127.0.0.1:18080/version/cluster
+```
+
+3. 在 YarnPilot 启用作业客户端，打开「资源监控 → HBase 指标」，检查上面的网关根地址并确认启用。核对两张表名并同步一组实验。在 Shell 中把下方 ID 和时间替换成页面显示的实际值。行键时间是 UTC，网页筛选使用浏览器本地时区。
+
+```bash
+bash lab/hbase.sh shell <<'EOF'
+list
+count 'cf_job_metrics_123'
+count 'cf_resource_samples_123'
+scan 'cf_job_metrics_123', {STARTROW=>'MR#20261219T000000000Z#', STOPROW=>'MR#20261220T000000000Z#', LIMIT=>5}
+get 'cf_job_metrics_123', 'MR#20261219T230630197Z#application_123_0001'
+exit
+EOF
+```
+
+4. 停用前在页面暂停同步，执行 `bash lab/hbase.sh stop`。执行 `bash lab/hbase.sh up` 再恢复同步。停止保留数据，删除容器会丢失该容器内的表。需要长期留存时请另行备份。本版没有验证分布式 HBase、Kerberos 或多用户部署。

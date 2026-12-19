@@ -1,0 +1,145 @@
+.hb-setup {
+  max-width: 690px;
+  margin: auto;
+}
+.hb h2,
+.hb-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.hb .hb-actions {
+  margin: 14px 0 22px;
+}
+.hb-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background: var(--track);
+  border-radius: 19px;
+  padding: 14px 8px;
+  margin: 0 0 9px;
+}
+.hb-stats div {
+  display: grid;
+  text-align: center;
+  gap: 4px;
+}
+.hb strong {
+  font-size: 25px;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  font-weight: 580;
+}
+.hb .studio-controls {
+  margin: 15px 0;
+  gap: 10px;
+  align-items: end;
+}
+.hb .hb-filters {
+  grid-template-columns:
+    minmax(128px, 0.78fr) repeat(2, minmax(190px, 1fr))
+    auto;
+}
+.hb .hb-filters input {
+  padding-inline: 10px;
+}
+.hb .hb-key {
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin-top: 22px;
+}
+.hb .studio-controls select {
+  text-overflow: ellipsis;
+}
+.hb .hb-key input {
+  font:
+    12px/1.7 Mono,
+    monospace;
+}
+.hb-log {
+  display: grid;
+  gap: 5px;
+  max-height: 302px;
+  overflow: auto;
+}
+.hb-log button {
+  display: grid;
+  justify-content: stretch;
+  text-align: left;
+  padding: 11px 13px;
+  gap: 4px;
+  border-radius: 15px;
+  min-width: 0;
+}
+.hb-log button:hover,
+.hb-current {
+  background: var(--track);
+}
+.hb-log button[aria-pressed="true"] {
+  background: var(--selected);
+}
+.hb-log .row {
+  gap: 5px;
+}
+.hb-log b {
+  font-size: 14px;
+  font-weight: 560;
+}
+.hb-log small,
+.hb td small {
+  font-size: 12px;
+}
+.hb table {
+  min-width: 600px;
+  font-variant-numeric: tabular-nums;
+}
+.hb table :is(th, td) {
+  padding: 12px 9px;
+  text-align: left;
+  white-space: nowrap;
+}
+.hb td small {
+  display: block;
+}
+.hb .hb-app {
+  font:
+    13px/1.65 Mono,
+    monospace;
+  color: var(--blue);
+  user-select: text;
+}
+.hb .hb-app:hover {
+  text-decoration: underline;
+}
+.hb .scroll {
+  max-height: 326px;
+  margin-bottom: 11px;
+}
+.hb-detail .field {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+}
+.hb-detail p {
+  margin-bottom: 8px;
+}
+@media (max-width: 1190px) {
+  .hb .hb-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 910px) {
+  .hb.studio-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 530px) {
+  .hb .hb-filters,
+  .hb .hb-key {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hb .studio-controls button {
+    justify-self: start;
+  }
+}

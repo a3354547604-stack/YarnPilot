@@ -603,6 +603,123 @@ test("双轮实验先核对后提交，重复刷新不重启，停止后无加�
   }
 });
 
+test("HBase 检查与启用分开，按键回读不使用本机记录兜底", async ({ page }) => {
+  const folder = await mkdtemp(join(tmpdir(), "yarnpilot-hbase-"));
+  const profile = { id: "profile", name: "测试", url: "http://rm.invalid" };
+  const client = {
+    profile: profile.id,
+    actor: "test",
+    target: { mode: "local" },
+    cluster: "123",
+    checked: "2026-01-01T00:00:00Z",
+  };
+  const gateway = "http://gateway.invalid";
+  const probe = {
+    version: "2.5",
+    jobs: "cf_job_metrics_123",
+    samples: "cf_resource_samples_123",
+    jobsReady: false,
+    samplesReady: false,
+  };
+  const config = {
+    url: gateway,
+    scope: "scope",
+    cluster: "123",
+    version: "2.5",
+    paused: false,
+  };
+  const key = "MR#20260101T000000000Z#application_123_0001";
+  const row = {
+    key,
+    version: 42,
+    cells: {
+      "meta:app_id": "application_123_0001",
+      "meta:submitted_ms": "42",
+      "result:final_status": "SUCCEEDED",
+    },
+  };
+  let enabled = false,
+    missing = false;
+  const writes: string[] = [];
+  try {
+    const base = await start(folder);
+    await page.route("**/api/v1/**", (route) => {
+      const req = route.request(),
+        url = new URL(req.url()),
+        p = url.pathname;
+      const reply = (json: unknown) => route.fulfill({ json });
+      if (p.endsWith("/settings"))
+        return reply({
+          connection: profile,
+          check: null,
+          preferences: { language: "zh", theme: "light" },
+        });
+      if (p.endsWith("/work/client")) return reply(client);
+      if (p.endsWith("/work/hbase"))
+        return reply({
+          config: enabled ? config : null,
+          sources: [],
+          tickets: [],
+        });
+      if (p.includes("/hbase/") && req.method() !== "GET") {
+        writes.push(p.split("/").at(-1)!);
+        expect(req.headers()["x-yarnpilot-client"]).toBe(client.checked);
+        if (p.endsWith("/check")) return reply(probe);
+        if (p.endsWith("/config")) {
+          expect(req.postDataJSON()).toEqual({ url: gateway });
+          enabled = true;
+        }
+        config.paused = p.endsWith("/pause");
+        return reply(config);
+      }
+      if (p.endsWith("/hbase/applications")) {
+        expect(url.searchParams.get("scope")).toBe(config.scope);
+        expect(Number(url.searchParams.get("from"))).toBeLessThan(
+          Number(url.searchParams.get("to")),
+        );
+        return reply({
+          rows: url.searchParams.get("jobType") === "MR" ? [row] : [],
+          truncated: false,
+        });
+      }
+      if (p.endsWith("/hbase/application")) {
+        expect(url.searchParams.get("key")).toBe(key);
+        if (missing)
+          return route.fulfill({
+            status: 409,
+            json: { code: "HB_ROW_MISSING" },
+          });
+        return reply({ row, verification: "MATCH" });
+      }
+      return route.fulfill({ status: 503, json: { code: "UNREACHABLE" } });
+    });
+    await page.goto(base + "/?source=live#metrics");
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    await page.getByLabel("网关地址").fill(gateway);
+    await button("检查连接").click();
+    await expect(page.getByText(probe.jobs)).toBeVisible();
+    expect(writes).toEqual(["check"]);
+    await button("确认启用同步").click();
+    await button("application_123_0001").click();
+    await expect(page.locator(".hb-detail")).toContainText("与本地快照一致");
+    missing = true;
+    await button("回读核验").click();
+    await expect(page.locator(".hb-detail")).toHaveCount(0);
+    await expect(page.locator(".hb [role=alert]")).toContainText("没有该行");
+    await page.locator(".hb-filters select").selectOption("HIVE");
+    await button("查询").click();
+    await expect(page.locator(".hb")).toContainText("没有匹配的应用");
+    await button("暂停同步").click();
+    await button("恢复同步").click();
+    await expect(button("暂停同步")).toBeEnabled();
+    expect(writes).toEqual(["check", "config", "pause", "resume"]);
+  } finally {
+    await stop();
+    await removeTestDir(folder, { recursive: true, force: true });
+  }
+});
+
 test("实验回放按轮查询，资源与作业共用光标，缺口不插值", async ({ page }) => {
   const folder = await mkdtemp(join(tmpdir(), "yarnpilot-trace-"));
   const profile = { id: "fixture", name: "模拟连接", url: "http://rm.invalid" };

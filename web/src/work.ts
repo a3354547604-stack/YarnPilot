@@ -48,6 +48,56 @@ export async function api<T>(
 export function problem(error: unknown) {
   const code = error instanceof Error ? error.message : "";
   const hints: Record<string, [string, string]> = {
+    HB_URL: [
+      "请填写 HTTP(S) 网关根地址，不含账号、路径或参数。",
+      "Enter the HTTP(S) gateway origin without credentials, path or query.",
+    ],
+    HB_OFFLINE: [
+      "无法连接 HBase REST，请检查网关和地址。",
+      "Check the HBase REST service and address.",
+    ],
+    HB_TIMEOUT: ["HBase 网关请求超时。", "HBase request timed out."],
+    HB_VERSION: ["需要 HBase 2.x REST 网关。", "HBase 2.x REST is required."],
+    HB_SCHEMA: [
+      "表或列族不匹配，请先检查两张专用表。",
+      "Check the tables and column families.",
+    ],
+    HB_HTTP: [
+      "HBase 请求失败，请核对网关与表状态。",
+      "Check the gateway and table status.",
+    ],
+    HB_DENIED: [
+      "网关拒绝了请求，请核对读写权限。",
+      "Gateway denied access. Check permissions.",
+    ],
+    HB_RESPONSE: [
+      "HBase 响应异常，未能核验数据。",
+      "Unexpected HBase response. Verification failed.",
+    ],
+    HB_MISMATCH: [
+      "回读与本地快照不一致，请核对原始行。",
+      "Readback differs from the local snapshot.",
+    ],
+    HB_KEY_CONFLICT: ["同批出现重复行键。", "Duplicate row key in batch."],
+    HB_VERSION_CONFLICT: [
+      "同一行存在不同的列时间版本。",
+      "Inconsistent cell timestamps.",
+    ],
+    HB_RANGE: [
+      "请选择作业类型以及有效的起止时间。",
+      "Choose a job type and valid time range.",
+    ],
+    HB_KEY: [
+      "请输入本集群完整的应用行键。",
+      "Enter a full row key for this cluster.",
+    ],
+    HB_ROW_MISSING: ["HBase 中没有该行。", "Row missing in HBase."],
+    HB_NO_APPS: ["未找到关联的 YARN 应用。", "No linked YARN apps found."],
+    HB_INCOMPLETE: [
+      "有应用尚未确认终态。",
+      "App completion has not been confirmed.",
+    ],
+    HB_DISABLED: ["请先启用 HBase 同步。", "Enable HBase sync first."],
     BAD_BUDGET: [
       "重复次数为 1 至 5 组，预算不得超过计划提交数。",
       "Choose 1–5 pairs and a budget within the planned total.",

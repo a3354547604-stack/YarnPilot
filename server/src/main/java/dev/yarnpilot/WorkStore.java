@@ -75,6 +75,19 @@ final class WorkStore {
         }
     }
 
+    synchronized <T> Optional<T> get(String kind,String id,Class<T> type) {
+        try (var c=DriverManager.getConnection(db);
+             var s=c.prepareStatement("SELECT data FROM records WHERE kind=? AND id=?")) {
+            s.setString(1,kind);
+            s.setString(2,id);
+            try(var rows=s.executeQuery()) {
+                return rows.next()?Optional.of(json.readValue(rows.getString(1),type)):Optional.empty();
+            }
+        } catch (IOException | SQLException ex) {
+            throw new WorkError("WORK_STORAGE");
+        }
+    }
+
     synchronized <T> List<T> list(String kind, Class<T> type) {
         return recent(kind,type,-1);
     }

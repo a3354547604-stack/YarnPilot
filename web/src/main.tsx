@@ -27,6 +27,7 @@ import { scenarios, selectScenario, tick, time, type Scenario } from "./model";
 import { pages, t, i18n, scenariosText } from "./locale";
 import { Glass, inspector, toggleGlass } from "./Glass";
 import { LiveSetup, LiveRuns, useJobs } from "./LiveJobs";
+import { HBasePanel } from "./HBasePanel";
 import { Experiments } from "./Experiments";
 import { LiveData, useBinding } from "./LiveData";
 import { Client } from "./Client";
@@ -58,6 +59,7 @@ const sections = {
   data: "Data",
   nodes: "Resources",
   queues: "Resources",
+  metrics: "Resources",
   settings: "Settings",
 } as const;
 type Route = keyof typeof sections;
@@ -77,6 +79,7 @@ const jobTabs = [
 const resourceTabs = [
   ["nodes", "Nodes"],
   ["queues", "Queues"],
+  ["metrics", "HBase metrics"],
 ] as const;
 function locationPage(): Route {
   const route = location.hash.slice(1);
@@ -144,10 +147,11 @@ function Dashboard() {
     page === "jobs" ||
     page === "data" ||
     page === "runs" ||
+    page === "metrics" ||
     page === "experiments";
   const tabs =
     section === "Resources"
-      ? resourceTabs
+      ? resourceTabs.filter(([id]) => id !== "metrics" || (live && binding))
       : section === "Jobs" && (!live || binding)
         ? live
           ? jobTabs
@@ -343,6 +347,8 @@ function Dashboard() {
             />
           );
         if (page === "jobs") return <LiveSetup {...props} />;
+        if (page === "metrics")
+          return <HBasePanel key={binding.checked} binding={binding} />;
         if (page === "experiments")
           return <Experiments key={binding.checked} binding={binding} />;
         return <LiveRuns {...props} />;
@@ -369,11 +375,11 @@ function Dashboard() {
             </a>
           </section>
         );
-      if (page === "experiments")
+      if (page === "experiments" || page === "metrics")
         return (
           <section className="panel studio empty" data-glass=".56">
-            <h2>{t("Experiments")}</h2>
-            <a className="more" href="?source=live#experiments">
+            <h2>{t(page === "metrics" ? "HBase metrics" : "Experiments")}</h2>
+            <a className="more" href={"?source=live#" + page}>
               {t("Live data")} <ArrowRight size={15} />
             </a>
           </section>

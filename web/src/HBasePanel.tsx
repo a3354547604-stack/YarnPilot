@@ -1,0 +1,657 @@
+import { useState, useEffect, useRef } from "react";
+import {
+  Database,
+  Pause,
+  Play,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  ArrowRight,
+} from "lucide-react";
+import { api, problem, say as l, type Binding } from "./work";
+import "./hbase.css";
+
+type Config = {
+  url: string;
+  version: string;
+  scope: string;
+  paused: boolean;
+  cluster: string;
+};
+type Probe = {
+  version: string;
+  jobs: string;
+  samples: string;
+  jobsReady: boolean;
+  samplesReady: boolean;
+};
+type Source = { id: string; name: string; experiment: boolean; ended: number };
+type Ticket = {
+  id: string;
+  state: string;
+  issue: string;
+  attempts: number;
+  next: number;
+  applications: number;
+  samples: number;
+  verifiedAt: number;
+};
+type Status = { config: Config | null; sources: Source[]; tickets: Ticket[] };
+type Row = { key: string; version: number; cells: Record<string, string> };
+type Page = { rows: Row[]; truncated: boolean };
+type Detail = { row: Row; verification: "MATCH" | "MISMATCH" | "UNKNOWN" };
+
+const stamp = (ms: number) =>
+  new Date(ms).toLocaleString(l("zh-CN", "en-GB"), { hour12: false });
+function dateInput(offset: number, anchor = Date.now()) {
+  const d = new Date(anchor);
+  d.setDate(d.getDate() + offset);
+  d.setHours(0, 0, 0, 0);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 16);
+}
+function state(t: Ticket) {
+  switch (t.state) {
+    case "VERIFIED":
+      return l("已核验", "Verified");
+    case "RETRY":
+      return l("待重试", "Retrying");
+    case "SENDING":
+      return l("写入中", "Writing");
+    default:
+      return l("待同步", "Pending");
+  }
+}
+
+export function HBasePanel({ binding }: { binding: Binding }) {
+  const [data, setData] = useState<Status>();
+  const [issue, setIssue] = useState("");
+  const [offline, setOffline] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [input, setInput] = useState<string>();
+  const [probe, setProbe] = useState<Probe>();
+  const [selected, select] = useState("");
+  const [edit, setEdit] = useState(false);
+  const sequence = useRef(0);
+  async function refresh() {
+    const n = ++sequence.current;
+    try {
+      const status = await api<Status>("/hbase");
+      if (n === sequence.current) {
+        setOffline("");
+        setData(status);
+      }
+    } catch (e) {
+      if (n === sequence.current) setOffline(problem(e));
+    }
+  }
+  useEffect(() => {
+    void refresh();
+    const id = setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 3500);
+    return () => {
+      clearInterval(id);
+      sequence.current++;
+    };
+  }, []);
+  const config = data?.config;
+  const url = input ?? config?.url ?? "";
+  const all = data?.tickets ?? [];
+  const done = all.filter((t) => t.state === "VERIFIED");
+  const sources = data?.sources ?? [];
+  const source = sources.find((s) => s.id === selected) ?? sources[0];
+  const ticket = all.find((t) => t.id === source?.id);
+  async function action(op: "check" | "config" | "pause" | "resume" | "queue") {
+    setIssue("");
+    setBusy(true);
+    try {
+      const result = await api<Probe>(
+        "/hbase/" + op,
+        op === "config" ? "PUT" : "POST",
+        op === "config" || op === "check"
+          ? { url }
+          : { scope: config?.scope, id: source?.id },
+        binding,
+      );
+      if (op === "check") setProbe(result);
+      if (op === "config") {
+        setEdit(false);
+        setInput(undefined);
+        setProbe(undefined);
+      }
+      if (op === "queue") select(source.id);
+      await refresh();
+    } catch (e) {
+      setIssue(problem(e));
+      setProbe(undefined);
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (!data)
+    return (
+      <section className="panel studio" data-glass=".56">
+        {offline || l("正在读取同步记录…", "Loading sync history…")}
+      </section>
+    );
+  const setup = (
+    <div>
+      <p>
+        {l(
+          "仅连接可信的 HBase 2.x REST 网关。检查不会建表。启用时补建下列专用表，自动同步此后完成的作业与实验，历史记录可单独补写。",
+          "Use a trusted HBase 2.x REST gateway. Check is read-only. Enabling creates missing tables and syncs future completions. Select older results manually.",
+        )}
+      </p>
+      <div className="studio-controls vertical">
+        <label>
+          {l("网关地址", "Gateway URL")}
+          <input
+            value={url}
+            placeholder="http://host:port"
+            disabled={busy}
+            onChange={(e) => {
+              setInput(e.target.value);
+              setProbe(undefined);
+              setIssue("");
+            }}
+          />
+        </label>
+      </div>
+      {probe && (
+        <p>
+          HBase {probe.version}
+          <br />
+          {[probe.jobs, probe.samples].map((name, i) => (
+            <span key={name}>
+              <code>{name}</code> ·{" "}
+              {(i ? probe.samplesReady : probe.jobsReady)
+                ? l("就绪", "Ready")
+                : l("待创建", "Missing")}
+              <br />
+            </span>
+          ))}
+        </p>
+      )}
+      <div className="hb-actions">
+        <button
+          className="soft"
+          disabled={!url || busy}
+          onClick={() => action("check")}
+        >
+          {l("检查连接", "Check connection")}
+        </button>
+        {probe && (
+          <button
+            className="primary"
+            disabled={busy}
+            onClick={() => action("config")}
+          >
+            {l("确认启用同步", "Enable sync")}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+  return (
+    <div className={"live-work hb" + (config ? " studio-grid" : " hb-setup")}>
+      <section className="panel studio" data-glass=".56">
+        <div className="row">
+          <h2>
+            <Database size={20} /> HBase {l("同步", "sync")}
+          </h2>
+          {config && (
+            <span
+              className={
+                "badge " +
+                (config.paused || all.some((t) => t.issue) ? "amber" : "green")
+              }
+            >
+              {config.paused
+                ? l("已暂停", "Paused")
+                : all.some((t) => t.issue)
+                  ? l("等待重试", "Retrying")
+                  : l("已启用", "Enabled")}
+            </span>
+          )}
+        </div>
+        {(issue || offline) && <p role="alert">{offline || issue}</p>}
+        {!config ? (
+          setup
+        ) : (
+          <>
+            <p>
+              {config.url} · {config.version}
+            </p>
+            <div className="hb-stats">
+              {[
+                [
+                  l("应用行", "App rows"),
+                  done.reduce((a, t) => a + t.applications, 0),
+                ],
+                [
+                  l("采样行", "Samples"),
+                  done.reduce((a, t) => a + t.samples, 0),
+                ],
+                [l("待核验", "Pending"), all.length - done.length],
+              ].map(([label, n]) => (
+                <div key={label}>
+                  <strong>{n}</strong>
+                  <small>{label}</small>
+                </div>
+              ))}
+            </div>
+            <small>
+              {l(
+                "本机同步记录，仅统计已核验的行。",
+                "Local sync history. Row totals count verified writes only.",
+              )}
+            </small>
+            <div className="hb-actions">
+              <button
+                className="soft"
+                disabled={busy}
+                onClick={() => action(config.paused ? "resume" : "pause")}
+              >
+                {config.paused ? <Play size={15} /> : <Pause size={15} />}
+                {config.paused
+                  ? l("恢复同步", "Resume sync")
+                  : l("暂停同步", "Pause sync")}
+              </button>
+              <button
+                className="more"
+                aria-expanded={edit}
+                onClick={() => {
+                  setEdit(!edit);
+                  setProbe(undefined);
+                  setInput(undefined);
+                }}
+              >
+                {edit ? l("收起", "Close") : l("连接设置", "Connection")}
+              </button>
+            </div>
+            {edit && setup}
+            <h3>{l("同步记录", "Sync history")}</h3>
+            {sources.length ? (
+              <>
+                <div className="studio-controls vertical">
+                  <label>
+                    {l(
+                      "已结束的实验或单次作业",
+                      "Completed experiments and runs",
+                    )}
+                    <select
+                      value={source.id}
+                      onChange={(e) => select(e.target.value)}
+                    >
+                      {sources.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} · {stamp(s.ended).replace(/:\d{2}$/, "")}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <div className="hb-actions">
+                  <button
+                    className="soft"
+                    disabled={
+                      busy ||
+                      ticket?.state === "PENDING" ||
+                      ticket?.state === "SENDING"
+                    }
+                    onClick={() => action("queue")}
+                  >
+                    <RefreshCw size={14} />
+                    {!ticket
+                      ? l("加入同步队列", "Queue sync")
+                      : ticket.state === "VERIFIED"
+                        ? l("重新写入并核验", "Replay and verify")
+                        : ticket.state === "RETRY"
+                          ? l("立即重试", "Retry now")
+                          : state(ticket)}
+                  </button>
+                  {source.experiment && (
+                    <a
+                      className="more"
+                      href={
+                        "?source=live&experiment=" + source.id + "#experiments"
+                      }
+                    >
+                      {l("查看实验", "Experiment")}
+                      <ArrowRight size={14} />
+                    </a>
+                  )}
+                </div>
+              </>
+            ) : (
+              <p>
+                {l(
+                  "还没有关联 YARN 应用的已完成记录。",
+                  "No finished runs with YARN apps yet.",
+                )}
+              </p>
+            )}
+            <div className="hb-log">
+              {all.map((t) => (
+                <button
+                  key={t.id}
+                  aria-pressed={t.id === source?.id}
+                  onClick={() => select(t.id)}
+                >
+                  <span className="row">
+                    <b>{sources.find((s) => s.id === t.id)?.name ?? t.id}</b>
+                    <small>{state(t)}</small>
+                  </span>
+                  <small>
+                    {t.verifiedAt
+                      ? stamp(t.verifiedAt) +
+                        " · " +
+                        t.applications +
+                        l(" 应用 / ", " apps / ") +
+                        t.samples +
+                        l(" 采样", " samples")
+                      : t.issue
+                        ? problem(Error(t.issue)) +
+                          " · " +
+                          l("下次重试 ", "Retry ") +
+                          stamp(t.next)
+                        : l("已尝试 ", "Attempts ") + t.attempts}
+                  </small>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
+      {config && (
+        <Query
+          key={config.scope}
+          config={config}
+          revision={done.reduce(
+            (latest, t) => Math.max(t.verifiedAt, latest),
+            0,
+          )}
+          latest={sources.find((s) => done.some((t) => t.id === s.id))?.ended}
+        />
+      )}
+    </div>
+  );
+}
+function Query({
+  config,
+  revision,
+  latest,
+}: {
+  config: Config;
+  revision: number;
+  latest?: number;
+}) {
+  const [type, setType] = useState("MR");
+  const [from, setFrom] = useState(() => dateInput(-1, latest));
+  const [to, setTo] = useState(() => dateInput(1));
+  const [result, setResult] = useState<Page>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [key, setKey] = useState("");
+  const [detail, setDetail] = useState<Detail>();
+  const request = useRef(0);
+  const path = "/hbase/applications?scope=" + config.scope;
+  async function run(command: "scan" | "get", value = key) {
+    const seq = ++request.current;
+    setBusy(true);
+    setError("");
+    setDetail(undefined);
+    try {
+      if (command === "scan") {
+        setResult(undefined);
+        const a = Date.parse(from),
+          b = Date.parse(to);
+        if (!(a < b)) throw Error("HB_RANGE");
+        const data = await api<Page>(
+          path + "&jobType=" + type + "&from=" + a + "&to=" + b,
+        );
+        if (request.current === seq) setResult(data);
+      } else {
+        setKey(value.trim());
+        const d = await api<Detail>(
+          "/hbase/application?scope=" +
+            config.scope +
+            "&key=" +
+            encodeURIComponent(value.trim()),
+        );
+        if (request.current === seq) setDetail(d);
+      }
+    } catch (e) {
+      if (request.current === seq) setError(problem(e));
+    } finally {
+      if (request.current === seq) setBusy(false);
+    }
+  }
+  useEffect(() => {
+    void run("scan");
+    return () => {
+      request.current++;
+    };
+  }, [revision]);
+  function invalidate() {
+    setResult(undefined);
+    setError("");
+    setDetail(undefined);
+    setKey("");
+  }
+  return (
+    <section className="panel studio" data-glass=".56">
+      <div className="row">
+        <h2>{l("应用指标", "Application metrics")}</h2>
+        <span className="badge blue">HBase · Scan / Get</span>
+      </div>
+      <p>
+        <code>cf_job_metrics_{config.cluster}</code>　·　
+        {l(
+          "按平台提交时间筛选，使用本地时区。",
+          "Filter by platform submission in local time.",
+        )}
+      </p>
+      <form
+        className="studio-controls hb-filters"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run("scan");
+        }}
+      >
+        <label>
+          {l("作业类型", "Job type")}
+          <select
+            value={type}
+            disabled={busy}
+            onChange={(e) => {
+              setType(e.target.value);
+              invalidate();
+            }}
+          >
+            <option value="MR">MapReduce</option>
+            <option value="HIVE">Hive</option>
+          </select>
+        </label>
+        <label>
+          {l("开始（含）", "From (inclusive)")}
+          <input
+            required
+            disabled={busy}
+            type="datetime-local"
+            value={from}
+            onChange={(e) => {
+              setFrom(e.target.value);
+              invalidate();
+            }}
+          />
+        </label>
+        <label>
+          {l("截止（不含）", "To (exclusive)")}
+          <input
+            required
+            disabled={busy}
+            type="datetime-local"
+            value={to}
+            onChange={(e) => {
+              setTo(e.target.value);
+              invalidate();
+            }}
+          />
+        </label>
+        <button className="primary" disabled={busy}>
+          <Search size={15} />
+          {l("查询", "Scan")}
+        </button>
+      </form>
+      {result && (
+        <>
+          {result.rows.length ? (
+            <div className="scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>
+                      {l("应用 ID / 提交时间", "Application / submitted")}
+                    </th>
+                    <th>{l("终态", "Result")}</th>
+                    <th>{l("耗时", "Duration")}</th>
+                    <th>{l("采样峰值", "Peak")} · MB / vCore</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {result.rows.map((r) => {
+                    const c = r.cells,
+                      d = c["result:duration_ms"],
+                      state = c["result:final_status"];
+                    return (
+                      <tr
+                        key={r.key}
+                        className={key === r.key ? "hb-current" : ""}
+                      >
+                        <td>
+                          <button
+                            disabled={busy}
+                            className="hb-app"
+                            onClick={() => run("get", r.key)}
+                          >
+                            {c["meta:app_id"]}
+                          </button>
+                          <small>
+                            {stamp(Number(c["meta:submitted_ms"]))} ·{" "}
+                            {c["meta:template"]}
+                          </small>
+                        </td>
+                        <td>
+                          <span
+                            className={
+                              "badge " +
+                              (state === "SUCCEEDED" ? "green" : "amber")
+                            }
+                          >
+                            {state}
+                          </span>
+                        </td>
+                        <td>
+                          {d ? (Number(d) / 1000).toFixed(3) + " s" : "—"}
+                        </td>
+                        <td>
+                          {c["resource:peak_allocated_mb"] ?? "—"} /{" "}
+                          {c["resource:peak_vcores"] ?? "—"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p>{l("此范围内没有匹配的应用。", "No apps in this range.")}</p>
+          )}
+          <small>
+            {result.truncated
+              ? l(
+                  "仅展示前 100 行，请缩短查询区间。",
+                  "First 100 rows. Narrow the time range.",
+                )
+              : result.rows.length + l(" 行", " rows")}{" "}
+            ·{" "}
+            {l(
+              "点击应用 ID 回读。耗时来自 YARN，缺失值用 — 表示。",
+              "Select an app to read it back. YARN duration. Dash means unavailable.",
+            )}
+          </small>
+        </>
+      )}
+      <form
+        className="studio-controls hb-key"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run("get");
+        }}
+      >
+        <label>
+          {l("完整行键", "Full row key")}
+          <input
+            placeholder="MR#…#application_…"
+            required
+            disabled={busy}
+            value={key}
+            onChange={(e) => {
+              setKey(e.target.value);
+              setDetail(undefined);
+              setError("");
+            }}
+          />
+        </label>
+        <button className="soft" disabled={busy || !key.trim()}>
+          <ShieldCheck size={16} />
+          {l("回读核验", "Verify row")}
+        </button>
+      </form>
+      {busy && (
+        <small role="status">{l("正在访问 HBase…", "Contacting HBase…")}</small>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {detail && (
+        <div className="hb-detail">
+          <div className="row">
+            <span
+              className={
+                "badge " + (detail.verification === "MATCH" ? "green" : "amber")
+              }
+            >
+              {detail.verification === "MATCH"
+                ? l("与本地快照一致", "Matches local snapshot")
+                : detail.verification === "UNKNOWN"
+                  ? l("无本地快照", "No local snapshot")
+                  : l("与本地快照不一致", "Snapshot mismatch")}
+            </span>
+            <small>
+              {l("时间版本", "Cell timestamp")} · {detail.row.version}
+            </small>
+          </div>
+          <p>
+            {l("累计资源量", "Resource totals")}　
+            {detail.row.cells["resource:memory_seconds"] ?? "—"} MB·s　/　
+            {detail.row.cells["resource:vcore_seconds"] ?? "—"} vCore·s
+          </p>
+          <details>
+            <summary>
+              {l("查看 HBase 原始列", "View HBase columns")} ·{" "}
+              {Object.keys(detail.row.cells).length}
+            </summary>
+            {Object.entries(detail.row.cells).map(([k, v]) => (
+              <div className="field" key={k}>
+                <code>{k}</code>
+                <code>{v}</code>
+              </div>
+            ))}
+          </details>
+        </div>
+      )}
+    </section>
+  );
+}
