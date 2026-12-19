@@ -307,6 +307,7 @@ export function stateLabel(state: string) {
     READY: "待确认",
     INCOMPLETE: "未完成",
     DRAINING: "等待在途作业结束",
+    BUDGET_EXHAUSTED: "预算已用尽",
     QUEUED: "待提交",
     SUBMITTING: "提交中",
     WAITING: "集群等待",

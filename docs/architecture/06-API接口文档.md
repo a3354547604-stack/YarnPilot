@@ -1,5 +1,21 @@
 # 06 API 接口文档
 
+## v0.3.0-alpha.2 多轮增量
+
+沿用下节路径、请求头和启动确认。保存实验时可在原有方案中加入以下字段。字段省略时兼容 alpha.1 的请求。
+
+| 字段 | 单位与范围 | 默认 |
+|---|---|---|
+| repeats | 1 至 5 组，每组按 A、B 顺序执行 | 1 |
+| budget | 逻辑作业数，最少 1，最多为任务数 × 2 × repeats | 完整计划提交数 |
+| deadlineSeconds | 关键作业交付时限，1 至 86400 秒 | null，不判定 |
+
+组数或预算越界返回 409 BAD_BUDGET。交付时限越界返回 409 BAD_DEADLINE。历史详情中的 rounds 按 1A、1B、2A、2B 排列，长度为 repeats 的两倍。used 是已入列的逻辑作业总数。达到预算且计划未完成时，等待在途终态后返回 BUDGET_EXHAUSTED。再次 start 不会重新执行。
+
+- 每轮新增 onTime 和 load。关键作业成功且有时限时，以 criticalMs 小于等于 deadlineSeconds × 1000 为按时，否则超时。无法判定时为 null。超时与执行失败分别展示。
+- load 包含 at（ISO 8601）、running、pending、allocatedMB、vcores、activeNodes、reason。采集值缺失为 null，完整时 reason 为空字符串。部分数据无效为 PARTIAL，旧版未采集为 LEGACY，目标变化为 SOURCE_CHANGED，其他原因沿用 ResourceManager 错误码。未开始时 load 通常为空。loadComparison 为 MATCHED、VARIED、UNKNOWN 或 PENDING，分别表示五项起点指标相同、有差异、存在缺失或尚无全部快照。
+- serialMedian 与 parallelMedian 各含 elapsedMs 和 criticalMs。偶数取中间两项的均值。speedup 和 reduction 按两列 elapsedMs 中位数计算，未完整成功时这四个结果均为 null。原始轮次和应用时间仍可查看。
+
 ## v0.3.0-alpha.1 性能实验
 
 路径相对于 `/api/v1/work/experiments`。同源写请求携带 `X-YarnPilot: 1`。页面在实验活动期间约每 2 秒读取历史，其他时间约每 9 秒刷新。后文的独立实验资源、事件流和报告接口属于后续设计。

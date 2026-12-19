@@ -524,8 +524,11 @@ test("双轮实验先核对后提交，重复刷新不重启，停止后无加�
           state: "READY",
           mode: "local",
           root: "/test",
-          rounds: [1, spec.limit].map((limit) => ({
-            limit,
+          used: 0,
+          rounds: Array.from({ length: spec.repeats * 2 }, (_, i) => ({
+            limit: i % 2 ? spec.limit : 1,
+            load: null,
+            onTime: null,
             start: null,
             end: null,
             elapsedMs: null,
@@ -555,11 +558,29 @@ test("双轮实验先核对后提交，重复刷新不重启，停止后无加�
     await expect(page.locator(".exp-line").nth(1)).toContainText(
       "每日订单汇总",
     );
+    const controls = page.locator(".exp-limits");
+    await expect(controls.locator("select")).toHaveValue("1");
+    await expect(controls.locator("input").first()).toHaveValue("6");
+    await controls.locator("select").selectOption("3");
+    await expect(controls.locator("input").first()).toHaveValue("18");
+    await controls.locator("input").first().fill("6");
+    await controls.locator("input").last().fill("35");
+    await expect(page.locator(".exp-budget")).toContainText("预算不足");
     await button("保存并核对").click();
     await expect(button("确认启动 · 6 个作业")).toBeEnabled();
+    await expect(page.locator(".exp-budget")).toContainText("计划 18 个作业");
     expect(writes).toEqual(["plans"]);
     await page.reload();
     await button("确认启动 · 6 个作业").click();
+    await expect(page.locator(".exp-pairs button")).toHaveCount(3);
+    await page.locator(".exp-pairs button").last().click();
+    await expect(page.locator(".exp-pairs button").last()).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(page.locator(".exp-bar")).toHaveCount(6);
+    await page.locator(".exp-load summary").click();
+    await expect(page.locator(".exp-load tbody tr")).toHaveCount(6);
     await button("停止实验").click();
     await button("返回").click();
     await page.reload();
@@ -570,6 +591,9 @@ test("双轮实验先核对后提交，重复刷新不重启，停止后无加�
     await expect(page.locator(".exp-metrics strong").nth(2)).toHaveText("—");
     await button("按此方案新建").click();
     await expect(page.locator(".exp-line")).toHaveCount(3);
+    await expect(controls.locator("select")).toHaveValue("3");
+    await expect(controls.locator("input").first()).toHaveValue("6");
+    await expect(controls.locator("input").last()).toHaveValue("35");
     await page.goto(base + "/?source=live&experiment=missing#experiments");
     await expect(page.locator(".experiments")).toContainText("找不到此实验");
     expect(writes).toEqual(["plans", "start", "stop"]);

@@ -15,22 +15,52 @@ import static dev.yarnpilot.WorkError.check;
 @RequestMapping("/api/v1/work/experiments")
 final class Experiments {
     record Choice(String template, String input) {}
-    record Spec(String name, String queue, List<Choice> tasks, String critical, int limit) {}
-    record Slot(Datasets.Data data, Samples.Expected expected, String serial, String parallel) {
-        String id(int round) { return round==0 ? serial : parallel; }
+    record Spec(String name, String queue, List<Choice> tasks, String critical, int limit,
+                Integer repeats, Integer budget, Integer deadlineSeconds) {
+        Spec {
+            // Missing fields are the original alpha.1 single-pair contract.
+            if (repeats==null) repeats=1;
+            if (budget==null && tasks!=null) budget=tasks.size()*2*repeats;
+        }
+        Spec(String name,String queue,List<Choice> tasks,String critical,int limit) {
+            this(name,queue,tasks,critical,limit,null,null,null);
+        }
+    }
+
+    record Slot(Datasets.Data data, Samples.Expected expected, String serial, String parallel,
+                List<String> additional) {
+        String id(int round) {
+            return switch(round) {
+                case 0 -> serial;
+                case 1 -> parallel;
+                default -> additional.get(round-2);
+            };
+        }
     }
     record Plan(String id, Spec spec, Binding binding, List<Slot> slots, Instant created) {}
-    record Batch(String id, Instant started, Instant ended, String state, String issue) {
+    record Batch(String id, Instant started, Instant ended, String state, String issue,
+                 Map<Integer,ExperimentLoad> loads) {
+        Batch {
+            loads=loads==null ? Map.of() : Map.copyOf(loads);
+        }
         Batch change(String next, String reason, boolean done) {
-            return new Batch(id, started, done ? Instant.now() : null, next, reason);
+            return new Batch(id, started, done ? Instant.now() : null, next, reason,loads);
+        }
+        Batch measured(int index, ExperimentLoad load) {
+            var updated=new HashMap<>(loads);
+            updated.put(index,load);
+            return new Batch(id,started,ended,state,issue,updated);
         }
     }
     record Task(String template, String file, int version, String sha, int rows, String runId,
                 String state, String issue, Long submitted, Long ended, List<App> apps) {}
-    record Round(int limit, Long start, Long end, Long elapsedMs, Long criticalMs, List<Task> tasks) {}
+    record Round(int limit, Long start, Long end, Long elapsedMs, Long criticalMs, List<Task> tasks,
+                 ExperimentLoad load, Boolean onTime) {}
+    record Stats(Double elapsedMs,Double criticalMs) {}
     record View(String id, Spec spec, Instant created, Instant started, Instant ended, String state, String issue,
                 String mode, String actor, String cluster, String root, Instant checked, List<Round> rounds,
-                Double speedup, Double reduction) {}
+                Double speedup, Double reduction, long used, Stats serialMedian, Stats parallelMedian,
+                String loadComparison) {}
 
     private final Jobs jobs;
     private final WorkSpace space;
@@ -63,6 +93,9 @@ final class Experiments {
             spec.name.chars().noneMatch(Character::isISOControl),"BAD_NAME");
         check(spec.tasks!=null && spec.tasks.size()>=2 && spec.tasks.size()<=4 &&
             spec.limit>=2 && spec.limit<=spec.tasks.size(),"BAD_PLAN");
+        check(spec.repeats>=1 && spec.repeats<=5 && spec.budget>=1 &&
+            spec.budget<=spec.tasks.size()*2*spec.repeats,"BAD_BUDGET");
+        check(spec.deadlineSeconds==null || (spec.deadlineSeconds>0 && spec.deadlineSeconds<=86400),"BAD_DEADLINE");
         var templates=new HashSet<String>();
         for (var task:spec.tasks) {
             check(task!=null && task.input!=null && task.template!=null &&
@@ -74,7 +107,9 @@ final class Experiments {
         var slots=new ArrayList<Slot>();
         for (var task:spec.tasks) {
             var review=jobs.prepare(new Draft(spec.name,task.template,task.input,spec.queue),binding);
-            slots.add(new Slot(review.data(),review.expected(),review.id(),Datasets.id()));
+            var ids=new ArrayList<String>();
+            for (int i=2;i<spec.repeats*2;i++) ids.add(Datasets.id());
+            slots.add(new Slot(review.data(),review.expected(),review.id(),Datasets.id(),List.copyOf(ids)));
         }
         var plan=new Plan(id,spec,binding,List.copyOf(slots),Instant.now());
         synchronized(this) {
@@ -124,7 +159,7 @@ final class Experiments {
                 synchronized(store) {
                     sameClient(plan);
                     store.requireIdle();
-                    var batch=new Batch(id,Instant.now(),null,"RUNNING","");
+                    var batch=new Batch(id,Instant.now(),null,"RUNNING","",Map.of());
                     store.insert("experiment",id,batch,refs);
                     batches.put(id,batch);
                 }
@@ -146,25 +181,39 @@ final class Experiments {
         synchronized(jobs) {
             if (batch.ended==null) {
                 if (!"STOPPING".equals(batch.state)) persist(batch.change("STOPPING",batch.issue,false));
-                advance(plan,batches.get(id));
+                advance(plan,batches.get(id),null);
             }
         }
         return view(plan);
     }
 
     @Scheduled(fixedDelay=500)
-    synchronized void tick() {
+    void tick() {
         for (var batch:batches.values()) {
             if (batch.ended!=null) continue;
-            // The scheduler only does local work. Jobs verifies the RM and input before handoff.
-            synchronized(jobs) { advance(plans.get(batch.id),batch); }
+            Plan plan=plans.get(batch.id);
+            synchronized(this) {
+                if (batches.get(batch.id)!=batch) continue;
+                synchronized(jobs) {
+                    if (!advance(plan,batch,null)) continue;
+                }
+            }
+            // Neither stop nor job reconciliation may wait on a slow metrics endpoint.
+            var sample=ExperimentLoad.capture(space.rm,plan.binding);
+            synchronized(this) {
+                if (batches.get(batch.id)!=batch) continue;
+                synchronized(jobs) { advance(plan,batch,sample); }
+            }
         }
     }
 
-    private void advance(Plan plan, Batch batch) {
+    // True requests a fresh observation immediately before admitting the round.
+    private boolean advance(Plan plan, Batch batch, ExperimentLoad sample) {
         boolean stopping=batch.state.equals("STOPPING");
-        for (int round=0;round<2;round++) {
-            int limit=round==0?1:plan.spec.limit;
+        int used=0;
+        for (int round=0;round<2*plan.spec.repeats;round++) {
+            boolean serial=round%2==0;
+            int limit=serial?1:plan.spec.limit;
             int active=0;
             String failure="";
             List<Integer> pending=new ArrayList<>();
@@ -172,43 +221,54 @@ final class Experiments {
                 var slot=plan.slots.get(i);
                 Run run=jobs.find(slot.id(round));
                 if (run==null) { pending.add(i); continue; }
+                used++;
                 if (stopping && run.ended()==null) run=jobs.stop(run.plan().id());
                 if (run.ended()==null) active++;
                 else if (!"SUCCEEDED".equals(run.state())) {
                     failure=run.issue().isBlank()?run.state():run.issue();
-                } else if (round==1 && !run.output().equals(jobs.find(slot.serial).output())) {
+                } else if (round>0 && !run.output().equals(jobs.find(slot.serial).output())) {
                     failure="OUTPUT_MISMATCH";
                 }
             }
-            if (!failure.isEmpty() || !pending.isEmpty() || active>0) {
-                if (stopping) {
-                    if (active==0) persist(batch.change("CANCELLED",batch.issue,true));
-                    return;
-                }
-                if (!failure.isEmpty()) {
-                    if (active==0) persist(batch.change("INCOMPLETE",failure,true));
-                    else if (!batch.state.equals("DRAINING")) persist(batch.change("DRAINING",failure,false));
-                    return;
-                }
-                for (int index:pending) {
-                    if (active>=limit) break;
-                    var slot=plan.slots.get(index);
-                    String id=slot.id(round);
-                    String template=plan.spec.tasks.get(index).template;
-                    String name=plan.spec.name+" · "+(round==0?"A":"B")+(index+1)+" · "+template;
-                    var draft=new Draft(name,template,slot.data.id(),plan.spec.queue);
-                    var review=new Review(id,draft,slot.data,plan.binding,
-                        plan.binding.target().root()+"/runs/"+id+"/output",slot.expected,null);
-                    jobs.enqueue(review);
-                    active++;
-                }
-                return;
+            if (failure.isEmpty() && pending.isEmpty() && active==0) continue;
+            if (stopping) {
+                if (active==0) persist(batch.change("CANCELLED",batch.issue,true));
+                return false;
             }
+            if (!failure.isEmpty()) {
+                if (active==0) persist(batch.change("INCOMPLETE",failure,true));
+                else if (!batch.state.equals("DRAINING")) persist(batch.change("DRAINING",failure,false));
+                return false;
+            }
+            if (used>=plan.spec.budget) {
+                if (active==0) persist(batch.change("BUDGET_EXHAUSTED","BUDGET_EXHAUSTED",true));
+                return false;
+            }
+            if (pending.size()==plan.slots.size()) {
+                if (sample==null) return true;
+                persist(batch.measured(round,sample));
+            }
+            for (int index:pending) {
+                if (active>=limit || used>=plan.spec.budget) break;
+                var slot=plan.slots.get(index);
+                String id=slot.id(round);
+                String template=plan.spec.tasks.get(index).template;
+                String group=plan.spec.repeats>1?(round/2+1)+"-":"";
+                String name=plan.spec.name+" · "+group+(serial?"A":"B")+(index+1)+" · "+template;
+                var draft=new Draft(name,template,slot.data.id(),plan.spec.queue);
+                var review=new Review(id,draft,slot.data,plan.binding,
+                    plan.binding.target().root()+"/runs/"+id+"/output",slot.expected,null);
+                jobs.enqueue(review);
+                active++;
+                used++;
+            }
+            return false;
         }
         persist(batch.change("SUCCEEDED","",true));
+        return false;
     }
 
-    private Round round(Plan p,int index) {
+    private Round round(Plan p,Batch batch,int index) {
         var tasks=new ArrayList<Task>();
         Long start=null, end=null, critical=null;
         boolean complete=true;
@@ -228,20 +288,46 @@ final class Experiments {
             tasks.add(new Task(template,d.name(),d.version(),d.sha(),d.rows(),r==null?null:slot.id(index),
                 r==null?"PENDING":r.state(),r==null?"":r.issue(),submitted,ended,r==null?List.of():r.apps()));
         }
-        return new Round(index==0?1:p.spec.limit,start,complete?end:null,
-            complete && end>=start ? end-start : null,
-            critical!=null && critical>=start ? critical-start : null,tasks);
+        Long delivery=critical!=null && critical>=start ? critical-start : null;
+        Boolean onTime=delivery==null || p.spec.deadlineSeconds==null ? null :
+            delivery<=p.spec.deadlineSeconds*1000L;
+        var load=batch==null ? null : batch.loads.get(index);
+        if (load==null && start!=null) load=ExperimentLoad.absent("LEGACY",null);
+        return new Round(index%2==0?1:p.spec.limit,start,complete?end:null,
+            complete && end>=start ? end-start : null,delivery,tasks,load,onTime);
+    }
+
+    static Double median(List<Long> values) {
+        if (values.isEmpty() || values.stream().anyMatch(Objects::isNull)) return null;
+        var sorted=values.stream().sorted().toList();
+        int n=sorted.size();
+        return sorted.get((n-1)/2)/2.0+sorted.get(n/2)/2.0;
+    }
+
+    private static Stats stats(List<Round> rounds,int offset) {
+        var elapsed=new ArrayList<Long>();
+        var critical=new ArrayList<Long>();
+        for (int i=offset;i<rounds.size();i+=2) {
+            elapsed.add(rounds.get(i).elapsedMs);
+            critical.add(rounds.get(i).criticalMs);
+        }
+        return new Stats(median(elapsed),median(critical));
     }
 
     private View view(Plan p) {
         var batch=batches.get(p.id);
-        Round a=round(p,0), b=round(p,1);
+        var rounds=new ArrayList<Round>();
+        for (int i=0;i<p.spec.repeats*2;i++) rounds.add(round(p,batch,i));
+        long used=rounds.stream().flatMap(r->r.tasks.stream()).filter(t->t.runId!=null).count();
         boolean valid=batch!=null && batch.state.equals("SUCCEEDED") &&
-            a.elapsedMs!=null && b.elapsedMs!=null && a.elapsedMs>0 && b.elapsedMs>0;
+            rounds.stream().allMatch(r->r.elapsedMs!=null && r.elapsedMs>0);
+        Stats a=valid ? stats(rounds,0) : null;
+        Stats b=valid ? stats(rounds,1) : null;
         var target=p.binding.target();
         return new View(p.id,p.spec,p.created,batch==null?null:batch.started,batch==null?null:batch.ended,
             batch==null?"READY":batch.state,batch==null?"":batch.issue,target.mode(),p.binding.actor(),
-            p.binding.cluster(),target.root(),p.binding.checked(),List.of(a,b),
-            valid?(double)a.elapsedMs/b.elapsedMs:null,valid?1.0-(double)b.elapsedMs/a.elapsedMs:null);
+            p.binding.cluster(),target.root(),p.binding.checked(),rounds,
+            valid?a.elapsedMs/b.elapsedMs:null,valid?1.0-b.elapsedMs/a.elapsedMs:null,
+            used,a,b,ExperimentLoad.compare(rounds.stream().map(Round::load).toList()));
     }
 }

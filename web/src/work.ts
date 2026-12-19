@@ -48,6 +48,14 @@ export async function api<T>(
 export function problem(error: unknown) {
   const code = error instanceof Error ? error.message : "";
   const hints: Record<string, [string, string]> = {
+    BAD_BUDGET: [
+      "重复次数为 1 至 5 组，预算不得超过计划提交数。",
+      "Choose 1–5 pairs and a budget within the planned total.",
+    ],
+    BAD_DEADLINE: [
+      "交付时限为 1 至 86400 秒，也可以留空。",
+      "Use a deadline of 1–86400 seconds or leave blank.",
+    ],
     BAD_PLAN: [
       "请选择 2 至 4 个不同模板，核对关键作业和并发上限。",
       "Choose 2–4 distinct jobs and check the priority job and limit.",

@@ -200,6 +200,12 @@ class JobsTest {
 
     Experiments.Spec prepareExperiment() {
         doReturn(Optional.of(binding)).when(space).client();
+        when(rm.timed(any())).thenAnswer(call->((java.util.concurrent.Callable<?>)call.getArgument(0)).call());
+        when(rm.id(url)).thenReturn(binding.cluster());
+        var load=json.createObjectNode();
+        load.putObject("clusterMetrics").put("appsRunning",0).put("appsPending",0)
+            .put("allocatedMB",0).put("allocatedVirtualCores",0).put("activeNodes",2);
+        when(rm.read(url,"metrics")).thenReturn(load);
         var tasks=new ArrayList<Experiments.Choice>();
         for(var template: List.of("wordcount","keywords","daily")) {
             var id=Datasets.id();
@@ -342,6 +348,117 @@ class JobsTest {
         assertEquals("CANCELLED",experimentService.detail(token).state());
         assertEquals(1,jobs.list().size());
         verify(client,times(1)).execute(eq(target),anyString(),eq(60));
+    }
+
+    private void repeated(int budget) {
+        var base=prepareExperiment();
+        var spec=new Experiments.Spec("test","default",base.tasks(),"daily",2,2,budget,30);
+        experimentService.save(token,checked,spec);
+        experimentService.start(token);
+        experimentService.tick();
+    }
+
+    @Test void twoPairsPersistAcrossRestartWithOneSamplePerRound() throws Exception {
+        repeated(12);
+        for(int round=0;round<4;round++) {
+            if (round==1) {
+                when(rm.read(url,"metrics")).thenReturn(json.readTree("""
+                    {"clusterMetrics":{"appsRunning":1,"appsPending":0,"allocatedMB":128,
+                        "allocatedVirtualCores":1,"activeNodes":2}}
+                    """));
+            }
+            for(int i=0;i<3;i++) finishTask(round,i,"apple\t1");
+            jobs=new Jobs(space,datasets,store);
+            experimentService=new Experiments(jobs,space,datasets,store);
+            experimentService.tick();
+        }
+        var result=experimentService.detail(token);
+        assertEquals("SUCCEEDED",result.state());
+        assertEquals(12,result.used());
+        assertEquals(12,jobs.list().stream().map(r->r.plan().output()).distinct().count());
+        assertEquals(4,result.rounds().size());
+        assertTrue(result.rounds().stream().allMatch(r->Boolean.TRUE.equals(r.onTime())));
+        assertEquals("VARIED",result.loadComparison());
+        assertEquals(0L,result.rounds().get(0).load().running());
+        assertEquals(1L,result.rounds().get(2).load().running());
+        assertEquals((result.rounds().get(0).elapsedMs()+result.rounds().get(2).elapsedMs())/2.0,
+            result.serialMedian().elapsedMs());
+        assertEquals(result.serialMedian().elapsedMs()/result.parallelMedian().elapsedMs(),result.speedup());
+        verify(rm,times(4)).read(url,"metrics");
+    }
+
+    @Test void budgetDoesNotRefillAtRestartOrStartPartialParallelSiblings() throws Exception {
+        repeated(4);
+        for(int i=0;i<3;i++) finishTask(0,i,"apple\t1");
+        assertEquals(4,jobs.list().size());
+        jobs=new Jobs(space,datasets,store);
+        experimentService=new Experiments(jobs,space,datasets,store);
+        experimentService.start(token);
+        experimentService.tick();
+        assertThrows(WorkError.class,store::requireIdle);
+        assertEquals(4,jobs.list().size());
+        finishTask(1,0,"apple\t1");
+        var result=experimentService.detail(token);
+        assertEquals("BUDGET_EXHAUSTED",result.state());
+        assertEquals(4,result.used());
+        assertNull(result.speedup());
+        assertNull(result.serialMedian());
+        assertNull(result.rounds().get(1).tasks().get(1).runId());
+        assertNull(result.rounds().get(2).load());
+        assertDoesNotThrow(store::requireIdle);
+        verify(rm,times(2)).read(url,"metrics");
+    }
+
+    @Test void inputRangesAndMediansAreExplicit() {
+        var base=prepareExperiment();
+        for(int[] bad:new int[][]{{0,1,30},{6,1,30},{1,0,30},{2,13,30},{1,1,0},{1,1,86401}}) {
+            var spec=new Experiments.Spec("test","default",base.tasks(),"daily",2,bad[0],bad[1],bad[2]);
+            assertThrows(WorkError.class,()->experimentService.save(token,checked,spec));
+        }
+        assertEquals(11.0,Experiments.median(List.of(11L,100L,9L)));
+        assertEquals(11.5,Experiments.median(List.of(10L,13L)));
+        assertNull(Experiments.median(Arrays.asList(null,13L)));
+        assertEquals(1,base.repeats());
+        assertEquals(6,base.budget());
+    }
+
+    @Test void loadFailurePreservesTheCauseAndMissingFieldsDoNotBecomeZero() throws Exception {
+        var spec=prepareExperiment();
+        when(rm.read(url,"metrics")).thenThrow(new ResourceManager.Failure(ResourceManager.Status.DENIED,403));
+        experimentService.save(token,checked,spec);
+        experimentService.start(token);
+        experimentService.tick();
+        var sample=experimentService.detail(token).rounds().getFirst().load();
+        assertEquals("DENIED",sample.reason());
+        assertNull(sample.running());
+        assertEquals(1,jobs.list().size());
+        var partial=ExperimentLoad.parse(json.readTree("{\"appsRunning\":0,\"appsPending\":-1}"),Instant.now());
+        assertEquals("PARTIAL",partial.reason());
+        assertEquals(0L,partial.running());
+        assertNull(partial.pending());
+        assertEquals("UNKNOWN",ExperimentLoad.compare(List.of(sample,partial)));
+    }
+
+    @Test void stoppingDuringObservationDoesNotHandOffAnyJob() throws Exception {
+        var spec=prepareExperiment();
+        experimentService.save(token,checked,spec);
+        experimentService.start(token);
+        var entered=new java.util.concurrent.CountDownLatch(1);
+        var resume=new java.util.concurrent.CountDownLatch(1);
+        when(rm.read(url,"metrics")).thenAnswer(call->{
+            entered.countDown();
+            resume.await(5,java.util.concurrent.TimeUnit.SECONDS);
+            return json.createObjectNode();
+        });
+        var thread=Thread.startVirtualThread(experimentService::tick);
+        try {
+            assertTrue(entered.await(3,java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals("CANCELLED",experimentService.stop(token).state());
+        } finally {
+            resume.countDown();
+            thread.join();
+        }
+        assertEquals(0,jobs.list().size());
     }
 
     @Test void experimentRejectsInvalidLimitsAndStaleBindings() {

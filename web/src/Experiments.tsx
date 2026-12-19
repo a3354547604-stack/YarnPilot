@@ -13,15 +13,27 @@ import { say as l, api, problem, type Binding } from "./work";
 import { type InputFile } from "./LiveData";
 import { templates, templateIds, type Template } from "./demo";
 import { stateLabel } from "./LiveJobs";
+import {
+  Limits,
+  Allowance,
+  PairPicker,
+  LoadTable,
+  delivery,
+  roundId,
+  planned,
+} from "./ExperimentGroups";
 import { t } from "./locale";
 import "./experiments.css";
 
 type Choice = { template: Template; input: string };
-type Spec = {
+export type Spec = {
   name: string;
   queue: string;
   critical: Template;
   limit: number;
+  repeats: number;
+  budget: number;
+  deadlineSeconds: number | null;
   tasks: Choice[];
 };
 type Task = {
@@ -43,15 +55,26 @@ type Task = {
     finished: number;
   }[];
 };
-type Round = {
+export type Round = {
   limit: number;
   start: number | null;
   end: number | null;
   elapsedMs: number | null;
   criticalMs: number | null;
   tasks: Task[];
+  onTime: boolean | null;
+  load: {
+    at: string | null;
+    running: number | null;
+    pending: number | null;
+    allocatedMB: number | null;
+    vcores: number | null;
+    activeNodes: number | null;
+    reason: string;
+  } | null;
 };
-type Experiment = {
+type Median = Pick<Round, "elapsedMs" | "criticalMs">;
+export type Experiment = {
   id: string;
   spec: Spec;
   created: string;
@@ -64,7 +87,11 @@ type Experiment = {
   cluster: string;
   root: string;
   checked: string;
-  rounds: [Round, Round];
+  rounds: Round[];
+  used: number;
+  loadComparison: "UNKNOWN" | "PENDING" | "MATCHED" | "VARIED";
+  serialMedian: Median | null;
+  parallelMedian: Median | null;
   speedup: number | null;
   reduction: number | null;
 };
@@ -99,6 +126,9 @@ function preset(files: InputFile[]): Spec {
     tasks: chosen,
     critical: chosen[chosen.length - 1].template,
     limit: chosen.length,
+    repeats: 1,
+    budget: chosen.length * 2,
+    deadlineSeconds: null,
   };
 }
 type Editor = { spec: Spec; files: InputFile[]; key: string };
@@ -117,12 +147,20 @@ function PlanEditor({
 }) {
   const { files, spec } = editor;
   const { tasks, limit, critical } = spec;
-  const set = (patch: Partial<Spec>) =>
+  const set = (patch: Partial<Spec>) => {
+    const next = { ...spec, ...patch };
+    if (planned(next) !== planned(spec)) {
+      next.budget =
+        spec.budget === planned(spec)
+          ? planned(next)
+          : Math.min(next.budget, planned(next));
+    }
     change({
       ...editor,
-      spec: { ...spec, ...patch },
+      spec: next,
       key: crypto.randomUUID().replaceAll("-", ""),
     });
+  };
   const missing = tasks.some(
     (x) => !source(x.template, files).some((f) => f.id === x.input),
   );
@@ -162,8 +200,8 @@ function PlanEditor({
       <h2>{l("设计串并发实验", "Compare serial and parallel runs")}</h2>
       <p>
         {l(
-          "选择 2 至 4 项，选满时可先取消一项再替换。两轮按相同顺序提交，使用同一批输入和队列。",
-          "Select 2–4 jobs. At the limit, deselect one to replace it. Both rounds keep the same submission order, inputs and queue.",
+          "选择 2 至 4 项，选满时可先取消一项再替换。每组先串行再并发，保持顺序、输入和队列一致。",
+          "Select 2–4 jobs. At the limit, deselect one to replace it. Each pair runs in sequence then in parallel, with the same order, inputs and queue.",
         )}
       </p>
       <fieldset disabled={busy}>
@@ -282,7 +320,7 @@ function PlanEditor({
             </select>
           </label>
           <label>
-            {l("第二轮并发上限", "Parallel job limit")}
+            {l("每组 B 轮并发上限", "Parallel job limit")}
             <select
               value={limit}
               onChange={(e) => set({ limit: Number(e.target.value) })}
@@ -293,6 +331,7 @@ function PlanEditor({
             </select>
           </label>
         </div>
+        <Limits spec={spec} set={set} />
         {missing && (
           <p role="alert">
             {l(
@@ -305,12 +344,8 @@ function PlanEditor({
           </p>
         )}
         <small>
-          {binding.actor} · {binding.target.root} · {tasks.length} × 2 ={" "}
-          {tasks.length * 2}{" "}
-          {l(
-            "个逻辑作业，保存时不会提交。",
-            "logical jobs. Saving does not submit jobs.",
-          )}
+          {binding.actor} · {binding.target.root} ·{" "}
+          {l("保存时不会提交作业。", "Saving does not submit jobs.")}
         </small>
         <div className="footer">
           <button
@@ -328,24 +363,30 @@ function PlanEditor({
 }
 
 function Overview({ item }: { item: Experiment }) {
-  const [a, b] = item.rounds;
+  const multi = item.spec.repeats > 1;
+  const a = multi ? item.serialMedian : item.rounds[0],
+    b = multi ? item.parallelMedian : item.rounds[1];
   const gain = item.reduction;
   const metrics = [
     [
-      l("串行总耗时", "Serial elapsed"),
-      duration(a.elapsedMs),
-      l("第一轮 · 上限 1", "Round A · Limit 1"),
+      multi
+        ? l("串行中位数", "Serial median")
+        : l("串行总耗时", "Serial elapsed"),
+      duration(a?.elapsedMs ?? null),
+      l("A 轮 · 上限 1", "Round A · Limit 1"),
     ],
     [
-      l("并发总耗时", "Parallel elapsed"),
-      duration(b.elapsedMs),
-      l("第二轮 · 上限 ", "Round B · Limit ") + b.limit,
+      multi
+        ? l("并发中位数", "Parallel median")
+        : l("并发总耗时", "Parallel elapsed"),
+      duration(b?.elapsedMs ?? null),
+      l("B 轮 · 上限 ", "Round B · Limit ") + item.spec.limit,
     ],
     [
       l("加速比", "Speedup"),
       item.speedup === null ? "—" : item.speedup.toFixed(2) + "×",
       gain === null
-        ? l("需两轮成功且输出一致", "Requires matching outputs")
+        ? l("需全部成功且输出一致", "Requires matching outputs")
         : (gain >= 0
             ? l("耗时减少 ", "Time saved ")
             : l("耗时增加 ", "Time added ")) +
@@ -353,8 +394,10 @@ function Overview({ item }: { item: Experiment }) {
           "%",
     ],
     [
-      l("关键作业交付", "Critical delivery"),
-      duration(a.criticalMs) + " → " + duration(b.criticalMs),
+      multi
+        ? l("关键作业交付中位数", "Median critical delivery")
+        : l("关键作业交付", "Critical delivery"),
+      duration(a?.criticalMs ?? null) + " → " + duration(b?.criticalMs ?? null),
       label(item.spec.critical),
     ],
   ];
@@ -371,7 +414,8 @@ function Overview({ item }: { item: Experiment }) {
   );
 }
 
-function Timeline({ item }: { item: Experiment }) {
+function Timeline({ item, pair }: { item: Experiment; pair: number }) {
+  const rounds = item.rounds.slice(pair * 2, pair * 2 + 2);
   const [now, setNow] = useState(Date.now);
   const running = !!item.started && !item.ended;
   useEffect(() => {
@@ -381,7 +425,7 @@ function Timeline({ item }: { item: Experiment }) {
   }, [running]);
   const span = Math.max(
     1000,
-    ...item.rounds.flatMap((r) =>
+    ...rounds.flatMap((r) =>
       r.tasks.map((x) =>
         r.start && x.submitted ? (x.ended ?? now) - r.start : 0,
       ),
@@ -397,7 +441,7 @@ function Timeline({ item }: { item: Experiment }) {
           ))}
         </div>
       </div>
-      {item.rounds.map((r, k) => (
+      {rounds.map((r, k) => (
         <div className="exp-round" key={k}>
           <div className="exp-caption">
             <b>
@@ -409,6 +453,9 @@ function Timeline({ item }: { item: Experiment }) {
               {r.start ? stamp(r.start) : l("未开始", "Not started")} ·{" "}
               {l("上限 ", "Limit ")}
               {r.limit}
+            </small>
+            <small className={r.onTime === false ? "exp-late" : ""}>
+              {delivery(r)}
             </small>
           </div>
           {r.tasks.map((x) => {
@@ -496,12 +543,12 @@ function Evidence({ item }: { item: Experiment }) {
               <div key={k}>
                 {current.issue && (
                   <small>
-                    {k ? "B" : "A"} · {current.issue}
+                    {roundId(k)} · {current.issue}
                   </small>
                 )}
                 {current.apps.map((app) => (
                   <small key={app.id}>
-                    {k ? "B" : "A"} · {app.id} · {stamp(app.started)} →{" "}
+                    {roundId(k)} · {app.id} · {stamp(app.started)} →{" "}
                     {stamp(app.finished)} · {app.state} {app.result}
                   </small>
                 ))}
@@ -535,7 +582,15 @@ function Report({
   edit: (spec: Spec) => void;
 }) {
   const [confirm, setConfirm] = useState(false);
+  const [selected, setSelected] = useState<number | null>(null);
+  const latest = Math.max(
+    0,
+    item.rounds.findLastIndex((r) => r.start != null),
+  );
+  const pair = selected ?? (item.ended ? 0 : Math.floor(latest / 2));
   const ready = item.state === "READY";
+  const late =
+    item.state === "SUCCEEDED" && item.rounds.some((r) => r.onTime === false);
   const sameClient = item.checked === binding.checked;
   return (
     <>
@@ -544,14 +599,18 @@ function Report({
         <span
           className={
             "badge " +
-            (item.state === "SUCCEEDED"
-              ? "green"
-              : item.state === "RUNNING"
-                ? "blue"
-                : "amber")
+            (late
+              ? "amber"
+              : item.state === "SUCCEEDED"
+                ? "green"
+                : item.state === "RUNNING"
+                  ? "blue"
+                  : "amber")
           }
         >
-          {stateLabel(item.state)}
+          {late
+            ? l("执行成功 · 部分交付超时", "Completed · Late deliveries")
+            : stateLabel(item.state)}
         </span>
       </div>
       <p>
@@ -562,7 +621,9 @@ function Report({
       </p>
       {ready ? (
         <div>
-          <h3>{l("按以下顺序执行两轮", "Two rounds in this order")}</h3>
+          <h3>
+            {l("每组按以下顺序执行两轮", "Each pair runs twice in this order")}
+          </h3>
           {item.rounds[0].tasks.map((task, i) => (
             <div className="exp-review" key={task.template}>
               <b>
@@ -576,10 +637,7 @@ function Report({
             </div>
           ))}
           <p>
-            {l(
-              "串行上限 1，第二轮并发上限 ",
-              "Serial limit 1, parallel limit ",
-            )}
+            {l("串行上限 1，并发上限 ", "Serial limit 1, parallel limit ")}
             {item.spec.limit} · {l("关键作业 ", "Critical job ")}
             {label(item.spec.critical)}
             <br />
@@ -588,6 +646,7 @@ function Report({
               "Confirmation submits real jobs, each with a separate output. Hive may launch multiple applications.",
             )}
           </p>
+          <Allowance spec={item.spec} />
           {(!sameClient || blocked) && (
             <p role="alert">
               {problem(
@@ -599,7 +658,8 @@ function Report({
       ) : (
         <>
           <Overview item={item} />
-          {item.issue && (
+          <Allowance spec={item.spec} item={item} />
+          {item.issue && item.issue !== "BUDGET_EXHAUSTED" && (
             <p role="alert">
               {l(
                 "实验未完整通过，已停止追加提交。",
@@ -616,7 +676,9 @@ function Report({
               )}
             </p>
           )}
-          <Timeline item={item} />
+          <PairPicker item={item} pair={pair} choose={setSelected} />
+          <Timeline item={item} pair={pair} />
+          <LoadTable item={item} />
         </>
       )}
       <Evidence item={item} />
@@ -637,7 +699,7 @@ function Report({
           >
             <Play size={15} />
             {l("确认启动 · ", "Start · ")}
-            {item.spec.tasks.length * 2}
+            {item.spec.budget}
             {l(" 个作业", " jobs")}
           </button>
         ) : (

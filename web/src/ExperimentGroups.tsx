@@ -1,0 +1,280 @@
+import type { Experiment, Round, Spec } from "./Experiments";
+import { say as l } from "./work";
+
+export const planned = (s: Spec) => s.tasks.length * 2 * s.repeats;
+export const roundId = (i: number) =>
+  String(Math.floor(i / 2) + 1) + (i % 2 ? "B" : "A");
+const seconds = (ms: number | null) =>
+  ms === null ? "—" : (ms / 1000).toFixed(1) + " s";
+export function delivery(r: Round) {
+  if (r.criticalMs === null) return "";
+  const status =
+    r.onTime == null
+      ? ""
+      : r.onTime
+        ? l(" · 按时", " · On time")
+        : l(" · 超时", " · Late");
+  return l("关键作业 ", "Critical ") + seconds(r.criticalMs) + status;
+}
+
+export function Limits({
+  spec,
+  set,
+}: {
+  spec: Spec;
+  set: (v: Partial<Spec>) => void;
+}) {
+  return (
+    <>
+      <div className="studio-controls exp-limits">
+        <label>
+          {l("重复组数", "Pairs")}
+          <select
+            value={spec.repeats}
+            onChange={(e) => set({ repeats: Number(e.target.value) })}
+          >
+            {[1, 2, 3, 4, 5].map((n) => (
+              <option key={n} value={n}>
+                {n} {l("组", "pairs")} · {n * 2} {l("轮", "rounds")}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {l("提交预算（逻辑作业数）", "Job budget")}
+          <input
+            type="number"
+            required
+            min={1}
+            max={planned(spec)}
+            value={spec.budget || ""}
+            onChange={(e) => set({ budget: Number(e.target.value) })}
+          />
+        </label>
+        <label>
+          {l("关键作业时限（秒）", "Critical deadline (seconds)")}
+          <input
+            type="number"
+            min={1}
+            max={86400}
+            placeholder={l("不限", "Optional")}
+            value={spec.deadlineSeconds ?? ""}
+            onChange={(e) =>
+              set({
+                deadlineSeconds:
+                  e.target.value === "" ? null : Number(e.target.value),
+              })
+            }
+          />
+        </label>
+      </div>
+      <Allowance spec={spec} />
+    </>
+  );
+}
+
+export function Allowance({ spec, item }: { spec: Spec; item?: Experiment }) {
+  const total = planned(spec),
+    cap = spec.budget;
+  const short = cap < total;
+  return (
+    <div className="exp-budget">
+      <div>
+        <b>
+          {spec.repeats} {l("组", "pairs")} · {spec.repeats * 2}{" "}
+          {l("轮", "rounds")}
+        </b>
+        <span>
+          {l("计划 ", "Planned ")}
+          {total} {l("个作业", "jobs")}
+        </span>
+        <span>
+          {item ? l("已用预算 ", "Budget used ") : l("最多提交 ", "Job limit ")}
+          {item ? item.used + " / " : ""}
+          {cap}
+        </span>
+        {spec.deadlineSeconds !== null && (
+          <span>
+            {l("交付时限 ", "Deadline ")}
+            {spec.deadlineSeconds} s
+          </span>
+        )}
+        {item &&
+          [
+            l("串行按时 ", "Serial on time "),
+            l("并发按时 ", "Parallel on time "),
+          ].map((title, index) => {
+            const measured = item.rounds.filter(
+              (r, i) => i % 2 === index && r.onTime != null,
+            );
+            if (!measured.length) return null;
+            const count = measured.filter((r) => r.onTime).length;
+            return (
+              <span
+                key={index}
+                className={count < measured.length ? "exp-late" : "exp-ontime"}
+              >
+                {title}
+                {count} / {measured.length}
+              </span>
+            );
+          })}
+      </div>
+      {short && (
+        <small className="exp-late">
+          {item?.state === "BUDGET_EXHAUSTED"
+            ? l(
+                "预算已用尽，剩余作业未投递。",
+                "Budget exhausted. Remaining jobs skipped.",
+              )
+            : l(
+                "预算不足以跑完全部轮次，用尽后停止追加提交。",
+                "This budget stops new submissions before all rounds finish.",
+              )}
+          {l(
+            " 未完成全部轮次时不计算加速比。",
+            " Incomplete runs have no speedup.",
+          )}
+        </small>
+      )}
+    </div>
+  );
+}
+
+export function PairPicker({
+  item,
+  pair,
+  choose,
+}: {
+  item: Experiment;
+  pair: number;
+  choose: (index: number) => void;
+}) {
+  if (item.spec.repeats === 1) return null;
+  return (
+    <div
+      className="exp-pairs"
+      role="group"
+      aria-label={l("查看分组", "View pair")}
+    >
+      {Array.from({ length: item.spec.repeats }, (_, index) => {
+        const [a, b] = item.rounds.slice(index * 2, index * 2 + 2);
+        const live = [a, b].some((r) => r.start && !r.end) && !item.ended;
+        return (
+          <button
+            key={index}
+            aria-pressed={pair === index}
+            onClick={() => choose(index)}
+          >
+            <b>
+              {l("第 ", "Pair ")}
+              {index + 1}
+              {l(" 组", "")}
+            </b>
+            <span>
+              {live
+                ? l("进行中", "Running")
+                : seconds(a.elapsedMs) + " → " + seconds(b.elapsedMs)}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function loadStatus(item: Experiment) {
+  if (item.rounds.some((r) => r.load?.reason === "LEGACY"))
+    return l("历史实验未采集", "Not collected in this version");
+  if (item.rounds.some((r) => r.load?.reason))
+    return l("部分指标缺失", "Some metrics missing");
+  switch (item.loadComparison) {
+    case "MATCHED":
+      return l("各轮起点指标一致", "Starting metrics match");
+    case "VARIED":
+      return l("各轮起点负载有差异", "Starting load differs");
+    default:
+      return item.ended
+        ? l("部分轮次未执行", "Some rounds skipped")
+        : l("等待后续轮次", "Awaiting remaining rounds");
+  }
+}
+function reason(code: string) {
+  const names: Record<string, string> = {
+    LEGACY: "旧版未采集",
+    PARTIAL: "缺少部分有效指标",
+    TIMEOUT: "采集超时",
+    DENIED: "无读取权限",
+    SOURCE_CHANGED: "集群标识变化",
+    UNREACHABLE: "连接失败",
+    INVALID_RESPONSE: "指标格式异常",
+    EMPTY: "响应为空",
+    HTTP_ERROR: "服务响应异常",
+  };
+  return l(names[code] ?? code, code);
+}
+
+export function LoadTable({ item }: { item: Experiment }) {
+  return (
+    <details className="exp-details exp-load">
+      <summary>
+        {l("每轮起点负载", "Starting load")} · {loadStatus(item)}
+      </summary>
+      <div
+        className="exp-load-grid"
+        role="region"
+        aria-label={l("集群负载明细", "Cluster load")}
+        tabIndex={0}
+      >
+        <table>
+          <thead>
+            <tr>
+              {[
+                l("轮次", "Round"),
+                l("采集时间", "Sampled"),
+                l("运行中", "Running"),
+                l("排队", "Pending"),
+                l("已分配 MB", "Allocated MB"),
+                "vCores",
+                l("活跃节点", "Active nodes"),
+                l("缺失原因", "Missing data"),
+              ].map((title) => (
+                <th key={title}>{title}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {item.rounds.map(({ load }, i) => (
+              <tr key={i}>
+                <th>{roundId(i)}</th>
+                <td>
+                  {load?.at
+                    ? new Date(load.at).toLocaleString(l("zh-CN", "en-GB"), {
+                        hour12: false,
+                      })
+                    : "—"}
+                </td>
+                <td>{load?.running ?? "—"}</td>
+                <td>{load?.pending ?? "—"}</td>
+                <td>{load?.allocatedMB ?? "—"}</td>
+                <td>{load?.vcores ?? "—"}</td>
+                <td>{load?.activeNodes ?? "—"}</td>
+                <td>
+                  {load
+                    ? reason(load.reason) || "—"
+                    : l("未启动", "Not started")}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <small>
+        {l(
+          "每轮首次提交前从 ResourceManager 读取一次集群指标。起点相同也不能保证运行中负载相同。",
+          "One cluster sample before each round. Matching starts do not guarantee equal load throughout.",
+        )}
+      </small>
+    </details>
+  );
+}
