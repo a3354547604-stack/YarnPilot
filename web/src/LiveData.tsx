@@ -348,7 +348,8 @@ export function LiveData({
             </p>
             {Object.entries(current.expected ?? {}).map(([name, value]) => (
               <p key={name}>
-                {name} · {l("有效计数", "Count")} {value.units} ·{" "}
+                {t(templates[name as Template].label)} ·{" "}
+                {l("有效计数", "Count")} {value.units} ·{" "}
                 {l("异常行", "Rejected")} {value.invalid}{" "}
                 {value.cents > 0 ? " · ¥" + (value.cents / 100).toFixed(2) : ""}
               </p>

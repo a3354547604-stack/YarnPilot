@@ -49,7 +49,9 @@ type Actions = {
 };
 export function useJobs() {
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [selected, select] = useState("");
+  const [selected, select] = useState(
+    () => new URLSearchParams(location.search).get("run") ?? "",
+  );
   function choose(template: Template, input = "") {
     setDraft({
       template,
@@ -383,10 +385,31 @@ function Output({ run }: { run: Run }) {
 export function LiveRuns({ work, go }: Actions) {
   const [runs, show] = useState<Run[] | null>(null);
   const [error, fail] = useState("");
-  const [stop, ask] = useState(false);
+  const [stopId, ask] = useState("");
   const [sending, setSending] = useState(false);
   const [retry, refresh] = useState(0);
   const run = runs?.find((r) => r.plan.id === work.selected) ?? runs?.[0];
+  useEffect(() => {
+    if (!run) return;
+    if (work.selected !== run.plan.id) work.select(run.plan.id);
+    const url = new URL(location.href);
+    if (url.hash === "#runs" && url.searchParams.get("run") !== run.plan.id) {
+      url.searchParams.set("run", run.plan.id);
+      history.replaceState(history.state, "", url);
+    }
+    const list = document.querySelector(".live-work .studio-list");
+    const current = list?.querySelector<HTMLButtonElement>(
+      '[aria-pressed="true"]',
+    );
+    if (list && current) {
+      const host = list.getBoundingClientRect(),
+        rect = current.getBoundingClientRect();
+      if (rect.top < host.top || rect.bottom > host.bottom)
+        list.scrollTop += rect.top - host.top - 12;
+      if (rect.left < host.left || rect.right > host.right)
+        list.scrollLeft += rect.left - host.left - 12;
+    }
+  }, [run?.plan.id]);
   useEffect(() => {
     let gone = false,
       timer = 0;
@@ -429,6 +452,18 @@ export function LiveRuns({ work, go }: Actions) {
     );
   const { plan } = run;
   const template = templates[plan.draft.template];
+  const partner = runs?.find(
+    (other) =>
+      other.state === "SUCCEEDED" &&
+      other.plan.draft.template === plan.draft.template &&
+      other.plan.data.id === plan.data.id &&
+      other.plan.binding.target.mode !== plan.binding.target.mode,
+  );
+  const matches =
+    partner && JSON.stringify(partner.output) === JSON.stringify(run.output);
+  const elapsed = run.ended
+    ? (Date.parse(run.ended) - Date.parse(run.submitted)) / 1000
+    : null;
   return (
     <div className="studio-grid live-work">
       <section className="panel studio" data-glass=".58">
@@ -442,7 +477,7 @@ export function LiveRuns({ work, go }: Actions) {
               key={r.plan.id}
               aria-pressed={r.plan.id === plan.id}
               onClick={() => {
-                ask(false);
+                ask("");
                 work.select(r.plan.id);
               }}
             >
@@ -484,10 +519,30 @@ export function LiveRuns({ work, go }: Actions) {
           <br />
           {time(run.submitted)} {run.ended && " → " + time(run.ended)}
         </p>
+        <div className="job-stats">
+          <div>
+            <small>{l("输入行数", "Input rows")}</small>
+            <b>{plan.data.rows.toLocaleString()}</b>
+          </div>
+          <div>
+            <small>{l("YARN 应用", "Applications")}</small>
+            <b>{run.apps.length || "—"}</b>
+          </div>
+          <div>
+            <small>{l("平台历时", "Elapsed")}</small>
+            <b>{elapsed === null ? "—" : elapsed.toFixed(1) + " s"}</b>
+          </div>
+        </div>
         {error && <p role="alert">{error}</p>}
         {run.issue && (
           <p role="alert">
-            {run.issue==="UNKNOWN_QUEUE"?l("队列不存在，请使用有效队列重跑","Queue not found. Retry with a valid queue."):run.issue} ·{" "}
+            {run.issue === "UNKNOWN_QUEUE"
+              ? l(
+                  "队列不存在，请使用有效队列重跑",
+                  "Queue not found. Retry with a valid queue.",
+                )
+              : run.issue}{" "}
+            ·{" "}
             {run.ended
               ? l("请查看客户端日志。", "See the client log.")
               : l(
@@ -518,13 +573,30 @@ export function LiveRuns({ work, go }: Actions) {
               {app.id} ↗
             </a>
             <span>
-              {app.state} ·{" "}
+              {app.finished ? app.result : app.state} ·{" "}
               {app.finished
                 ? ((app.finished - app.started) / 1000).toFixed(2) + " s"
                 : Math.round(app.progress) + "%"}
             </span>
+            {!app.finished && (
+              <progress aria-label={app.id} value={app.progress} max="100" />
+            )}
           </div>
         ))}
+        {run.state === "SUCCEEDED" && partner && (
+          <div className="stage">
+            <FileCheck2 size={16} />
+            {matches
+              ? l("本地与 SSH 结果逐行一致", "Local and SSH output match")
+              : l("本地与 SSH 结果不一致", "Outputs differ")}
+            <button
+              className="more"
+              onClick={() => work.select(partner.plan.id)}
+            >
+              {l("查看对照记录", "Compare")} ↗
+            </button>
+          </div>
+        )}
         {run.output.length > 0 && <Output run={run} />}
         <details>
           <summary>
@@ -549,9 +621,9 @@ export function LiveRuns({ work, go }: Actions) {
               <RotateCcw size={15} />
               {l("按原参数重跑", "Run again")}
             </button>
-          ) : stop ? (
+          ) : stopId === plan.id ? (
             <>
-              <button className="more" onClick={() => ask(false)}>
+              <button className="more" onClick={() => ask("")}>
                 {l("取消", "Cancel")}
               </button>
               <button
@@ -561,7 +633,7 @@ export function LiveRuns({ work, go }: Actions) {
                   setSending(true);
                   try {
                     await api("/runs/" + plan.id + "/stop", "POST");
-                    ask(false);
+                    ask("");
                     refresh((v) => v + 1);
                   } catch (e) {
                     fail(problem(e));
@@ -577,7 +649,7 @@ export function LiveRuns({ work, go }: Actions) {
             <button
               className="soft"
               disabled={run.stopping}
-              onClick={() => ask(true)}
+              onClick={() => ask(plan.id)}
             >
               <Square size={14} />
               {l("停止作业", "Stop job")}

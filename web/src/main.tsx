@@ -188,7 +188,14 @@ function Dashboard() {
   function navigate(next: Route, initial: Filters = {}, push = true) {
     if (dialog.open) dialog.close();
     if (popovers.isOpen(inspector)) popovers.close(inspector);
-    if (push) history.pushState(initial, "", "#" + next);
+    if (push) {
+      const url = new URL(location.href);
+      if (next !== "runs") url.searchParams.delete("run");
+      url.hash = next;
+      history.pushState(initial, "", url);
+    } else if (next === "runs") {
+      work.select(new URLSearchParams(location.search).get("run") ?? "");
+    }
     window.scrollTo(0, 0);
     const button = document.querySelectorAll<HTMLButtonElement>(
       "#workspace nav button",
