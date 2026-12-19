@@ -1,5 +1,23 @@
 # 06 API 接口文档
 
+## v0.3.0-beta.2 HBase 指标
+
+路径前缀为 `/api/v1/work/hbase`，依赖当前作业客户端。写请求和检查请求携带 `X-YarnPilot: 1`、`X-YarnPilot-Client: <checked>`，使用 JSON。scope 取当前配置的目标标识，防止旧页面误操作新目标。
+
+| 请求 | 输入 | 结果 |
+|---|---|---|
+| GET 前缀本身 | 无 | config 未启用时为 null，另有 sources 和 tickets。只读本机存储 |
+| POST /check | url 为 HTTP(S) 网关根地址 | version、jobs、samples、jobsReady、samplesReady，不建表 |
+| PUT /config | url | 检查并补建缺表，返回 url、scope、cluster、version、since、paused。原地址保留原暂停状态 |
+| POST /pause 或 /resume | scope | 暂停新批次或恢复，返回当前配置 |
+| POST /queue | scope、id | 选择已结束的实验或单次作业。待发送和发送中返回已有 ticket，其他状态可重放 |
+| GET /applications | scope、jobType 为 MR 或 HIVE、from、to | 以平台提交毫秒扫描 [from, to)，返回 rows，超过 100 行时 truncated 为 true，请缩小范围 |
+| GET /application | scope、key | 对当前集群表按完整键 Get，返回 row、verification。井号应编码为 %23 |
+
+source 包括 id、name、experiment、ended、rounds，后者是按轮分组的运行编号。ticket 及时间字段见[数据库设计](05-数据库设计.md)。行包括 key、毫秒版本 version 和以「列族:列名」为键的文本 cells。回读核验的 MATCH 为行和本机固定载荷一致，MISMATCH 为有载荷但不一致，UNKNOWN 为缺少本机载荷。只在完整读取成功后给出核验状态。
+
+业务失败返回 409 和 code。HB_URL、HB_VERSION、HB_SCHEMA 分别表示地址、版本和表结构异常。HB_DENIED、HB_OFFLINE、HB_TIMEOUT、HB_HTTP、HB_RESPONSE 表示网关拒绝、不可达、超时、其他 HTTP 错误或非法响应。HB_KEY、HB_RANGE、HB_ROW_MISSING 标识行键、时间区间和缺行。发送时 HB_MISMATCH 或 HB_VERSION_CONFLICT 不能标记已验证。切换目标或客户端返回 SOURCE_CHANGED。
+
 ## v0.3.0-beta.1 资源历史
 
 `GET /api/v1/work/experiments/{id}/samples?round=0` 返回当前连接下单轮的本地样本。round 为从 0 开始的必填整数，对应实验详情中的 rounds 下标。不存在或不属于当前连接的方案返回 409 PLAN_MISSING，越界返回 409 BAD_ROUND。
@@ -150,7 +168,7 @@ name 去除首尾空白后为 1–64 个字符。url 是 HTTP(S) 服务根地址
 | POST /experiments/{id}/replay | 可选的参数覆盖及差异确认 | 新实验编号、来源编号、条件差异 |
 | GET /experiments/{id}/report | 可选格式 json、csv、html | 指标、约束、图表数据、缺口和建议 |
 | POST /experiments/{id}/adopt | recommendationId, expectedPlanVersion | 新方案版本，原方案仍可查 |
-| GET /metrics/applications | clusterId, jobType, from, to | HBase 指标及同步信息 |
+| GET /work/hbase/applications | scope, jobType, from, to | 已实现的类型时间查询见本文首节 |
 | POST /diagnoses/preview | runId 或 experimentId, evidenceIds | 本地规则、脱敏预览、摘要指纹、有效期 |
 | POST /diagnoses | previewId, digest, consent, modelProfile | 对指定快照的分析任务 |
 | GET /operations/{id} | 异步操作编号 | 进度、结果引用或失败信息 |

@@ -1,4 +1,6 @@
-# YarnPilot Web · v0.3.0-beta.1
+# YarnPilot Web · v0.3.0-beta.2
+
+在「资源监控」进入[HBase 指标](http://127.0.0.1:8080/?source=live#metrics)。左侧读取本机历史，右侧通过服务查询网关。切换到模拟数据不会发起 HBase 请求。浏览器测试使用隔离的模拟网关响应，真实回读见[验收记录](../plans/v0.3/ACCEPTANCE.md)。
 
 启用作业客户端后进入[性能实验](http://127.0.0.1:8080/?source=live#experiments)。保存方案只读取并核对输入，确认启动才真实提交。历史详情使用 `?source=live&experiment=编号#experiments`。浏览器演练不生成性能结果。运行 `npm run test:settings` 时用隔离的浏览器响应验证复核、停止、刷新和复制。
 
