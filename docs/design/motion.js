@@ -1,5 +1,5 @@
 // One indicator per track. Its nose and tail follow different springs.
-const motion = (() => {
+window.motion = (() => {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const tracks = new Map();
   const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
@@ -267,6 +267,8 @@ const motion = (() => {
     const old = document.createElement("div");
     if (includeHeader) old.append(top.cloneNode(true));
     update();
+    // History changes can update filters without replacing the current view.
+    if (main === workspace.querySelector("main")) return;
     old.append(main);
     const current = includeHeader ? workspace : workspace.querySelector("main");
     const next = current.getBoundingClientRect();

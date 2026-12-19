@@ -1,5 +1,5 @@
 // Animate the glass perimeter. Keep the contents at their final typesetting width.
-const popovers = (() => {
+window.popovers = (() => {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const triggers = new WeakMap();
   const active = new Map();

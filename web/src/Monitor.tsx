@@ -1,0 +1,583 @@
+import { type ReactNode, type CSSProperties } from "react";
+import {
+  Activity,
+  ArrowRight,
+  Box,
+  ChevronRight,
+  Cpu,
+  Database,
+  MemoryStick,
+  Server,
+  Search,
+  X,
+} from "lucide-react";
+import {
+  type Sample,
+  type App,
+  type Queue,
+  type NodeInfo,
+  states,
+  queueNames,
+  summarize,
+  duration,
+  time,
+} from "./model";
+import { t, statuses } from "./locale";
+import { Trend } from "./Trend";
+
+export type Detail =
+  | { job: App }
+  | { queue: Queue }
+  | { node: NodeInfo }
+  | { rows: Sample["history"] };
+export type Filters = { queue?: string; state?: string; search?: string };
+export type Actions = {
+  go: (page: number, filters?: Filters) => void;
+  open: (trigger: HTMLElement, detail: Detail) => void;
+};
+export type Props = Actions & { s: Sample };
+
+function Status({ job }: { job: App }) {
+  return (
+    <span
+      className={
+        "badge " +
+        {
+          RUNNING: "green",
+          ACCEPTED: "amber",
+          FAILED: "red",
+          SUCCEEDED: "blue",
+        }[job.state]
+      }
+    >
+      {t(statuses[job.state])}
+    </span>
+  );
+}
+function More({
+  children,
+  action,
+}: {
+  children: ReactNode;
+  action: () => void;
+}) {
+  return (
+    <button className="more" onClick={action}>
+      {children}
+      <ArrowRight size={15} />
+    </button>
+  );
+}
+function Listing({
+  title,
+  head,
+  rows,
+  extra,
+  empty,
+}: {
+  title: string;
+  head: string[];
+  rows: ReactNode[][];
+  extra?: ReactNode;
+  empty?: ReactNode;
+}) {
+  return (
+    <section className="panel listing" data-glass=".61">
+      <div className="row">
+        <h2>{title}</h2>
+        {extra}
+      </div>
+      {rows.length ? (
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr>
+                {head.map((label) => (
+                  <th scope="col" key={label}>
+                    {label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={i}>
+                  {r.map((c, j) => (
+                    <td key={j}>{c}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="empty">{empty}</div>
+      )}
+    </section>
+  );
+}
+export function Applications({
+  s,
+  go,
+  open,
+  compact = false,
+  filter = {},
+  set = () => {},
+}: Props &
+  (
+    | { compact: true; filter?: never; set?: never }
+    | { compact?: false; filter: Filters; set: (f: Filters) => void }
+  )) {
+  const query = filter.search?.toLowerCase().trim() || "";
+  const jobs = compact
+    ? s.applications.slice(0, 4)
+    : s.applications.filter(
+        (app) =>
+          (!filter.queue || app.queue === filter.queue) &&
+          (!filter.state || app.state === filter.state) &&
+          (app.name + " " + app.id).toLowerCase().includes(query),
+      );
+  return (
+    <>
+      {!compact && (
+        <section
+          data-glass=".52"
+          className="filters flex flex-wrap items-center gap-3"
+        >
+          <label className="find">
+            <Search size={16} />
+            <input
+              type="search"
+              aria-label={t("Search by name or ID")}
+              value={filter.search || ""}
+              placeholder={t("Search by name or ID")}
+              onChange={(e) => set({ ...filter, search: e.target.value })}
+            />
+          </label>
+          <select
+            aria-label={t("Queue")}
+            value={filter.queue || ""}
+            onChange={(e) => set({ ...filter, queue: e.target.value })}
+          >
+            <option value="">{t("All queues")}</option>
+            {queueNames.map((q) => (
+              <option key={q}>{q}</option>
+            ))}
+          </select>
+          <select
+            aria-label={t("Status")}
+            value={filter.state || ""}
+            onChange={(e) => set({ ...filter, state: e.target.value })}
+          >
+            <option value="">{t("All states")}</option>
+            {states.map((st) => (
+              <option key={st} value={st}>
+                {t(statuses[st])}
+              </option>
+            ))}
+          </select>
+          <button className="more" onClick={() => set({})}>
+            {t("Clear filters")}
+          </button>
+        </section>
+      )}
+      <Listing
+        title={
+          compact
+            ? t("Recent applications")
+            : t("Applications") + " · " + jobs.length
+        }
+        extra={
+          compact ? <More action={() => go(1)}>{t("View all")}</More> : null
+        }
+        head={[
+          t("Application"),
+          t("Status"),
+          t("Type"),
+          t("Queue"),
+          "Application ID",
+          t("Elapsed"),
+        ]}
+        empty={
+          s.applications.length
+            ? t("No matching applications")
+            : t("No applications in this time range")
+        }
+        rows={jobs.map((job) => [
+          <button
+            className="app"
+            onClick={(e) => open(e.currentTarget, { job })}
+          >
+            <span className={"appIcon " + job.type}>
+              {job.type === "Hive" ? <Box size={16} /> : <Database size={15} />}
+            </span>
+            {job.name}
+          </button>,
+          <Status job={job} />,
+          job.type,
+          job.queue,
+          <code>{job.id}</code>,
+          duration(job.elapsedMs),
+        ])}
+      />
+    </>
+  );
+}
+function Spark({ values }: { values: number[] }) {
+  const line = values
+    .map((n, i) => (i * 94) / (values.length - 1) + "," + (36 - n * 0.34))
+    .join(" ");
+  return (
+    <svg className="spark" viewBox="-2 -2 98 42" aria-hidden="true">
+      <polygon
+        points={"0,38 " + line + " 94,38"}
+        fill="var(--accent)"
+        opacity=".1"
+      />
+      <polyline
+        points={line}
+        stroke="var(--accent)"
+        strokeWidth="2.1"
+        strokeLinejoin="round"
+        fill="none"
+      />
+    </svg>
+  );
+}
+export function Overview(
+  props: Props & { span: number; setSpan: (n: number) => void },
+) {
+  const { s, go, open } = props;
+  const { queues, used, cores, running, memory, cpu } = summarize(s);
+  const metrics = [
+    [Server, t("Active nodes"), s.nodes.length, "/ 4", "green", null],
+    [Activity, t("Running apps"), running, "", "indigo", null],
+    [Cpu, t("Allocated vCores"), cores, "/ " + cpu, "blue", "cpu"],
+    [
+      MemoryStick,
+      t("Allocated memory"),
+      used,
+      "/ " + memory + " GiB",
+      "aqua",
+      "memory",
+    ],
+  ] as const;
+  return (
+    <>
+      <div className="metrics">
+        {metrics.map(([Icon, label, value, unit, color, key], i) => (
+          <section
+            key={i}
+            className="metric"
+            data-glass=".16"
+            style={{ "--accent": "var(--" + color + ")" } as CSSProperties}
+          >
+            <div className="metricName">
+              <span className="symbol">
+                <Icon size={18} />
+              </span>
+              {label}
+            </div>
+            <div className="metricValue">
+              <strong>{value}</strong>
+              {unit}
+              {key ? (
+                <Spark values={s.history.slice(-15).map((p) => p[key])} />
+              ) : (
+                <div className="nodes">
+                  {Array.from({ length: value }, (_, j) => (
+                    <i key={j} />
+                  ))}
+                </div>
+              )}
+            </div>
+            {i < 2 && (
+              <button
+                className="cover"
+                aria-label={label}
+                onClick={() => (i ? go(1, { state: "RUNNING" }) : go(2))}
+              />
+            )}
+          </section>
+        ))}
+      </div>
+      <div className="pair">
+        <Trend
+          history={s.history}
+          span={props.span}
+          setSpan={props.setSpan}
+          showTable={(b, rows) => open(b, { rows })}
+        />
+        <section data-glass=".46" className="panel allocation">
+          <div className="row">
+            <h2>{t("Queue memory")}</h2>
+            <More action={() => go(3)}>{t("Details")}</More>
+          </div>
+          <div className="capacity">
+            <strong>
+              {used} <small>/ {memory} GiB</small>
+            </strong>
+            <span>
+              {t("Free")} {memory - used} GiB
+            </span>
+          </div>
+          <div className="strip">
+            {Array.from({ length: memory }, (_, i) => (
+              <i
+                key={i}
+                style={
+                  {
+                    "--fill":
+                      i < queues[0].used
+                        ? "var(--aqua)"
+                        : i < used
+                          ? "var(--blue)"
+                          : "var(--track)",
+                  } as CSSProperties
+                }
+              />
+            ))}
+          </div>
+          <div className="queueList">
+            {queues.map((queue, i) => (
+              <button
+                key={queue.name}
+                className="row"
+                onClick={(e) => open(e.currentTarget, { queue })}
+              >
+                <span
+                  className="queueName"
+                  style={
+                    {
+                      "--dot": ["var(--aqua)", "var(--blue)", "var(--quiet)"][
+                        i
+                      ],
+                    } as CSSProperties
+                  }
+                >
+                  {queue.name}
+                </span>
+                {queue.waiting > 0 && (
+                  <span className="wait">
+                    {t("Waiting")} {queue.waiting}
+                  </span>
+                )}
+                <span className="qty">
+                  <b>{queue.used}</b> / {queue.limit} GiB{" "}
+                  <ChevronRight size={14} />
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      </div>
+      <Applications {...props} compact />
+    </>
+  );
+}
+export function Nodes({ s, open }: Props) {
+  return (
+    <Listing
+      title={t("Workers")}
+      head={[
+        t("Node"),
+        t("Status"),
+        t("Allocated memory"),
+        t("Allocated vCores"),
+        t("Health report"),
+      ]}
+      rows={s.nodes.map((node) => [
+        <button
+          className="app"
+          onClick={(e) => open(e.currentTarget, { node })}
+        >
+          <Server size={16} />
+          {node.name}
+        </button>,
+        <span className="badge green">{t("Active")}</span>,
+        node.memoryMiB / 1024 + " / 10 GiB",
+        node.cores + " / 4",
+        node.report ? t("Healthy") : t("Not reported by this cluster"),
+      ])}
+    />
+  );
+}
+export function Queues({ s, open, go }: Props) {
+  return (
+    <Listing
+      title={t("Capacity and allocation")}
+      head={[
+        t("Queue"),
+        t("Quota"),
+        t("Allocated"),
+        t("Used"),
+        t("Running"),
+        t("Pending"),
+        t("Applications"),
+      ]}
+      rows={summarize(s).queues.map((queue) => [
+        <button
+          className="app"
+          onClick={(e) => open(e.currentTarget, { queue })}
+        >
+          {queue.name}
+          <ChevronRight size={15} />
+        </button>,
+        queue.limit + " GiB",
+        queue.used + " GiB",
+        <div className="usage">
+          <progress value={queue.used} max={queue.limit} />
+          {Math.round((queue.used * 100) / queue.limit)}%
+        </div>,
+        queue.running,
+        queue.waiting ? (
+          <button
+            className="wait"
+            onClick={() => go(1, { queue: queue.name, state: "ACCEPTED" })}
+          >
+            {queue.waiting}
+          </button>
+        ) : (
+          0
+        ),
+        <More action={() => go(1, { queue: queue.name })}>
+          {t("View applications")}
+        </More>,
+      ])}
+    />
+  );
+}
+export function DetailView({
+  detail,
+  go,
+  close,
+  stamp,
+}: {
+  detail: Detail;
+  go: Actions["go"];
+  close: () => void;
+  stamp: string;
+}) {
+  const field = (name: string, value: ReactNode) => (
+    <div className="row field">
+      <span>{name}</span>
+      <b>{value}</b>
+    </div>
+  );
+  function body() {
+    if ("queue" in detail) {
+      const q = detail.queue;
+      return (
+        <>
+          {field(t("Queue"), q.name)}
+          {field(t("Allocated memory"), q.used + " / " + q.limit + " GiB")}
+          <progress className="w-full" value={q.used} max={q.limit} />
+          {field(t("Running apps"), q.running)}
+          {field(t("Waiting applications"), q.waiting)}
+          <div className="flex flex-wrap gap-3 mt-4">
+            {q.waiting > 0 && (
+              <button
+                className="primary"
+                onClick={() => go(1, { queue: q.name, state: "ACCEPTED" })}
+              >
+                {t("View waiting")}
+                <ArrowRight size={15} />
+              </button>
+            )}
+            <button className="soft" onClick={() => go(1, { queue: q.name })}>
+              {t("View applications")}
+            </button>
+          </div>
+        </>
+      );
+    }
+    if ("job" in detail) {
+      const a = detail.job;
+      return (
+        <>
+          <p>
+            <code>{a.id}</code>
+          </p>
+          {field(t("Status"), <Status job={a} />)}
+          {field(t("Queue"), a.queue)}
+          {field(t("Type"), a.type)}
+          {field(t("Elapsed"), duration(a.elapsedMs))}
+          {field(t("Progress"), a.progress + "%")}
+          {field(
+            t("Resource usage"),
+            a.memoryMiB / 1024 + " GiB · " + a.cores + " vCore",
+          )}
+          {a.state === "ACCEPTED" && (
+            <>
+              {field(t("Requested memory"), a.requestedMiB / 1024 + " GiB")}
+              <p className="notice">{t("Waiting for resources")}</p>
+            </>
+          )}
+          {a.state === "FAILED" && (
+            <p className="notice">
+              {t("Check the input path in the job configuration.")}
+            </p>
+          )}
+        </>
+      );
+    }
+    if ("node" in detail) {
+      const n = detail.node;
+      return (
+        <>
+          {field(t("Status"), t("Active"))}
+          {field(
+            t("Health report"),
+            n.report ? t("Healthy") : t("Not reported by this cluster"),
+          )}
+          {field(t("Allocated memory"), n.memoryMiB / 1024 + " / 10 GiB")}
+          {field(t("Allocated vCores"), n.cores + " / 4")}
+        </>
+      );
+    }
+    return (
+      <div className="data-table scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>{t("Time")}</th>
+              <th>vCore</th>
+              <th>{t("Memory")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {detail.rows.map((p) => (
+              <tr key={p.at}>
+                <td>{time(p.at)}</td>
+                <td>{p.cpu}%</td>
+                <td>{p.memory}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+  return (
+    <>
+      <div className="row">
+        <h2 id="detail-title">
+          {"job" in detail
+            ? detail.job.name
+            : "node" in detail
+              ? detail.node.name
+              : "queue" in detail
+                ? t("Queue details")
+                : t("Resource allocation")}
+        </h2>
+        <button aria-label={t("Close")} onClick={close}>
+          <X size={18} />
+        </button>
+      </div>
+      {body()}
+      <p className="sub">
+        {t("Mock data")} · lab-hadoop · {time(stamp)} UTC+8
+      </p>
+    </>
+  );
+}

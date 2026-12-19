@@ -1,0 +1,210 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@source "./";
+svg.lucide {
+  stroke-width: 1.7;
+  flex-shrink: 0;
+}
+.metric {
+  position: relative;
+}
+.metric .cover {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.cover:hover,
+.queueList button:hover {
+  background: var(--track);
+}
+.nodes i {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent), white 26%),
+    var(--accent)
+  );
+}
+.queueList button {
+  width: 100%;
+  font-weight: 480;
+  font-size: 14px;
+  gap: 6px;
+}
+.qty,
+.usage,
+.find {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.qty {
+  margin-left: auto;
+}
+.wait {
+  border-radius: 30px;
+  padding: 3px 8px;
+  color: #8a4900;
+  background: #fff0c8c7;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.night .wait {
+  color: #ffdc99;
+  background: #8a530a66;
+}
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.description {
+  margin: 18px 0;
+  color: var(--sub);
+}
+.filters {
+  margin-bottom: 16px;
+  padding: 16px 22px;
+}
+.filters select,
+.config select,
+.find,
+.soft {
+  border: 0;
+  border-radius: 18px;
+  padding: 9px 14px;
+  background: var(--track);
+  color: var(--ink);
+  font: inherit;
+}
+.find {
+  flex: 1;
+  min-width: 0;
+}
+.find input {
+  background: transparent;
+  outline: none;
+  cursor: text;
+  min-width: 0;
+  width: 100%;
+  border: none;
+}
+.find:focus-within {
+  outline: 2px solid var(--blue);
+}
+.find input::placeholder {
+  color: var(--sub);
+}
+select option {
+  background: var(--paper);
+  color: var(--ink);
+}
+.primary {
+  background: #006c69;
+  color: white;
+  padding: 10px 16px;
+  border-radius: 22px;
+}
+.night .primary {
+  background: #7ee3d7;
+  color: #072c2d;
+}
+.warning .primary {
+  flex-shrink: 0;
+}
+.primary:hover,
+.soft:hover {
+  filter: brightness(1.08);
+}
+.field {
+  border-top: 1px solid var(--rule);
+  padding: 11px 0;
+  color: var(--sub);
+}
+.field b {
+  text-align: right;
+}
+.notice {
+  background: var(--track);
+  border-radius: 12px;
+  padding: 12px;
+}
+#detail h2 {
+  overflow-wrap: anywhere;
+}
+#detail code {
+  overflow-wrap: anywhere;
+}
+#detail .row:first-child {
+  margin-bottom: 12px;
+}
+#detail .sub {
+  margin-top: 18px;
+}
+.data-table {
+  max-height: 55vh;
+}
+.data-table th,
+.data-table td {
+  padding: 8px;
+}
+progress {
+  height: 8px;
+  accent-color: var(--aqua);
+}
+.usage progress {
+  width: 85px;
+}
+@media (max-width: 920px) {
+  .settings-grid {
+    grid-template-columns: 1fr;
+  }
+  .filters .find {
+    flex: 1 0 100%;
+  }
+}
+@media (max-width: 700px) {
+  .filters {
+    gap: 8px;
+    padding: 12px;
+  }
+  .filters select {
+    max-width: 48%;
+    padding-inline: 9px;
+  }
+  .headline,
+  .warning {
+    flex-wrap: wrap;
+  }
+  .queueList button {
+    font-size: 12px;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .queueList .wait {
+    padding: 2px 5px;
+    font-size: 11px;
+  }
+  .legend {
+    gap: 10px;
+  }
+  .legend .more {
+    padding: 0;
+  }
+  .settings-grid .row {
+    flex-wrap: wrap;
+  }
+  .segments button {
+    padding-inline: 6px;
+  }
+  .chart > .row {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 380px) {
+  .queueList .wait {
+    order: 1;
+  }
+  .legend {
+    font-size: 11px;
+  }
+}

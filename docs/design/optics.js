@@ -1,5 +1,5 @@
 // Only the background is refracted. All labels and controls stay in the DOM.
-const optics = (() => {
+window.optics = (() => {
   const canvas = document.getElementById("scene");
   const gl = canvas.getContext("webgl2", {
     antialias: false,

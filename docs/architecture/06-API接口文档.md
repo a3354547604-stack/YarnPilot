@@ -11,6 +11,8 @@
 | GET /clusters/{id}/overview | from, to, stepSeconds | 指标、来源、单位、最后采样时间、过期标志 |
 | GET /clusters/{id}/nodes | state, cursor | 节点、健康状态和分配量 |
 | GET /clusters/{id}/queues | queue | 队列层级、容量、等待和运行数 |
+| GET /clusters/{id}/applications | queue, state, cursor | 只读 YARN 应用列表，含 id、名称、类型、队列、状态、耗时与资源 |
+| GET /clusters/{id}/applications/{applicationId} | 无 | 单个应用的分配量、申请量、进度和可用诊断 |
 | GET /datasets | clusterId, path | 允许范围内的目录、大小、副本和可访问性 |
 | POST /datasets/generations | clusterId, template, seed, rows, target | 生成任务和输入版本 |
 | POST /datasets/uploads | 文件、目标目录、校验摘要 | 上传任务，校验完成后可绑定 |
