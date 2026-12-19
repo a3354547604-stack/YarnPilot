@@ -1,5 +1,9 @@
 # 版本记录
 
+## v0.1-beta.2 · 只读实时监控
+
+接入 YARN 概览、应用、节点与 CapacityScheduler 叶队列，允许在模拟与实时来源间切换。增加 5 秒采集、趋势断点、缺失量说明、过期告警与自动恢复。已在 WSL 2 Docker 集群运行 WordCount，对照原生 YARN，见 [验收记录](plans/v0.1/ACCEPTANCE.md)。
+
 ## v0.1-beta.1 · 真实连接
 
 新增 [WSL Docker 演示集群](lab/README.md) 与独立 WordCount 验证脚本。通过本机服务连接真实 ResourceManager，核对集群 ID 和节点注册。

@@ -1,5 +1,27 @@
 import i18n from "i18next";
 const zh = {
+  "Live data": "实时数据",
+  "Sampling gap": "采集中断时段",
+  Killed: "已终止",
+  Submitted: "已提交",
+  Finished: "已结束",
+  New: "新建",
+  "Open live monitoring": "查看实时监控",
+  "Open YARN": "打开原生 YARN",
+  "Switch to mock": "切回模拟",
+  "Save a connection in Settings first.": "请先在设置中保存集群连接。",
+  "The connection changed. Reload to continue.":
+    "连接已变更，请刷新页面重新读取配置。",
+  "Sampling interrupted": "采集中断",
+  "No workers reported": "未上报节点",
+  "No leaf queue data from this scheduler": "调度器未提供叶队列数据",
+  "Guaranteed memory": "保障内存",
+  "Up to 100 applications from YARN": "最多显示 YARN 返回的 100 个应用",
+  "Missing or inapplicable values appear as —.":
+    "未上报或不适用的指标显示为 —。",
+  "No new samples. Retrying every 5 seconds.": "暂无新样本，每 5 秒自动重试。",
+  "Live monitoring uses the saved connection.": "实时监控使用已保存的连接。",
+  Reload: "刷新页面",
   Overview: "概览",
   "Cluster overview": "集群概览",
   Applications: "作业列表",
@@ -78,8 +100,6 @@ const zh = {
   "5 seconds": "5 秒",
   "Only local samples are used. No connection to Hadoop.":
     "仅使用本地模拟数据，不连接 Hadoop。",
-  "The dashboard uses mock samples. Connection checks do not replace them.":
-    "监控页面使用模拟数据。测试连接不会替换这些数据。",
   "Connection settings": "连接配置",
   "Connection name": "连接名称",
   "Service URL": "服务地址",
@@ -173,6 +193,10 @@ export const statuses = {
   ACCEPTED: "Waiting",
   FAILED: "Failed",
   SUCCEEDED: "Succeeded",
+  KILLED: "Killed",
+  SUBMITTED: "Submitted",
+  FINISHED: "Finished",
+  NEW: "New",
 } as const;
 export const pages = [
   "Overview",

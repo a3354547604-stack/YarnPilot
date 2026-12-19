@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import "./connection.css";
 import {
   CheckCircle2,
@@ -31,7 +31,13 @@ export function Feedback({ config: c }: { config: Config }) {
   );
 }
 
-export function Connection({ config: c }: { config: Config }) {
+export function Connection({
+  config: c,
+  children,
+}: {
+  config: Config;
+  children?: ReactNode;
+}) {
   const [confirm, setConfirm] = useState(false);
   const { profile, draft, check, dirty, error, busy } = c;
   const locked = !!busy || c.loading || c.loadFailed;
@@ -172,6 +178,7 @@ export function Connection({ config: c }: { config: Config }) {
             <button type="submit" className="primary" disabled={locked}>
               {busy === "save" ? t("Saving…") : t("Save and check")}
             </button>
+            {!dirty && !locked && !confirm && children}
             {dirty && (
               <button
                 type="button"

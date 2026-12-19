@@ -1,6 +1,6 @@
-# YarnPilot Web · v0.1-alpha.3
+# YarnPilot Web · v0.1-beta.2
 
-完整的连接管理与配置持久化需要启动 [本机服务](../server/README.md)。前端使用 React、TypeScript、Vite、Tailwind CSS、i18next 和 ECharts，沿用 [山湖设计](../docs/design/07-UI设计规范.md) 的本地字体、壁纸、样式与动效。请保留仓库里的 docs/design 目录。
+实时监控、连接管理与配置持久化需要启动 [本机服务](../server/README.md)。前端使用 React、TypeScript、Vite、Tailwind CSS、i18next 和 ECharts，沿用 [山湖设计](../docs/design/07-UI设计规范.md) 的本地字体、壁纸、样式与动效。请保留仓库里的 docs/design 目录。
 
 ## 运行
 
@@ -13,7 +13,11 @@ npm run dev
 
 开发时打开终端显示的本机地址。运行 `npm run build` 会先检查类型，再生成可离线打开的 `dist/index.html`，该文件是构建产物，不纳入 Git。现场使用这份文件即可，不需要启动服务或虚拟机。
 
-## 两分钟演示
+## 实时监控
+
+在本机服务的设置中保存连接，点「查看实时监控」。从 [实验集群](../lab/README.md) 提交 WordCount，约每 5 秒刷新。过期时核对最后采样时间，恢复后曲线留出采集中断时段。趋势只保留当前页面会话的最近 30 分钟，刷新、切换来源或集群 ID 改变会清空。应用列表最多显示本次返回的 100 项，详情显示打开时的快照。构建 JAR 后运行 `npm run test:settings` 复验。
+
+## 两分钟模拟演示
 
 1. 在设置中选择「队列积压」，点「前往概览」。集群还剩 8 GiB，production 已使用全部 24 GiB 配额，显示 3 个应用等待。
 2. 点 production → 查看等待应用。点 SalesByCategory 查看 6 GiB 申请量和 0 GiB 分配量。排队与配额占满同时出现，模拟样本不能证明唯一原因。

@@ -22,10 +22,13 @@ export function Trend({
   const element = useRef<HTMLDivElement>(null);
   const api = useRef<ReturnType<typeof init> | null>(null);
   const selected = useRef(span);
-  const rows = history.slice(-span - 1);
+  const cutoff = Date.parse(history.at(-1)!.at) - span * 60000;
+  const rows = history.filter((p) => Date.parse(p.at) >= cutoff);
+  const end = rows.length - 1;
+  const pct = (n: number | null) => (n == null ? "—" : n + "%");
   const last = rows.at(-1)!;
   function cursor(n: number) {
-    const i = (selected.current = Math.max(0, Math.min(n, span)));
+    const i = (selected.current = Math.max(0, Math.min(n, end)));
     api.current?.dispatchAction({
       type: "showTip",
       seriesIndex: 0,
@@ -34,14 +37,13 @@ export function Trend({
     element.current?.setAttribute("aria-valuenow", String(i));
     element.current?.setAttribute(
       "aria-valuetext",
-      time(rows[i].at) +
+      (rows[i].gap ? t("Sampling gap") : time(rows[i].at)) +
         " vCore " +
-        rows[i].cpu +
-        "% " +
+        pct(rows[i].cpu) +
+        " " +
         t("Memory") +
         " " +
-        rows[i].memory +
-        "%",
+        pct(rows[i].memory),
     );
   }
   useLayoutEffect(() => {
@@ -57,7 +59,7 @@ export function Trend({
   }, []);
   useLayoutEffect(() => {
     motion.sync();
-    selected.current = span;
+    selected.current = end;
     const style = getComputedStyle(element.current!);
     const color = (name: string) => style.getPropertyValue("--" + name).trim();
     const axisLabel = {
@@ -78,12 +80,12 @@ export function Trend({
         backgroundColor: color("paper"),
         borderWidth: 0,
         textStyle: { color: color("ink") },
-        valueFormatter: (n: number) => n + "%",
+        valueFormatter: pct,
       },
       xAxis: {
         type: "category",
         boundaryGap: false,
-        data: rows.map((p) => time(p.at).slice(0, 5)),
+        data: rows.map((p) => (p.gap ? t("Sampling gap") : time(p.at))),
         axisTick: { show: false },
         axisLine: { show: false },
         axisLabel: { ...axisLabel, showMaxLabel: true },
@@ -101,7 +103,7 @@ export function Trend({
         type: "line",
         name: i ? t("Memory") : "vCore",
         smooth: 0.28,
-        showSymbol: false,
+        showSymbol: rows.length === 1,
         data: rows.map((p) => p[key]),
         color: color(i ? "aqua" : "blue"),
         lineStyle: { width: 2.6, type: i ? "dashed" : "solid" },
@@ -127,10 +129,10 @@ export function Trend({
       </div>
       <div className="legend">
         <span>
-          vCore <b>{last.cpu}%</b>
+          vCore <b>{pct(last.cpu)}</b>
         </span>
         <span>
-          {t("Memory")} <b>{last.memory}%</b>
+          {t("Memory")} <b>{pct(last.memory)}</b>
         </span>
         <button
           className="more ml-auto"
@@ -148,9 +150,9 @@ export function Trend({
         aria-label={t("Time")}
         tabIndex={0}
         aria-valuemin={0}
-        aria-valuemax={span}
-        aria-valuenow={span}
-        onFocus={() => cursor(span)}
+        aria-valuemax={end}
+        aria-valuenow={end}
+        onFocus={() => cursor(end)}
         onBlur={() => api.current?.dispatchAction({ type: "hideTip" })}
         onKeyDown={(e) => {
           if (e.key === "Escape")

@@ -12,29 +12,57 @@ export type Status = (typeof states)[number];
 export const limits = { production: 24, analytics: 10, default: 6 };
 export type QueueName = keyof typeof limits;
 export const queueNames = Object.keys(limits) as QueueName[];
+type Metric = number | null;
+export type Queue = {
+  name: string;
+  used: Metric;
+  limit: Metric;
+  running: Metric;
+  waiting: Metric;
+};
+type Summary = {
+  activeNodes: Metric;
+  totalNodes: Metric;
+  cpu: Metric;
+  memory: Metric;
+  cores: Metric;
+  used: Metric;
+  running: Metric;
+  queues: Queue[];
+};
 export type App = {
   id: string;
   name: string;
-  type: "Hive" | "MapReduce";
-  queue: QueueName;
-  state: Status;
-  elapsedMs: number;
-  memoryMiB: number;
-  cores: number;
-  requestedMiB: number;
-  progress: number;
+  type: string | null;
+  queue: string | null;
+  state: string;
+  elapsedMs: Metric;
+  memoryMiB: Metric;
+  cores: Metric;
+  requestedMiB?: Metric;
+  progress: Metric;
 };
-export type Sample = {
-  source: "mock";
+type Base = {
   sampledAt: string;
   applications: App[];
   nodes: {
     name: string;
-    memoryMiB: number;
-    cores: number;
+    state: string;
+    memoryMiB: Metric;
+    totalMiB: Metric;
+    cores: Metric;
+    totalCores: Metric;
     report: string | null;
   }[];
-  history: { at: string; cpu: number; memory: number }[];
+};
+export type Snapshot = Base & {
+  source: "live";
+  profile: { id: string; name: string; url: string };
+  clusterId: string;
+  summary: Summary;
+};
+export type Sample = (Snapshot | (Base & { source: "mock" })) & {
+  history: { at: string; gap?: boolean; cpu: Metric; memory: Metric }[];
 };
 export type Monitor = {
   scenario: Scenario;
@@ -89,6 +117,9 @@ function generate(mode: "online" | "pressure" | "idle"): Sample {
   );
   const nodes = [8, 8, 6, 6].map((gb, i) => ({
     name: "worker-0" + (i + 1),
+    state: "RUNNING",
+    totalMiB: 10240,
+    totalCores: 4,
     memoryMiB: idle ? 0 : 1024 * (gb + (busy ? 1 : 0)),
     cores: idle ? 0 : [3, 3, 2, 2][i],
     report: busy && i === 3 ? null : "Healthy",
@@ -133,12 +164,12 @@ export function sampleFailed(current: Monitor): Monitor {
 
 export function tick(current: Monitor): Monitor {
   const s = current.sample;
-  if (!s || current.scenario === "stale") return current;
+  if (!s || s.source === "live" || current.scenario === "stale") return current;
   const now = Date.parse(s.sampledAt) + 5000;
   const sampledAt = new Date(now).toISOString();
   const applications = s.applications.map((app) =>
     ["ACCEPTED", "RUNNING"].includes(app.state)
-      ? { ...app, elapsedMs: app.elapsedMs + 5000 }
+      ? { ...app, elapsedMs: (app.elapsedMs ?? 0) + 5000 }
       : app,
   );
   // 图表每分钟留一个样本，详情与采集时间每五秒前进。
@@ -153,32 +184,70 @@ export function tick(current: Monitor): Monitor {
   };
 }
 
-export function summarize(s: Sample) {
+export function summarize(s: Sample): Summary {
+  if (s.source === "live") return s.summary;
   const queues = queueNames.map((name) => {
     const jobs = s.applications.filter((job) => job.queue === name);
     const running = jobs.filter((job) => job.state === "RUNNING");
     return {
       name,
       limit: limits[name],
-      used: running.reduce((n, job) => n + job.memoryMiB, 0) / 1024,
+      used: running.reduce((n, job) => n + (job.memoryMiB ?? 0), 0) / 1024,
       running: running.length,
       waiting: jobs.filter((job) => job.state === "ACCEPTED").length,
     };
   });
   return {
+    activeNodes: s.nodes.length,
+    totalNodes: s.nodes.length,
     queues,
     running: queues.reduce((n, q) => n + q.running, 0),
     used: queues.reduce((n, q) => n + q.used, 0),
-    cores: s.nodes.reduce((n, node) => n + node.cores, 0),
+    cores: s.nodes.reduce((n, node) => n + (node.cores ?? 0), 0),
     memory: 40,
     cpu: 16,
   };
 }
-export type Queue = ReturnType<typeof summarize>["queues"][number];
+export const percent = (used: Metric, total: Metric) =>
+  used == null || !total ? null : Math.round((1000 * used) / total) / 10;
+export function acceptSample(current: Monitor, next: Snapshot): Monitor {
+  const previous = current.sample;
+  const now = Date.parse(next.sampledAt);
+  const same =
+    previous?.source === "live" &&
+    previous.profile.id === next.profile.id &&
+    previous.profile.url === next.profile.url &&
+    previous.clusterId === next.clusterId &&
+    Date.parse(previous.sampledAt) < now;
+  const history = same
+    ? previous.history.filter((p) => Date.parse(p.at) >= now - 1800000)
+    : [];
+  if (
+    same &&
+    history.length &&
+    (current.failures || now - Date.parse(previous.sampledAt) > 9000)
+  ) {
+    history.push({
+      at: new Date((now + Date.parse(previous.sampledAt)) / 2).toISOString(),
+      gap: true,
+      cpu: null,
+      memory: null,
+    });
+  }
+  const { cores, cpu, used, memory } = next.summary;
+  history.push({
+    at: next.sampledAt,
+    cpu: percent(cores, cpu),
+    memory: percent(used, memory),
+  });
+  return { scenario: "online", failures: 0, sample: { ...next, history } };
+}
 export type NodeInfo = Sample["nodes"][number];
 export const time = (iso: string) =>
   new Date(Date.parse(iso) + 28800000).toISOString().slice(11, 19);
-export const duration = (ms: number) =>
-  [Math.floor(ms / 60000), Math.floor(ms / 1000) % 60]
-    .map((v) => String(v).padStart(2, "0"))
-    .join(":");
+export const duration = (ms: Metric) =>
+  ms == null
+    ? "—"
+    : [Math.floor(ms / 60000), Math.floor(ms / 1000) % 60]
+        .map((v) => String(v).padStart(2, "0"))
+        .join(":");

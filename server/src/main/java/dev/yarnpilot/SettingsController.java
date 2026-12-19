@@ -21,6 +21,8 @@ final class SettingsController {
             : new ConnectionState(saved, resource.check(new Draft(saved.name(), saved.url()).validated()));
     }
 
+    ConnectionState current() { return current; }
+
     @GetMapping
     View settings() throws SQLException {
         var state = current;

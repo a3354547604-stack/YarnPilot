@@ -208,3 +208,40 @@ progress {
     font-size: 11px;
   }
 }
+.cluster,
+.live-meta {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.cluster .source-link,
+.live-meta a {
+  color: var(--blue);
+  font-weight: 600;
+}
+.live-meta {
+  display: flex;
+  gap: 6px 16px;
+  align-items: center;
+  margin: -6px 0 16px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.live-meta span {
+  margin-left: auto;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--paper) 68%, transparent);
+  padding: 3px 9px;
+  border-radius: 12px;
+}
+.live-meta a:hover,
+.source-link:hover {
+  text-decoration: underline;
+}
+.settings-grid .config .row,
+.listing .app {
+  overflow-wrap: anywhere;
+}
+.queueList {
+  max-height: 180px;
+  overflow-y: auto;
+}

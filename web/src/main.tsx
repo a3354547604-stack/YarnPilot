@@ -26,6 +26,7 @@ import { scenarios, selectScenario, tick, time, type Scenario } from "./model";
 import { pages, t, i18n, scenariosText } from "./locale";
 import { Glass, inspector, toggleGlass } from "./Glass";
 import { Connection, Feedback } from "./Connection";
+import { useLive } from "./live";
 import { offline, useSettings } from "./settings";
 import {
   Overview,
@@ -38,6 +39,8 @@ import {
   type Filters,
 } from "./Monitor";
 
+const live =
+  !offline && new URLSearchParams(location.search).get("source") === "live";
 const dialog = document.querySelector("dialog")!;
 const icons = [LayoutDashboard, List, Server, Layers, Settings];
 const routes = ["overview", "applications", "nodes", "queues", "settings"];
@@ -75,9 +78,30 @@ function Dashboard() {
     null,
   );
   const [monitor, setMonitor] = useState(() => selectScenario("online"));
-  const { scenario, sample: s } = monitor;
+  const reading = useLive(live, config);
+  const { scenario, sample: s } = live ? reading : monitor;
+  const profile = config.profile;
+  const clusterName = live ? (profile?.name ?? "YARN") : "lab-hadoop";
+  const sourceSwitch = !offline && (live || profile) && (
+    <a
+      className="more source-link"
+      href={live ? "?source=mock#overview" : "?source=live#overview"}
+    >
+      {live ? t("Switch to mock") : t("Open live monitoring")}
+      <ArrowRight size={14} />
+    </a>
+  );
+  const identity = s?.source === "live" ? s.clusterId : null;
+  useEffect(() => {
+    if (live) {
+      setFilters({});
+      setPanel(null);
+      if (dialog.open) dialog.close();
+    }
+  }, [identity]);
   const title = t(page ? pages[page] : "Cluster overview");
   useEffect(() => {
+    if (live) return;
     const id = window.setInterval(() => setMonitor(tick), 5000);
     return () => window.clearInterval(id);
   }, [scenario]);
@@ -144,30 +168,45 @@ function Dashboard() {
       {t(scenariosText[value])}
     </option>
   ));
-  const recover = (
-    <button className="primary" onClick={() => change("online")}>
-      {t("Restore simulation")}
-    </button>
-  );
+  const recover =
+    live &&
+    reading.message === "The connection changed. Reload to continue." ? (
+      <button className="primary" onClick={() => location.reload()}>
+        {t("Reload")}
+      </button>
+    ) : live ? (
+      <button className="primary" onClick={() => navigate(4)}>
+        {t("Settings")}
+      </button>
+    ) : (
+      <button className="primary" onClick={() => change("online")}>
+        {t("Restore simulation")}
+      </button>
+    );
   function content() {
     if (page === 4)
       return (
         <div className="settings-grid">
-          <Connection config={config} />
+          <Connection config={config}>{!live && sourceSwitch}</Connection>
           <section className="panel config" data-glass=".54">
             <h2>{t("Cluster")}</h2>
             <div className="row">
-              lab-hadoop <span className="badge blue">{t("Mock data")}</span>
+              {clusterName}{" "}
+              <span className="badge blue">
+                {live ? t("Live data") : t("Mock data")}
+              </span>
             </div>
-            <label className="row">
-              {t("Mock scenario")}
-              <select
-                value={scenario}
-                onChange={(e) => change(e.target.value as Scenario)}
-              >
-                {choices}
-              </select>
-            </label>
+            {!live && (
+              <label className="row">
+                {t("Mock scenario")}
+                <select
+                  value={scenario}
+                  onChange={(e) => change(e.target.value as Scenario)}
+                >
+                  {choices}
+                </select>
+              </label>
+            )}
             <div className="row">
               {t("Sample interval")}
               <b>{t("5 seconds")}</b>
@@ -175,10 +214,9 @@ function Dashboard() {
             <p className="description">
               {offline
                 ? t("Only local samples are used. No connection to Hadoop.")
-                : t(
-                    "The dashboard uses mock samples. Connection checks do not replace them.",
-                  )}
+                : t("Live monitoring uses the saved connection.")}
             </p>
+            {live && sourceSwitch}
             <button className="primary" onClick={() => navigate(0)}>
               {t("Open overview")}
               <ArrowRight size={15} />
@@ -231,7 +269,7 @@ function Dashboard() {
         <div
           className="skeleton"
           role="status"
-          aria-label={t("Loading simulation")}
+          aria-label={live ? t("Loading") : t("Loading simulation")}
         >
           <div />
           <div />
@@ -240,7 +278,14 @@ function Dashboard() {
       ) : (
         <section data-glass=".6" className="panel empty" role="alert">
           <h2>{t("Cluster unavailable")}</h2>
-          <p>{t("Check the ResourceManager address and network.")}</p>
+          <p>
+            {live && reading.message
+              ? t(reading.message)
+              : t("Check the ResourceManager address and network.")}
+          </p>
+          {live && profile && (
+            <p>{t("No new samples. Retrying every 5 seconds.")}</p>
+          )}
           {recover}
         </section>
       );
@@ -311,13 +356,14 @@ function Dashboard() {
           <div>
             <div className="cluster">
               <Layers size={16} />
-              {page === 4 ? "YarnPilot" : "lab-hadoop"} <span>/</span>{" "}
-              {t("Mock data")}
+              {page === 4 ? "YarnPilot" : clusterName} <span>/</span>{" "}
+              {live ? t("Live data") : t("Mock data")}
+              {page !== 4 && sourceSwitch}
             </div>
             <div className="headline">
               <h1>{title}</h1>
               {page !== 4 && (
-                <label className="switch">
+                <label className={live ? "" : "switch"}>
                   <span
                     className={
                       "badge " +
@@ -332,14 +378,18 @@ function Dashboard() {
                   >
                     {t(scenariosText[scenario])}
                   </span>
-                  <ChevronDown size={14} />
-                  <select
-                    aria-label={t("Mock scenario")}
-                    value={scenario}
-                    onChange={(e) => change(e.target.value as Scenario)}
-                  >
-                    {choices}
-                  </select>
+                  {!live && (
+                    <>
+                      <ChevronDown size={14} />
+                      <select
+                        aria-label={t("Mock scenario")}
+                        value={scenario}
+                        onChange={(e) => change(e.target.value as Scenario)}
+                      >
+                        {choices}
+                      </select>
+                    </>
+                  )}
                 </label>
               )}
             </div>
@@ -354,7 +404,36 @@ function Dashboard() {
           )}
         </div>
         <Feedback config={config} />
-        {scenario === "stale" && page !== 4 && (
+        {live && page !== 4 && profile && (
+          <div className="live-meta">
+            {identity && <code>Cluster ID · {identity}</code>}
+            <a
+              href={profile.url + "/cluster/cluster"}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t("Open YARN")} ↗
+            </a>
+            {s && (
+              <span>{t("Missing or inapplicable values appear as —.")}</span>
+            )}
+          </div>
+        )}
+        {live && page !== 4 && s && reading.message && (
+          <div role="alert" className="warning row">
+            <span>
+              {scenario === "stale"
+                ? t("Three missed samples. Showing the last valid snapshot.")
+                : t("Sampling interrupted") +
+                  " · " +
+                  reading.failures +
+                  "/3"}{" "}
+              {t(reading.message)}
+            </span>
+            {recover}
+          </div>
+        )}
+        {!live && scenario === "stale" && page !== 4 && (
           <div role="alert" className="warning row">
             {t("Three missed samples. Showing the last valid snapshot.")}
             {recover}
@@ -367,6 +446,7 @@ function Dashboard() {
         panel && (
           <DetailView
             {...panel}
+            clusterId={identity}
             go={navigate}
             close={() => popovers.close(dialog)}
           />

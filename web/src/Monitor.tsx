@@ -17,7 +17,7 @@ import {
   type Queue,
   type NodeInfo,
   states,
-  queueNames,
+  percent,
   summarize,
   duration,
   time,
@@ -37,20 +37,36 @@ export type Actions = {
 };
 export type Props = Actions & { s: Sample };
 
+const show = (n: number | null | undefined) =>
+  n == null ? "—" : String(+n.toFixed(3));
+const gib = (v: number | null | undefined) =>
+  v == null ? "—" : show(v / 1024);
+const statusText = (state: string) =>
+  Object.hasOwn(statuses, state)
+    ? t(statuses[state as keyof typeof statuses])
+    : state;
+const health = (n: NodeInfo) =>
+  n.report === "Healthy"
+    ? t("Healthy")
+    : n.report || t("Not reported by this cluster");
+const nodeMemory = (n: NodeInfo) =>
+  gib(n.memoryMiB) + " / " + gib(n.totalMiB) + " GiB";
+const nodeCores = (n: NodeInfo) => show(n.cores) + " / " + show(n.totalCores);
 function Status({ job }: { job: App }) {
   return (
     <span
       className={
         "badge " +
-        {
-          RUNNING: "green",
-          ACCEPTED: "amber",
-          FAILED: "red",
-          SUCCEEDED: "blue",
-        }[job.state]
+        (job.state === "RUNNING"
+          ? "green"
+          : job.state === "ACCEPTED"
+            ? "amber"
+            : ["FAILED", "KILLED"].includes(job.state)
+              ? "red"
+              : "blue")
       }
     >
-      {t(statuses[job.state])}
+      {statusText(job.state)}
     </span>
   );
 }
@@ -129,6 +145,22 @@ export function Applications({
     | { compact?: false; filter: Filters; set: (f: Filters) => void }
   )) {
   const query = filter.search?.toLowerCase().trim() || "";
+  const queueNames = [
+    ...new Set(
+      [
+        ...summarize(s).queues.map((q) => q.name),
+        ...s.applications.map((a) => a.queue),
+        filter.queue,
+      ].filter((q): q is string => !!q),
+    ),
+  ];
+  const appStates = [
+    ...new Set([
+      ...states,
+      ...s.applications.map((a) => a.state),
+      ...(filter.state ? [filter.state] : []),
+    ]),
+  ];
   const jobs = compact
     ? s.applications.slice(0, 4)
     : s.applications.filter(
@@ -170,9 +202,9 @@ export function Applications({
             onChange={(e) => set({ ...filter, state: e.target.value })}
           >
             <option value="">{t("All states")}</option>
-            {states.map((st) => (
+            {appStates.map((st) => (
               <option key={st} value={st}>
-                {t(statuses[st])}
+                {statusText(st)}
               </option>
             ))}
           </select>
@@ -188,7 +220,11 @@ export function Applications({
             : t("Applications") + " · " + jobs.length
         }
         extra={
-          compact ? <More action={() => go(1)}>{t("View all")}</More> : null
+          compact ? (
+            <More action={() => go(1)}>{t("View all")}</More>
+          ) : s.source === "live" ? (
+            <small>{t("Up to 100 applications from YARN")}</small>
+          ) : null
         }
         head={[
           t("Application"),
@@ -208,14 +244,18 @@ export function Applications({
             className="app"
             onClick={(e) => open(e.currentTarget, { job })}
           >
-            <span className={"appIcon " + job.type}>
+            <span
+              className={
+                "appIcon " + (job.type === "Hive" ? "Hive" : "MapReduce")
+              }
+            >
               {job.type === "Hive" ? <Box size={16} /> : <Database size={15} />}
             </span>
             {job.name}
           </button>,
           <Status job={job} />,
-          job.type,
-          job.queue,
+          job.type ?? "—",
+          job.queue ?? "—",
           <code>{job.id}</code>,
           duration(job.elapsedMs),
         ])}
@@ -223,9 +263,10 @@ export function Applications({
     </>
   );
 }
-function Spark({ values }: { values: number[] }) {
+function Spark({ values }: { values: (number | null)[] }) {
+  if (values.length < 2 || values.some((n) => n == null)) return null;
   const line = values
-    .map((n, i) => (i * 94) / (values.length - 1) + "," + (36 - n * 0.34))
+    .map((n, i) => (i * 94) / (values.length - 1) + "," + (36 - n! * 0.34))
     .join(" ");
   return (
     <svg className="spark" viewBox="-2 -2 98 42" aria-hidden="true">
@@ -248,16 +289,24 @@ export function Overview(
   props: Props & { span: number; setSpan: (n: number) => void },
 ) {
   const { s, go, open } = props;
-  const { queues, used, cores, running, memory, cpu } = summarize(s);
+  const { queues, used, cores, running, memory, cpu, activeNodes, totalNodes } =
+    summarize(s);
   const metrics = [
-    [Server, t("Active nodes"), s.nodes.length, "/ 4", "green", null],
+    [
+      Server,
+      t("Active nodes"),
+      activeNodes,
+      "/ " + show(totalNodes),
+      "green",
+      null,
+    ],
     [Activity, t("Running apps"), running, "", "indigo", null],
-    [Cpu, t("Allocated vCores"), cores, "/ " + cpu, "blue", "cpu"],
+    [Cpu, t("Allocated vCores"), cores, "/ " + show(cpu), "blue", "cpu"],
     [
       MemoryStick,
       t("Allocated memory"),
       used,
-      "/ " + memory + " GiB",
+      "/ " + show(memory) + " GiB",
       "aqua",
       "memory",
     ],
@@ -279,13 +328,13 @@ export function Overview(
               {label}
             </div>
             <div className="metricValue">
-              <strong>{value}</strong>
+              <strong>{show(value)}</strong>
               {unit}
               {key ? (
                 <Spark values={s.history.slice(-15).map((p) => p[key])} />
               ) : (
                 <div className="nodes">
-                  {Array.from({ length: value }, (_, j) => (
+                  {Array.from({ length: Math.min(8, value ?? 0) }, (_, j) => (
                     <i key={j} />
                   ))}
                 </div>
@@ -315,22 +364,23 @@ export function Overview(
           </div>
           <div className="capacity">
             <strong>
-              {used} <small>/ {memory} GiB</small>
+              {show(used)} <small>/ {show(memory)} GiB</small>
             </strong>
             <span>
-              {t("Free")} {memory - used} GiB
+              {t("Free")}{" "}
+              {memory == null || used == null ? "—" : show(memory - used)} GiB
             </span>
           </div>
           <div className="strip">
-            {Array.from({ length: memory }, (_, i) => (
+            {Array.from({ length: 40 }, (_, i) => (
               <i
                 key={i}
                 style={
                   {
                     "--fill":
-                      i < queues[0].used
+                      memory && i < ((queues[0]?.used ?? 0) * 40) / memory
                         ? "var(--aqua)"
-                        : i < used
+                        : memory && i < ((used ?? 0) * 40) / memory
                           ? "var(--blue)"
                           : "var(--track)",
                   } as CSSProperties
@@ -339,6 +389,7 @@ export function Overview(
             ))}
           </div>
           <div className="queueList">
+            {!queues.length && t("No leaf queue data from this scheduler")}
             {queues.map((queue, i) => (
               <button
                 key={queue.name}
@@ -350,20 +401,20 @@ export function Overview(
                   style={
                     {
                       "--dot": ["var(--aqua)", "var(--blue)", "var(--quiet)"][
-                        i
+                        i % 3
                       ],
                     } as CSSProperties
                   }
                 >
                   {queue.name}
                 </span>
-                {queue.waiting > 0 && (
+                {(queue.waiting ?? 0) > 0 && (
                   <span className="wait">
                     {t("Waiting")} {queue.waiting}
                   </span>
                 )}
                 <span className="qty">
-                  <b>{queue.used}</b> / {queue.limit} GiB{" "}
+                  <b>{show(queue.used)}</b> / {show(queue.limit)} GiB{" "}
                   <ChevronRight size={14} />
                 </span>
               </button>
@@ -379,6 +430,7 @@ export function Nodes({ s, open }: Props) {
   return (
     <Listing
       title={t("Workers")}
+      empty={t("No workers reported")}
       head={[
         t("Node"),
         t("Status"),
@@ -394,10 +446,14 @@ export function Nodes({ s, open }: Props) {
           <Server size={16} />
           {node.name}
         </button>,
-        <span className="badge green">{t("Active")}</span>,
-        node.memoryMiB / 1024 + " / 10 GiB",
-        node.cores + " / 4",
-        node.report ? t("Healthy") : t("Not reported by this cluster"),
+        <span
+          className={"badge " + (node.state === "RUNNING" ? "green" : "amber")}
+        >
+          {s.source === "mock" ? t("Active") : node.state}
+        </span>,
+        nodeMemory(node),
+        nodeCores(node),
+        health(node),
       ])}
     />
   );
@@ -406,9 +462,10 @@ export function Queues({ s, open, go }: Props) {
   return (
     <Listing
       title={t("Capacity and allocation")}
+      empty={t("No leaf queue data from this scheduler")}
       head={[
         t("Queue"),
-        t("Quota"),
+        s.source === "live" ? t("Guaranteed memory") : t("Quota"),
         t("Allocated"),
         t("Used"),
         t("Running"),
@@ -423,13 +480,17 @@ export function Queues({ s, open, go }: Props) {
           {queue.name}
           <ChevronRight size={15} />
         </button>,
-        queue.limit + " GiB",
-        queue.used + " GiB",
-        <div className="usage">
-          <progress value={queue.used} max={queue.limit} />
-          {Math.round((queue.used * 100) / queue.limit)}%
-        </div>,
-        queue.running,
+        show(queue.limit) + " GiB",
+        show(queue.used) + " GiB",
+        queue.used != null && queue.limit ? (
+          <div className="usage">
+            <progress value={queue.used} max={queue.limit} />
+            {percent(queue.used, queue.limit)}%
+          </div>
+        ) : (
+          "—"
+        ),
+        show(queue.running),
         queue.waiting ? (
           <button
             className="wait"
@@ -438,7 +499,7 @@ export function Queues({ s, open, go }: Props) {
             {queue.waiting}
           </button>
         ) : (
-          0
+          show(queue.waiting)
         ),
         <More action={() => go(1, { queue: queue.name })}>
           {t("View applications")}
@@ -452,7 +513,9 @@ export function DetailView({
   go,
   close,
   stamp,
+  clusterId,
 }: {
+  clusterId: string | null;
   detail: Detail;
   go: Actions["go"];
   close: () => void;
@@ -461,7 +524,7 @@ export function DetailView({
   const field = (name: string, value: ReactNode) => (
     <div className="row field">
       <span>{name}</span>
-      <b>{value}</b>
+      <b>{value ?? "—"}</b>
     </div>
   );
   function body() {
@@ -470,12 +533,17 @@ export function DetailView({
       return (
         <>
           {field(t("Queue"), q.name)}
-          {field(t("Allocated memory"), q.used + " / " + q.limit + " GiB")}
-          <progress className="w-full" value={q.used} max={q.limit} />
+          {field(
+            t("Allocated memory"),
+            show(q.used) + " / " + show(q.limit) + " GiB",
+          )}
+          {q.used != null && !!q.limit && (
+            <progress className="w-full" value={q.used} max={q.limit} />
+          )}
           {field(t("Running apps"), q.running)}
           {field(t("Waiting applications"), q.waiting)}
           <div className="flex flex-wrap gap-3 mt-4">
-            {q.waiting > 0 && (
+            {(q.waiting ?? 0) > 0 && (
               <button
                 className="primary"
                 onClick={() => go(1, { queue: q.name, state: "ACCEPTED" })}
@@ -502,18 +570,23 @@ export function DetailView({
           {field(t("Queue"), a.queue)}
           {field(t("Type"), a.type)}
           {field(t("Elapsed"), duration(a.elapsedMs))}
-          {field(t("Progress"), a.progress + "%")}
+          {field(
+            t("Progress"),
+            a.progress == null ? "—" : show(a.progress) + "%",
+          )}
           {field(
             t("Resource usage"),
-            a.memoryMiB / 1024 + " GiB · " + a.cores + " vCore",
+            gib(a.memoryMiB) + " GiB · " + show(a.cores) + " vCore",
           )}
           {a.state === "ACCEPTED" && (
             <>
-              {field(t("Requested memory"), a.requestedMiB / 1024 + " GiB")}
-              <p className="notice">{t("Waiting for resources")}</p>
+              {field(t("Requested memory"), gib(a.requestedMiB) + " GiB")}
+              {!clusterId && (
+                <p className="notice">{t("Waiting for resources")}</p>
+              )}
             </>
           )}
-          {a.state === "FAILED" && (
+          {!clusterId && a.state === "FAILED" && (
             <p className="notice">
               {t("Check the input path in the job configuration.")}
             </p>
@@ -525,13 +598,10 @@ export function DetailView({
       const n = detail.node;
       return (
         <>
-          {field(t("Status"), t("Active"))}
-          {field(
-            t("Health report"),
-            n.report ? t("Healthy") : t("Not reported by this cluster"),
-          )}
-          {field(t("Allocated memory"), n.memoryMiB / 1024 + " / 10 GiB")}
-          {field(t("Allocated vCores"), n.cores + " / 4")}
+          {field(t("Status"), clusterId ? n.state : t("Active"))}
+          {field(t("Health report"), health(n))}
+          {field(t("Allocated memory"), nodeMemory(n))}
+          {field(t("Allocated vCores"), nodeCores(n))}
         </>
       );
     }
@@ -548,9 +618,9 @@ export function DetailView({
           <tbody>
             {detail.rows.map((p) => (
               <tr key={p.at}>
-                <td>{time(p.at)}</td>
-                <td>{p.cpu}%</td>
-                <td>{p.memory}%</td>
+                <td>{p.gap ? t("Sampling gap") : time(p.at)}</td>
+                <td>{p.cpu == null ? "—" : p.cpu + "%"}</td>
+                <td>{p.memory == null ? "—" : p.memory + "%"}</td>
               </tr>
             ))}
           </tbody>
@@ -576,7 +646,10 @@ export function DetailView({
       </div>
       {body()}
       <p className="sub">
-        {t("Mock data")} · lab-hadoop · {time(stamp)} UTC+8
+        {clusterId
+          ? t("Live data") + " · " + clusterId
+          : t("Mock data") + " · lab-hadoop"}{" "}
+        · {time(stamp)} UTC+8
       </p>
     </>
   );

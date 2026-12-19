@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  acceptSample,
   selectScenario,
   summarize,
   sampleFailed,
@@ -64,4 +65,33 @@ test("模拟每五秒更新耗时，每分钟滚动趋势窗口，已结束的�
     m.sample.applications[3].elapsedMs,
     old.applications[3].elapsedMs,
   );
+});
+test("实时数据保留零值，断点不插值，换集群后清空趋势", () => {
+  const data = {
+    source: "live",
+    profile: { id: "local", url: "http://example.test" },
+    clusterId: "1",
+    sampledAt: "2026-01-01T00:00:00Z",
+    summary: { cores: 0, cpu: 0, used: 0, memory: 4, queues: [] },
+    nodes: [],
+    applications: [],
+  };
+  const initial = acceptSample(selectScenario("pressure"), data);
+  assert.equal(initial.sample.history.length, 1);
+  assert.equal(initial.sample.history[0].cpu, null);
+  assert.equal(initial.sample.history[0].memory, 0);
+  assert.equal(summarize(initial.sample), data.summary);
+  const next = acceptSample(sampleFailed(initial), {
+    ...data,
+    sampledAt: "2026-01-01T00:00:10Z",
+  });
+  assert.equal(next.sample.history.length, 3);
+  assert.equal(next.sample.history[1].memory, null);
+  assert.equal(next.failures, 0);
+  const changed = acceptSample(next, {
+    ...data,
+    clusterId: "2",
+    sampledAt: "2026-01-01T00:00:15Z",
+  });
+  assert.equal(changed.sample.history.length, 1);
 });

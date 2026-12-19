@@ -6,7 +6,9 @@ import java.net.Proxy;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.time.Instant;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -31,29 +33,51 @@ final class ResourceManager {
         }
     }
 
+    static final class Failure extends RuntimeException {
+        final Check check;
+        Failure(Status status, Integer code) { check = new Check(status, code); }
+    }
+
     Check check(Settings.Draft target) {
-        // Bound startup even when DNS stalls or a remote peer trickles a long response.
-        var task = new FutureTask<>(() -> readInfo(target));
+        try {
+            return new Check(Status.READABLE, Instant.now(), 200, timed(() -> id(target.url())));
+        } catch (Failure ex) {
+            return ex.check;
+        }
+    }
+
+    String id(String url) {
+        var id = read(url, "info").path("clusterInfo").path("id");
+        if (!id.isIntegralNumber() || !id.canConvertToLong() || id.longValue() <= 0)
+            throw new Failure(Status.INVALID_RESPONSE, 200);
+        return id.asText();
+    }
+
+    // Include DNS and all sequential reads in one budget.
+    <T> T timed(Callable<T> work) {
+        var task = new FutureTask<>(work);
         Thread.startVirtualThread(task);
         try {
-            return task.get(5, TimeUnit.SECONDS);
+            return task.get(4500, TimeUnit.MILLISECONDS);
         } catch (TimeoutException ex) {
             task.cancel(true);
-            return new Check(Status.TIMEOUT, null);
+            throw new Failure(Status.TIMEOUT, null);
         } catch (InterruptedException ex) {
             task.cancel(true);
             Thread.currentThread().interrupt();
-            return new Check(Status.UNREACHABLE, null);
+            throw new Failure(Status.UNREACHABLE, null);
         } catch (ExecutionException ex) {
+            if (ex.getCause() instanceof Failure f) throw f;
             throw new IllegalStateException("Failed to inspect cluster information", ex.getCause());
         }
     }
 
-    private Check readInfo(Settings.Draft target) {
+    JsonNode read(String url, String path) {
+        int limit = path.equals("info") ? MAX_BYTES : 4 * 1024 * 1024;
         HttpURLConnection request = null;
         Integer code = null;
         try {
-            var endpoint = URI.create(target.url() + "/ws/v1/cluster/info").toURL();
+            var endpoint = URI.create(url + "/ws/v1/cluster/" + path).toURL();
             request = (HttpURLConnection) endpoint.openConnection(Proxy.NO_PROXY);
             request.setInstanceFollowRedirects(false);
             request.setUseCaches(false);
@@ -61,24 +85,22 @@ final class ResourceManager {
             request.setReadTimeout(2200);
             request.setRequestProperty("Accept", "application/json");
             code = request.getResponseCode();
-            if (code == 401 || code == 403) return new Check(Status.DENIED, code);
-            if (code == 204) return new Check(Status.EMPTY, code);
-            if (code != 200) return new Check(Status.HTTP_ERROR, code);
-            if (request.getContentLengthLong() > MAX_BYTES) return new Check(Status.INVALID_RESPONSE, code);
+            if (code == 401 || code == 403) throw new Failure(Status.DENIED, code);
+            if (code == 204) throw new Failure(Status.EMPTY, code);
+            if (code != 200) throw new Failure(Status.HTTP_ERROR, code);
+            if (request.getContentLengthLong() > limit) throw new Failure(Status.INVALID_RESPONSE, code);
             try (var stream = request.getInputStream()) {
-                var bytes = stream.readNBytes(MAX_BYTES + 1);
-                if (bytes.length > MAX_BYTES) return new Check(Status.INVALID_RESPONSE, code);
-                if (bytes.length == 0) return new Check(Status.EMPTY, code);
+                var bytes = stream.readNBytes(limit + 1);
+                if (bytes.length > limit) throw new Failure(Status.INVALID_RESPONSE, code);
+                if (bytes.length == 0) throw new Failure(Status.EMPTY, code);
                 var tree = mapper.readTree(bytes);
-                var id = tree.path("clusterInfo").path("id");
-                if (!id.isIntegralNumber() || !id.canConvertToLong() || id.longValue() <= 0)
-                    return new Check(Status.INVALID_RESPONSE, code);
-                return new Check(Status.READABLE, Instant.now(), code, id.asText());
+                if (!tree.isObject()) throw new Failure(Status.INVALID_RESPONSE, code);
+                return tree;
             }
         } catch (SocketTimeoutException ex) {
-            return new Check(Status.TIMEOUT, code);
+            throw new Failure(Status.TIMEOUT, code);
         } catch (IOException ex) {
-            return new Check(code == null ? Status.UNREACHABLE : Status.INVALID_RESPONSE, code);
+            throw new Failure(code == null ? Status.UNREACHABLE : Status.INVALID_RESPONSE, code);
         } finally {
             if (request != null) request.disconnect();
         }

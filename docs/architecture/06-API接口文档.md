@@ -16,6 +16,20 @@
 
 name 去除首尾空白后为 1–64 个字符。url 是 HTTP(S) 服务根地址，不含用户信息、子路径、查询或片段。connection 含 id、name、url。按 [ResourceManager REST API](https://hadoop.apache.org/docs/stable/hadoop-yarn/hadoop-yarn-site/ResourceManagerRest.html) 仅读取 `/ws/v1/cluster/info`，不跟随重定向，不发凭据。check 含 status、checkedAt、httpStatus 及可读时的 clusterId。READABLE 仅表示集群信息可读，DENIED 表示 401/403，EMPTY 表示无内容，INVALID_RESPONSE 表示内容无法识别，HTTP_ERROR 表示其他 HTTP 异常，TIMEOUT 与 UNREACHABLE 表示超时与不可达。远端不可读是检查结果，与平台 API 自身失败分开显示。
 
+## v0.1-beta.2 已实现的实时快照
+
+`GET /api/v1/clusters/{id}/overview` 中 id 为已保存连接的 UUID。此阶段一次返回当前快照及列表，不接收目标地址、历史范围或分页参数。单次 4.5 秒内依次读取 info、metrics、nodes、scheduler、apps?limit=100、info，info 限 64 KiB，其他响应各限 4 MiB。首尾集群 ID 不同、档案不存在或采集中被替换返回 409 SOURCE_CHANGED。远端检查失败返回 503，code 沿用上面的错误分类。空应用集合有效，HTTP 204 表示接口无响应内容。
+
+| 字段 | 口径 |
+|---|---|
+| source、profile、clusterId、sampledAt | live、已保存的连接、ResourceManager 报告的集群 ID 字符串、后端完成读取时的 UTC 时间 |
+| summary | activeNodes、totalNodes、running 取自集群汇总。cores / cpu 表示已分配 / 总 vCore，used / memory 为已分配 / 总内存 GiB。运行数取 appsRunning，可能晚于应用结束释放 |
+| summary.queues | CapacityScheduler 叶队列 name、used、limit、running、waiting。内存单位 GiB，limit 取默认分区 effectiveMinResource 的保障量，允许超出。计数来自 numActiveApplications 与 numPendingApplications，和应用状态筛选口径可能不同。无法识别叶队列时显示无数据 |
+| nodes | name、state、report、memoryMiB、totalMiB、cores、totalCores。节点总量为已分配与可分配之和，报告为空不推断健康 |
+| applications | 在返回的至多 100 项中按 startedTime（Unix 毫秒）倒序，含 id、name、type、queue、state、finalStatus、elapsedMs、memoryMiB、cores、progress（百分比）。FINISHED 有明确结果时以最终状态显示。申请量本阶段未采集 |
+
+未上报、不适用或负的资源值为 null，分母为零时不计算百分比。前端每 5 秒更新一次，禁止重叠请求。连续三次失败后标记过期并保留最后有效时间。连接或集群身份变化时清空前一来源。此阶段详细列表与趋势均从快照生成，下面的历史查询及独立资源接口为后续设计。
+
 ## 主要资源
 
 | 方法与路径 | 输入 | 结果 |

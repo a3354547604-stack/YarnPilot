@@ -26,6 +26,13 @@ final class ApiErrors {
         return ResponseEntity.badRequest().body(new Problem("INVALID_JSON", "Invalid JSON request.", null, false));
     }
 
+    @ExceptionHandler(ResourceManager.Failure.class)
+    ResponseEntity<Problem> collection(ResourceManager.Failure ex) {
+        var status = ex.check.status();
+        return ResponseEntity.status(503).body(
+            new Problem(status.name(), "ResourceManager sample unavailable.", null, true));
+    }
+
     @ExceptionHandler(SQLException.class)
     ResponseEntity<Problem> unavailable() {
         return ResponseEntity.status(503).body(

@@ -1,6 +1,6 @@
-# YarnPilot 本机服务 · v0.1-alpha.3
+# YarnPilot 本机服务 · v0.1-beta.2
 
-Spring Boot 服务同时提供前端页面、偏好设置、SQLite 连接档案和 ResourceManager 只读检查。日常演示可使用模拟数据。浏览器直接打开 web/dist/index.html 时仅运行离线预览。
+Spring Boot 服务同时提供前端页面、偏好设置、SQLite 连接档案和 ResourceManager 只读检查与实时采集。日常演示可使用模拟数据。浏览器直接打开 web/dist/index.html 时仅运行离线预览。
 
 ## 构建和运行
 
@@ -24,8 +24,9 @@ java -jar server/target/yarnpilot.jar
 
 1. 填写连接名称和 ResourceManager 的 Web 根地址，保留协议和实际端口，去掉页面路径。当前只支持一条连接，不接受用户名、密码、查询参数或 URL 片段。
 2. 「测试连接」只检查表单中的地址。「保存并检查」会保存格式有效的配置，即使目标此时不可用。保存后重启服务会重新检查。「清除连接」经二次确认后只删除本地配置。
-3. 检查使用 [Hadoop ResourceManager REST API](https://hadoop.apache.org/docs/stable/hadoop-yarn/hadoop-yarn-site/ResourceManagerRest.html)，只请求集群信息，不跟随重定向。总等待上限 5 秒。检查成功表示能取得集群 ID，其他监控接口的权限和内容需在 beta 阶段分别核对。
-4. 页面继续展示标有「模拟数据」的监控样本。语言和主题自动保存到本机 SQLite。存储失败时页面提供重试入口。玻璃参数仍由浏览器本地保存。
+3. 检查使用 [Hadoop ResourceManager REST API](https://hadoop.apache.org/docs/stable/hadoop-yarn/hadoop-yarn-site/ResourceManagerRest.html)，只请求集群信息，不跟随重定向。检查与单次采集各有 4.5 秒预算。检查成功只表示能取得集群 ID。
+4. 保存后点击「查看实时监控」，或访问 [实时概览](http://127.0.0.1:8080/?source=live#overview)。服务读取 info、metrics、nodes、scheduler、apps，不转发浏览器凭据。见 [采集接口](../docs/architecture/06-API接口文档.md) 与 [实验环境](../lab/README.md)。默认主页仍为模拟模式。
+5. 语言和主题自动保存到本机 SQLite。存储失败时页面提供重试入口。玻璃参数仍由浏览器本地保存。
 
 默认数据文件为用户主目录下的 `.yarnpilot/settings.sqlite`。可设置 `YARNPILOT_DATA_DIR` 指向独立可写目录。测试使用临时目录，不复用个人配置。备份、回退和表结构见 [数据库设计](../docs/architecture/05-数据库设计.md)。
 

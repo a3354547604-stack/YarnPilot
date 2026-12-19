@@ -166,3 +166,77 @@ test("独立数据库和本机只读端点，重启重新探测、保存与清�
     await removeTestDir(data, { recursive: true, force: true });
   }
 });
+
+test("只读采集、无权限、空集群与模拟切换互相隔离", async ({ page }) => {
+  test.setTimeout(45000);
+  const data = await mkdtemp(join(tmpdir(), "yarnpilot-live-"));
+  let denied = true;
+  const endpoints: Record<string, unknown> = {
+    info: { clusterInfo: { id: 12345678 } },
+    metrics: {
+      clusterMetrics: {
+        totalNodes: 0,
+        activeNodes: 0,
+        appsRunning: 0,
+        totalMB: 0,
+        allocatedMB: 0,
+      },
+    },
+    nodes: { nodes: null },
+    scheduler: { scheduler: { schedulerInfo: { type: "unavailable" } } },
+    "apps?limit=100": { apps: {} },
+  };
+  const rm = createServer((req, res) => {
+    const key = req.url?.replace("/ws/v1/cluster/", "") ?? "";
+    if (req.method !== "GET" || !Object.hasOwn(endpoints, key))
+      res.writeHead(404).end();
+    else if (denied && key === "nodes") res.writeHead(403).end();
+    else
+      res
+        .writeHead(200, { "Content-Type": "application/json" })
+        .end(JSON.stringify(endpoints[key]));
+  });
+  try {
+    rm.listen(0, "127.0.0.1");
+    await once(rm, "listening");
+    const addr = rm.address();
+    if (!addr || typeof addr === "string")
+      throw Error("Test listener unavailable");
+    const base = await start(data);
+    const saved = await page.request.put(base + "/api/v1/settings/connection", {
+      headers: { "X-YarnPilot": "1" },
+      data: { name: "测试集群", url: "http://127.0.0.1:" + addr.port },
+    });
+    expect((await saved.json()).check.status).toBe("READABLE");
+    await page.goto(base + "/#settings");
+    await page.getByRole("link", { name: "查看实时监控" }).click();
+    await expect(page.getByRole("alert")).toContainText("没有读取权限");
+    await expect(page.locator(".metrics")).toHaveCount(0);
+    await expect(page.locator(".cluster")).toContainText("实时数据");
+    denied = false;
+    await expect(page.locator(".live-meta")).toContainText("12345678", {
+      timeout: 9000,
+    });
+    await expect(page.locator(".metricValue strong")).toHaveText([
+      "0",
+      "0",
+      "—",
+      "0",
+    ]);
+    await expect(page.locator(".legend b")).toHaveText(["—", "—"]);
+    await expect(page.locator(".queueList")).toContainText("未提供叶队列数据");
+    await expect(page.locator(".listing")).toContainText("暂无应用");
+    await expect(page.locator("main")).not.toContainText(
+      /NaN|Infinity|production/,
+    );
+    await page.locator("#plot").press("ArrowLeft");
+    await page.getByRole("link", { name: "切回模拟" }).click();
+    await expect(page.locator(".cluster")).toContainText("模拟数据");
+    await expect(page.locator("main")).toContainText("production");
+    await expect(page.locator(".live-meta")).toHaveCount(0);
+  } finally {
+    await stop();
+    rm.close();
+    await removeTestDir(data, { recursive: true, force: true });
+  }
+});
