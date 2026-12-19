@@ -1,6 +1,6 @@
 {
   "name": "yarnpilot-web",
-  "version": "0.2.0-beta.4",
+  "version": "0.2.0-rc.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "node --test tests/*.test.mjs",
     "test:e2e": "playwright test monitor.spec.ts",
+    "test:live": "playwright test live-work.spec.ts",
     "test:settings": "playwright test settings.spec.ts"
   },
   "dependencies": {

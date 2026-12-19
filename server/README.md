@@ -1,6 +1,6 @@
-# YarnPilot 本机服务 · v0.2.0-alpha.1
+# YarnPilot 本机服务 · v0.2.0-rc.1
 
-Spring Boot 服务同时提供前端页面、偏好设置、SQLite 连接档案和 ResourceManager 只读检查与实时采集。本阶段作业演练在浏览器内完成。服务继续使用 v0.1.0 的 API 和 SQLite 结构，没有作业提交接口。浏览器直接打开 web/dist/index.html 时仅运行离线预览。
+Spring Boot 服务同时提供前端页面、偏好设置、SQLite 连接档案和 ResourceManager 只读检查与实时采集。另提供 [作业 API](../docs/architecture/06-API接口文档.md)。实时模式下，启用作业客户端后可执行真实作业与数据管理。浏览器直接打开 web/dist/index.html 时仅运行离线预览。
 
 ## 构建和运行
 
@@ -29,6 +29,14 @@ java -jar server/target/yarnpilot.jar
 5. 语言和主题自动保存到本机 SQLite。存储失败时页面提供重试入口。玻璃参数仍由浏览器本地保存。
 
 默认数据文件为用户主目录下的 `.yarnpilot/settings.sqlite`。可设置 `YARNPILOT_DATA_DIR` 指向独立可写目录。测试使用临时目录，不复用个人配置。备份、回退和表结构见 [数据库设计](../docs/architecture/05-数据库设计.md)。
+
+## 作业执行端
+
+使用 Linux 普通用户，提前创建该用户可读写的独立 HDFS 目录。Bash 非交互环境需要能运行 curl、GNU coreutils、Java、javac、jar、hadoop、yarn、hdfs。Hive 模板另需可用的 Hive CLI。必要时在执行端用户主目录创建 `.yarnpilot-env`，仅由本机维护者设置可信的环境变量。平台不会从网页接收命令。客户端编译的工具和每条作业的日志存放在该用户的 `.yarnpilot-client` 目录。
+
+- SSH 使用服务端可执行的 OpenSSH 客户端。在数据目录的 keys 下存放 `别名.id` 和 `别名.hosts`。前者为专用身份文件，后者为经可信渠道核对的 OpenSSH known_hosts 文件。仅允许本机账户读取私钥。使用非交互密钥认证。网页只填写别名，主机密钥未登记或不一致时拒绝连接。
+- 本地模式默认在服务所在机器启动 `bash -s`。Windows 的 WSL 实验方案在数据目录创建 `local-client.json`，内容为本机维护者控制的固定启动参数数组，最后通过标准输入执行随包提供的脚本。具体配置见 [实验集群](../lab/README.md)。
+- 设置中的监控地址供服务访问，作业客户端中的 ResourceManager 地址供执行端访问。两者可能不同，必须返回同一集群 ID。每次访问工作区还会核对 Hadoop 配置所指的集群和文件系统。若集群 ID 改变，重新检查连接和工作区后再启用，避免混用上次启动的输入目录和运行状态。
 
 ## 验证
 

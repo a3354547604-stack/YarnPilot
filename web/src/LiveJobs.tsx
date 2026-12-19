@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { templates, templateIds, type Template } from "./demo";
 import type { InputFile } from "./LiveData";
-import { api, problem, say as l, type Binding } from "./work";
+import { useVisibleChoice, api, problem, say as l, type Binding } from "./work";
 import { t } from "./locale";
 type Draft = { name: string; template: Template; input: string; queue: string };
 type Plan = {
@@ -96,6 +96,7 @@ export function LiveSetup({ binding, work, go }: Actions) {
     input: "",
     queue: "default",
   };
+  const list = useVisibleChoice(draft.template + files.length);
   const item = templates[draft.template];
   const compatible = files.filter((d) => d.kind === item.input);
   const file =
@@ -142,7 +143,7 @@ export function LiveSetup({ binding, work, go }: Actions) {
           <h2>{t("Choose template")}</h2>
           <span className="badge green">YARN</span>
         </div>
-        <div className="studio-list">
+        <div className="studio-list" ref={list}>
           {templateIds.map((id) => (
             <button
               key={id}
@@ -385,6 +386,7 @@ function Output({ run }: { run: Run }) {
 export function LiveRuns({ work, go }: Actions) {
   const [runs, show] = useState<Run[] | null>(null);
   const [error, fail] = useState("");
+  const [query, setQuery] = useState("");
   const [stopId, ask] = useState("");
   const [sending, setSending] = useState(false);
   const [retry, refresh] = useState(0);
@@ -397,19 +399,10 @@ export function LiveRuns({ work, go }: Actions) {
       url.searchParams.set("run", run.plan.id);
       history.replaceState(history.state, "", url);
     }
-    const list = document.querySelector(".live-work .studio-list");
-    const current = list?.querySelector<HTMLButtonElement>(
-      '[aria-pressed="true"]',
-    );
-    if (list && current) {
-      const host = list.getBoundingClientRect(),
-        rect = current.getBoundingClientRect();
-      if (rect.top < host.top || rect.bottom > host.bottom)
-        list.scrollTop += rect.top - host.top - 12;
-      if (rect.left < host.left || rect.right > host.right)
-        list.scrollLeft += rect.left - host.left - 12;
-    }
   }, [run?.plan.id]);
+  const list = useVisibleChoice(
+    (run?.plan.id ?? "") + query + (runs?.length ?? 0),
+  );
   useEffect(() => {
     let gone = false,
       timer = 0;
@@ -461,6 +454,21 @@ export function LiveRuns({ work, go }: Actions) {
   );
   const matches =
     partner && JSON.stringify(partner.output) === JSON.stringify(run.output);
+  const visible =
+    runs?.filter((r) =>
+      [
+        r.plan.draft.name,
+        r.plan.draft.queue,
+        r.plan.data.name,
+        r.plan.id,
+        r.plan.binding.target.mode,
+        stateLabel(r.state),
+        ...r.apps.map((a) => a.id),
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+    ) ?? [];
   const elapsed = run.ended
     ? (Date.parse(run.ended) - Date.parse(run.submitted)) / 1000
     : null;
@@ -469,10 +477,23 @@ export function LiveRuns({ work, go }: Actions) {
       <section className="panel studio" data-glass=".58">
         <div className="row">
           <h2>{l("运行记录", "Job history")}</h2>
-          <span className="studio-count">{runs?.length}</span>
+          <span className="studio-count">{visible.length}</span>
         </div>
-        <div className="studio-list">
-          {runs?.map((r) => (
+        <div className="studio-controls vertical filter-runs">
+          <input
+            type="search"
+            aria-label={l("搜索运行记录", "Search jobs")}
+            placeholder={l(
+              "名称、输入文件、状态或应用 ID",
+              "Name, file, state or application ID",
+            )}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+        {!visible.length && <p>{l("没有匹配的记录。", "No matching runs.")}</p>}
+        <div className="studio-list" ref={list}>
+          {visible.map((r) => (
             <button
               key={r.plan.id}
               aria-pressed={r.plan.id === plan.id}
@@ -591,7 +612,10 @@ export function LiveRuns({ work, go }: Actions) {
               : l("本地与 SSH 结果不一致", "Outputs differ")}
             <button
               className="more"
-              onClick={() => work.select(partner.plan.id)}
+              onClick={() => {
+                setQuery("");
+                work.select(partner.plan.id);
+              }}
             >
               {l("查看对照记录", "Compare")} ↗
             </button>

@@ -168,3 +168,15 @@
 .live-work .dir-entry span {
   min-width: 0;
 }
+.live-work .filter-runs {
+  margin: 16px 0 0;
+}
+.live-work .filter-runs + .studio-list {
+  margin-top: 8px;
+  max-height: 445px;
+}
+@media (max-width: 820px) {
+  .live-work .filter-runs + .studio-list {
+    max-height: none;
+  }
+}

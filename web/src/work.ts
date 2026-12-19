@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { i18n } from "./locale";
 export const say = (zh: string, en: string) =>
   i18n.language === "en" ? en : zh;
@@ -40,6 +41,46 @@ export async function api<T>(
 export function problem(error: unknown) {
   const code = error instanceof Error ? error.message : "";
   const hints: Record<string, [string, string]> = {
+    BAD_NAME: [
+      "检查名称长度，文件名以文字、数字、下划线或短横线开头。",
+      "Check name length and file name characters.",
+    ],
+    BAD_ROOT: [
+      "工作区须为已有的专用 HDFS 目录，例如 /user/pilot/jobs。",
+      "Use an existing dedicated HDFS directory.",
+    ],
+    BAD_USER: [
+      "使用普通账户，并核对客户端实际用户。",
+      "Use a non-root account and check the client user.",
+    ],
+    BAD_MANAGER: [
+      "请输入客户端能访问的 ResourceManager 根地址。",
+      "Use a ResourceManager root URL reachable from the client.",
+    ],
+    BAD_KEY: [
+      "密钥别名只能包含英文字母、数字、下划线和短横线。",
+      "Use only letters, digits, underscores or hyphens in the alias.",
+    ],
+    NO_HIVE: [
+      "客户端未检测到 Hive，请安装后重新检查。",
+      "Install Hive and recheck the client.",
+    ],
+    REVIEW_EXPIRED: [
+      "确认已过期。请返回编辑，重新核对。",
+      "Review expired. Return to edit and review again.",
+    ],
+    INPUT_MISSING: [
+      "此输入已不存在，请刷新数据管理。",
+      "Refresh the input list and choose another version.",
+    ],
+    TOO_LARGE: [
+      "请上传非空且不超过 2 MiB 的 UTF-8 文本。",
+      "Select a non-empty UTF-8 file up to 2 MiB.",
+    ],
+    BAD_SIZE: [
+      "请使用 1 到 40000 的行数及有效整数种子。",
+      "Use 1–40,000 rows and an integer seed.",
+    ],
     KEY_MISSING: [
       "缺少对应的私钥或主机公钥文件。",
       "Install the key and pinned host file.",
@@ -96,4 +137,32 @@ export function problem(error: unknown) {
     " · " +
     code
   );
+}
+
+// At the narrow breakpoint these lists switch from vertical to horizontal scrolling.
+export function useVisibleChoice(key: string) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const list = ref.current;
+    const active = list?.querySelector<HTMLButtonElement>(
+      'button[aria-pressed="true"]',
+    );
+    if (!list || !active) return;
+    function align(list: HTMLDivElement, active: HTMLButtonElement) {
+      const box = list.getBoundingClientRect(),
+        button = active.getBoundingClientRect();
+      if (button.top < box.top || button.bottom > box.bottom)
+        list.scrollTop +=
+          button.top - box.top - (box.height - button.height) / 2;
+      if (button.left < box.left || button.right > box.right)
+        list.scrollLeft +=
+          button.left - box.left - (box.width - button.width) / 2;
+    }
+    const size = new ResizeObserver(() => align(list, active));
+    size.observe(list);
+    size.observe(active);
+    align(list, active);
+    return () => size.disconnect();
+  }, [key]);
+  return ref;
 }

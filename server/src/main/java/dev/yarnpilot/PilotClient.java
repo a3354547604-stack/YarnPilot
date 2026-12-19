@@ -19,6 +19,8 @@ final class PilotClient {
             check("ssh".equals(mode) || "local".equals(mode), "BAD_MODE");
             check(root != null && root.length() <= 180 && root.matches("(/[a-zA-Z0-9_][a-zA-Z0-9_.-]*){2,12}"), "BAD_ROOT");
             check(manager != null && manager.matches("https?://[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}(:[0-9]{1,5})?"), "BAD_MANAGER");
+            int managerPort = java.net.URI.create(manager).getPort();
+            check(managerPort != 0 && managerPort <= 65535,"BAD_MANAGER");
             if (mode.equals("local")) return new Target(mode,"",0,"","",root,manager);
             check(host != null && host.matches("[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}") && port >= 1 && port <= 65535, "BAD_HOST");
             check(user != null && user.matches("[a-zA-Z_][a-zA-Z0-9_-]{0,31}") && !user.equals("root"), "BAD_USER");
@@ -40,7 +42,9 @@ final class PilotClient {
         if ("local".equals(t.mode())) {
             var file = base.resolve("local-client.json");
             if (!Files.exists(file)) return List.of("bash","-s");
-            return List.of(json.readValue(file.toFile(), String[].class));
+            String[] args=json.readValue(file.toFile(), String[].class);
+            check(args!=null && args.length>0 && Arrays.stream(args).noneMatch(Objects::isNull), "CLIENT_UNAVAILABLE");
+            return List.of(args);
         }
         var key = base.resolve("keys").resolve(t.key() + ".id");
         var hosts = key.resolveSibling(t.key() + ".hosts");

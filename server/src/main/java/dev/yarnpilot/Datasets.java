@@ -21,7 +21,7 @@ final class Datasets {
         }
     }
     record Upload(String name, String kind, String content) {}
-    record Preview(String text, boolean truncated, String path, String sha) {}
+    record Preview(String text, boolean truncated, String path, String sha, int blocks, int replication, Integer available, String permission) {}
     private final WorkStore store;
     private final WorkSpace space;
     Datasets(WorkStore store, WorkSpace space) { this.store=store; this.space=space; }
@@ -127,11 +127,16 @@ final class Datasets {
     Preview preview(@PathVariable String id) {
         var b=space.require();
         var d=get(b,id);
-        var bytes=read(b,d);
+        // The client verifies the complete file and transfers only a bounded prefix.
+        var response=operation(b,"preview",d,null,null).split("\n",2);
+        var meta=response[0].split(" ");
+        int available=Integer.parseInt(meta[2]);
+        var bytes=Base64.getDecoder().decode(response[1]);
         int limit=Math.min(16384,bytes.length);
         while(limit<bytes.length && limit>0 && (bytes[limit]&192)==128) limit--;
         String text=String.join("\n",new String(bytes,0,limit,UTF_8).lines().limit(100).toList());
-        return new Preview(text,d.rows()>100 || bytes.length>limit,b.target().root()+"/inputs/"+id+"/data",d.sha());
+        return new Preview(text,d.rows()>100 || bytes.length>limit,b.target().root()+"/inputs/"+id+"/data",d.sha(),
+            Integer.parseInt(meta[0]), Integer.parseInt(meta[1]), available<0?null:available, meta[3]);
     }
 
     @GetMapping("/{id}/file")

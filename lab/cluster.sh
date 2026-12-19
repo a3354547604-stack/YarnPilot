@@ -18,6 +18,10 @@ owned() {
 case ${1:-up} in
   stop)
     for n in "${nodes[@]}"; do owned "$n"; done
+    if docker container inspect "$prefix-client" >/dev/null 2>&1; then
+      owned "$prefix-client"
+      docker stop "$prefix-client"
+    fi
     docker stop "${nodes[@]}"; exit ;;
   job|baseline)
     owned "$master"

@@ -10,7 +10,7 @@ import {
   RefreshCw,
   FileText,
 } from "lucide-react";
-import { api, say as l, problem, type Binding } from "./work";
+import { useVisibleChoice, api, say as l, problem, type Binding } from "./work";
 import { type Dataset, datasets, sampleIds } from "./demo";
 import "./live-work.css";
 export type InputFile = {
@@ -25,7 +25,16 @@ export type InputFile = {
   seed: number | null;
   expected?: Record<string, { units: number; invalid: number; cents: number }>;
 };
-type Preview = { path: string; sha: string; truncated: boolean; text: string };
+type Preview = {
+  blocks: number;
+  replication: number;
+  available: number | null;
+  permission: string;
+  path: string;
+  sha: string;
+  truncated: boolean;
+  text: string;
+};
 export function useBinding(profile?: string) {
   const [saved, setSaved] = useState<Binding | null>(null);
   useEffect(() => {
@@ -180,6 +189,7 @@ export function LiveData({
   const [seed, setSeed] = useState(42);
   const [file, setFile] = useState<File>();
   const [confirm, setConfirm] = useState("");
+  const listRef = useVisibleChoice(picked);
   const current = files.find((d) => d.id === picked);
   async function perform(task: () => Promise<void>) {
     setBusy(true);
@@ -239,7 +249,7 @@ export function LiveData({
           {binding.target.root}
         </p>
         <Explorer />
-        <div className="studio-list">
+        <div className="studio-list" ref={listRef}>
           {files.map((d) => (
             <button
               key={d.id}
@@ -345,6 +355,12 @@ export function LiveData({
               {current.kind} · v{current.version} · {current.generator}{" "}
               {current.seed != null ? " · seed " + current.seed : ""} ·{" "}
               {current.rows} {l("行", "rows")}
+            </p>
+            <p>
+              {l("数据块", "Blocks")} {preview.blocks} ·{" "}
+              {l("最少可用副本 / 目标", "Min. replicas / target")}{" "}
+              {preview.available ?? l("无块信息", "Unavailable")} /{" "}
+              {preview.replication} · <code>{preview.permission}</code>
             </p>
             {Object.entries(current.expected ?? {}).map(([name, value]) => (
               <p key={name}>

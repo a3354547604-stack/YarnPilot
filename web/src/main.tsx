@@ -467,6 +467,7 @@ function Dashboard() {
               <h1>{title}</h1>
               {live && binding && studioPage && (
                 <span className="badge green">
+                  {en ? "Client" : "当前客户端"} ·{" "}
                   {binding.target.mode.toUpperCase()} · {binding.actor}
                 </span>
               )}

@@ -1,5 +1,27 @@
 # 06 API 接口文档
 
+## v0.2.0-rc.1 作业接口
+
+下表路径相对于 `/api/v1/work`。同源 JSON 写请求携带 `X-YarnPilot: 1`。文件下载返回二进制。候选版只提供当前连接的工作区和列表，不使用后文规划的游标或事件流。
+
+| 方法 | 路径 | 输入和返回 |
+|---|---|---|
+| GET | `/client` | 当前连接绑定的执行端、上次检查结果或 null |
+| POST | `/client/check` | mode 为 ssh 或 local，root 为 HDFS 工作目录，manager 为客户端能访问的 RM 根地址。ssh 另需 host、port、user、key 别名。仅检测，不保存 |
+| PUT | `/client` | 同一请求体，重新检测，必要能力通过后保存。Hive 可选 |
+| GET | `/data/browse?path=inputs` | path 可为空或 inputs、runs 及其子目录。返回文件名、目录标识、字节数、权限和修改时间 |
+| GET | `/data` | 与 HDFS 目录核对后的可用输入版本，含摘要、行数和期望结果 |
+| POST | `/data` | name、kind 和原始 UTF-8 字节的 Base64 content。kind 取 words、search、logs、orders。上限 2 MiB |
+| POST | `/data/generate` | kind 取 search、logs 或 orders，rows 为 1 至 40000，seed 为绝对值不超过 2147483647 的整数 |
+| GET | `/data/{id}`、`/data/{id}/file` | 校验后返回前 100 行且最多 16 KiB 的预览及副本信息，或下载原文件 |
+| DELETE | `/data/{id}?confirm={id}` | 确认匹配且没有运行引用才删除，保留版本记录 |
+| POST | `/reviews` | name、template、input 版本 ID 和 queue。template 为 wordcount、keywords、access、sales、daily。返回一次核对快照、唯一 ID 和十分钟有效期 |
+| POST | `/runs/{id}` | 确认核对 ID，无需正文。已确认的同一 ID 重复调用返回已有记录，未提交的核对在服务重启后失效 |
+| GET | `/runs` | 按提交时间倒序返回当前连接的运行、快照、应用列表、最近 12 KiB 日志和最终结果 |
+| POST | `/runs/{id}/stop` | 无需正文。请求停止该运行关联的活动应用。已终止或正在停止的运行保持原状态 |
+
+业务冲突返回 HTTP 409 与 code。典型情况有 HOST_IDENTITY、SOURCE_CHANGED、INPUT_CHANGED、IN_USE、REVIEW_EXPIRED。采集失败由监控接口的错误处理返回。服务端不接收自定义命令、私钥正文或自由 SQL。
+
 ## v0.2.0-alpha.1 演练边界
 
 样例浏览、作业核对、演练、停止、重试与导出均由浏览器处理，不新增 API。DEMO 编号仅在当前页面会话内有效，不能用作 YARN Application ID。实时来源下仅可读集群监控数据。真实作业接口的计划见 [v0.2 计划](../../plans/v0.2/PLAN.md)。

@@ -90,6 +90,7 @@ public class WorkspaceIO {
             check(id.matches("[a-f0-9]{32}"),"BAD_INPUT");
             Path version = new Path(input, id);
             Path file = new Path(version, "data");
+            if (fs.exists(input)) check(!fs.getFileLinkStatus(input).isSymlink(),"BAD_ROOT");
             if (op.equals("put")) {
                 Path staged = new Path(base, ".incoming-" + id);
                 check(!fs.exists(staged) && !fs.exists(version), "VERSION_CONFLICT");
@@ -109,7 +110,17 @@ public class WorkspaceIO {
                 System.out.println("OK");
             } else {
                 check(fs.exists(file), "INPUT_MISSING");
+                check(!fs.getFileLinkStatus(version).isSymlink() && !fs.getFileLinkStatus(file).isSymlink(),"BAD_ROOT");
                 byte[] bytes = read(fs,file,expected);
+                if (op.equals("preview")) {
+                    FileStatus status = fs.getFileStatus(file);
+                    BlockLocation[] blocks=fs.getFileBlockLocations(status,0,status.getLen());
+                    int min=Integer.MAX_VALUE;
+                    for(BlockLocation block : blocks) min=Math.min(min,block.getHosts().length);
+                    System.out.println(blocks.length+" "+status.getReplication()+" "+
+                        (blocks.length==0?-1:min)+" "+status.getPermission());
+                    System.out.println(Base64.getEncoder().encodeToString(Arrays.copyOf(bytes,Math.min(16385,bytes.length))));
+                }
                 if (op.equals("get")) System.out.println(Base64.getEncoder().encodeToString(bytes));
                 if (op.equals("delete")) {
                     check(fs.listStatus(version).length == 1 && fs.delete(file,false), "DELETE_FAILED");

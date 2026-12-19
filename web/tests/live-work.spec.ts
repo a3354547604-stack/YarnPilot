@@ -1,0 +1,83 @@
+import { test, expect } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+
+// This opt-in test publishes a small file and submits one real job to an isolated workspace.
+const base = process.env.YARNPILOT_LAB;
+test.skip(!base, "仅在指定隔离实验服务后提交真实作业");
+test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({ page }) => {
+  test.setTimeout(175000);
+  const url = new URL(base!);
+  expect(["127.0.0.1", "localhost"]).toContain(url.hostname);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const side = page.locator(".live-work section").last();
+  const button = (name: RegExp) => page.getByRole("button", { name });
+  await page.goto(url.origin + "/?source=live#data");
+  await expect(side.locator("pre")).toBeVisible({ timeout: 20000 });
+  await button(/浏览 HDFS 工作区|Browse workspace/).click();
+  await page
+    .locator(".dir-entry")
+    .filter({ hasText: "inputs" })
+    .click({ timeout: 15000 });
+  await expect(page.locator(".directory code")).toHaveText("/inputs", {
+    timeout: 15000,
+  });
+  const name = "web-" + Date.now() + ".txt";
+  const sample = Buffer.from("blue blue\ngreen\n");
+  const sha = createHash("sha256").update(sample).digest("hex");
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles({ name, buffer: sample, mimeType: "text/plain" });
+  await button(/上传至 HDFS|Upload to HDFS/).click();
+  await expect(side.locator("h2")).toHaveText(name, { timeout: 20000 });
+  await expect(side.locator("pre")).toHaveText("blue blue\ngreen", {
+    timeout: 15000,
+  });
+  await expect(side).toContainText(sha);
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("link", { name: /下载原文件|Download/ }).click();
+  const input = await downloading;
+  expect(await readFile(await input.path())).toEqual(sample);
+  await side.locator(".run-with button").first().click();
+  await expect(page.locator(".live-work select option:checked")).toContainText(
+    name,
+    { timeout: 18000 },
+  );
+  await page.locator(".live-work input").first().fill("RC1 Web · WordCount");
+  await button(/核对作业|Review job/).click();
+  await expect(side.locator(".review")).toContainText(sha, { timeout: 15000 });
+  await button(/确认提交到 YARN|Submit to YARN/).click();
+  await expect(side.locator("h2")).toHaveText("RC1 Web · WordCount", {
+    timeout: 12000,
+  });
+  await expect(side.locator(".run-source a")).toHaveCount(1, {
+    timeout: 45000,
+  });
+  const link = await side.locator(".run-source a").getAttribute("href");
+  expect(link).toMatch(/cluster\/app\/application_\d+_\d+/);
+  await expect(side.locator("tbody td")).toHaveText(
+    ["blue", "2", "green", "1"],
+    { timeout: 65000 },
+  );
+  const run = new URL(page.url()).searchParams.get("run");
+  expect(run).toMatch(/^[a-f0-9]{32}$/);
+  await page.reload();
+  await expect(side.locator(".run-source a")).toHaveAttribute("href", link!, {
+    timeout: 14000,
+  });
+  await expect(side.locator("tbody td")).toHaveText([
+    "blue",
+    "2",
+    "green",
+    "1",
+  ]);
+  await side.locator("summary").last().click();
+  await expect(side.locator("pre")).toContainText("YP_JOB");
+  const saving = page.waitForEvent("download");
+  await side.getByRole("link", { name: /CSV/ }).click();
+  const csv = await saving;
+  expect(await readFile(await csv.path(), "utf8")).toContain('"blue","2"');
+  expect(errors).toEqual([]);
+  console.log("Run", run, "YARN", link);
+});
