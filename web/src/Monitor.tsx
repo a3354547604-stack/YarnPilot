@@ -32,7 +32,7 @@ export type Detail =
   | { rows: Sample["history"] };
 export type Filters = { queue?: string; state?: string; search?: string };
 export type Actions = {
-  go: (page: number, filters?: Filters) => void;
+  go: (page: "applications" | "nodes" | "queues", filters?: Filters) => void;
   open: (trigger: HTMLElement, detail: Detail) => void;
 };
 export type Props = Actions & { s: Sample };
@@ -221,7 +221,7 @@ export function Applications({
         }
         extra={
           compact ? (
-            <More action={() => go(1)}>{t("View all")}</More>
+            <More action={() => go("applications")}>{t("View all")}</More>
           ) : s.source === "live" ? (
             <small>{t("Up to 100 applications from YARN")}</small>
           ) : null
@@ -348,7 +348,9 @@ export function Overview(
               <button
                 className="cover"
                 aria-label={label}
-                onClick={() => (i ? go(1, { state: "RUNNING" }) : go(2))}
+                onClick={() =>
+                  i ? go("applications", { state: "RUNNING" }) : go("nodes")
+                }
               />
             )}
           </section>
@@ -366,7 +368,7 @@ export function Overview(
         <section data-glass=".46" className="panel allocation">
           <div className="row">
             <h2>{t("Queue memory")}</h2>
-            <More action={() => go(3)}>{t("Details")}</More>
+            <More action={() => go("queues")}>{t("Details")}</More>
           </div>
           <div className="capacity">
             <strong>
@@ -507,14 +509,16 @@ export function Queues({ s, open, go }: Props) {
         queue.waiting ? (
           <button
             className="wait"
-            onClick={() => go(1, { queue: queue.name, state: "ACCEPTED" })}
+            onClick={() =>
+              go("applications", { queue: queue.name, state: "ACCEPTED" })
+            }
           >
             {queue.waiting}
           </button>
         ) : (
           show(queue.waiting)
         ),
-        <More action={() => go(1, { queue: queue.name })}>
+        <More action={() => go("applications", { queue: queue.name })}>
           {t("View applications")}
         </More>,
       ])}
@@ -559,13 +563,18 @@ export function DetailView({
             {(q.waiting ?? 0) > 0 && (
               <button
                 className="primary"
-                onClick={() => go(1, { queue: q.name, state: "ACCEPTED" })}
+                onClick={() =>
+                  go("applications", { queue: q.name, state: "ACCEPTED" })
+                }
               >
                 {t("View waiting")}
                 <ArrowRight size={15} />
               </button>
             )}
-            <button className="soft" onClick={() => go(1, { queue: q.name })}>
+            <button
+              className="soft"
+              onClick={() => go("applications", { queue: q.name })}
+            >
               {t("View applications")}
             </button>
           </div>

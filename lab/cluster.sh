@@ -19,11 +19,11 @@ case ${1:-up} in
   stop)
     for n in "${nodes[@]}"; do owned "$n"; done
     docker stop "${nodes[@]}"; exit ;;
-  job)
+  job|baseline)
     owned "$master"
-    docker exec "$master" bash /lab/wordcount.sh; exit ;;
+    docker exec "$master" bash /lab/wordcount.sh "$1"; exit ;;
   up) ;;
-  *) echo 'Usage: bash lab/cluster.sh [up|job|stop]' >&2; exit 2 ;;
+  *) echo 'Usage: bash lab/cluster.sh [up|job|baseline|stop]' >&2; exit 2 ;;
 esac
 if docker network inspect "$prefix" >/dev/null 2>&1; then
   [[ $(docker network inspect -f '{{index .Labels "dev.yarnpilot.lab"}}' "$prefix") == "$prefix" ]] || exit 1

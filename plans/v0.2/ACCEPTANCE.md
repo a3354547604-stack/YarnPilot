@@ -11,3 +11,22 @@
 | B05 | 独立 Hadoop 客户端提交 blue blue 与 green 两行文本，输出 blue 2 和 green 1 |
 
 后续真实 SSH、HDFS、平台提交、日志与多应用验收按 [版本计划](PLAN.md) 进行。
+
+## alpha.1 实测 · 2026-12-20
+
+从暂存区导出独立目录，以 Node.js 24 执行 `npm ci`、构建和测试脚本类型检查。使用 Java 21 和 Maven 3.9.11 重新打包，核对 JAR 版本 0.2.0-alpha.1 及内嵌页面与离线 HTML 的 SHA-256。9 项前端单元测试、13 项服务端测试、12 项 Chrome 页面测试和 3 项 JAR 联调测试全部通过，无跳过。另在本机启动该 JAR，以启用动效的 Chrome 复核实时来源与演练隔离。
+
+| 编号 | 结果 |
+|---|---|
+| B01 | 通过。五个入口在 320、390、768、1280、1440 像素下切换中英文均无页面横向溢出。旧应用、节点和队列链接可直达，浏览器前后退有效。深色窄屏从数据页选择订单模板后，选中项自动滚入视区 |
+| B02 | 通过。空白名称无法提交。返回编辑和重新演练保留队列，复核显示样例 v1。订单汇总为 2 单 388.00 元、3 单 214.00 元，下载的 CSV 与表格一致 |
+| B03 | 通过。五个内置计算结果匹配独立期望值。篡改金额、计数或行数时验证失败。单次复核只消费一次，停止指定运行后不再生成结果。重试得到新编号，旧记录保留到刷新 |
+| B04 | 通过。实时应用页显示下列真实 ID。切换至样例，确认词频演练至结果展示期间浏览器无 HTTP 请求。DEMO-1 显示 blue 2、green 1。前后 ResourceManager 的三个应用 ID 一致，切回实时页面无 DEMO 记录。原有配置、重启、采集失败恢复、来源隔离测试通过 |
+| B05 | 通过。WSL 2 Docker，Hadoop 3.3.6，一个 master 与两个 worker。原 job 仍输出 blue 3、red 1。baseline 独立提交记录如下 |
+
+### 原生 WordCount 对照
+
+- 在仓库根目录执行 `bash lab/cluster.sh baseline`，Hadoop 客户端以 nobody 用户走 default 队列，应用 `application_1797694762524_0003` 终态为 FINISHED / SUCCEEDED。
+- HDFS 输入 `/user/nobody/yp-1797698680-947/input/words` 为两行 `blue blue` 和 `green`，读取 `/user/nobody/yp-1797698680-947/output/part-r-*` 得到 blue 2、green 1。master 容器内客户端日志为 `/tmp/logs/wordcount-KjV3pQrz.log`。新一次执行会生成独立路径，日志和 HDFS 文件留在实验环境。
+- 时间统一为 2026-12-20 UTC+8。YARN 的应用开始时间 startedTime 为 00:44:44.694，首次尝试的 startTime 为 00:44:44.699，应用结束时间 finishedTime 为 00:44:55.156。应用历时 10,462 毫秒。本次响应未提供 launchedTime，不能据此拆分资源等待时间。
+- 原生客户端独立提交，网页只读监控。浏览器演练验证样例计算和操作路径。SSH、HDFS 网页管理、真实网页提交、Hive 执行、服务重启后的作业恢复尚未实现。其他部署组合未在本轮验证。

@@ -31,7 +31,7 @@ test("按队列定位等待应用，保留筛选与模拟来源", async ({ page 
   await expect(page.getByRole("searchbox")).toHaveValue("sku");
   await button("Clear filters").click();
   await expect(page.locator("tbody tr")).toHaveCount(11);
-  await button("Nodes").click();
+  await button("Resources").click();
   await button("worker-04").click();
   await expect(page.locator("dialog")).toContainText(
     "Not reported by this cluster",
@@ -73,7 +73,7 @@ test("启用动效时能拖动导航、切换玻璃预设和关闭面板", async
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const buttons = page.locator("#workspace nav button");
   await buttons.first().dragTo(buttons.nth(3));
-  await expect(page.locator("#workspace h1")).toHaveText("队列监控");
+  await expect(page.locator("#workspace h1")).toHaveText("资源监控");
   await expect(page.locator(".outgoing")).toHaveCount(0);
   await page.locator("#tune").click();
   await expect(page.locator("#inspector")).not.toHaveAttribute(
@@ -138,7 +138,7 @@ test("加载、空闲、状态与队列组合筛选及返回", async ({ page }) 
   await page.goBack();
   await expect(page.locator("h1")).toHaveText("集群概览");
   await page.goForward();
-  await expect(page.locator("h1")).toHaveText("作业列表");
+  await expect(page.locator("h1")).toHaveText("作业中心");
 });
 
 test("三个时间窗口、键盘边界与数据表一致", async ({ page }) => {
@@ -255,4 +255,104 @@ test("无后端的 Vite 预览只显示离线入口，不发配置或采集请�
   } finally {
     if (saved !== undefined) process.env.YARNPILOT_API = saved;
   }
+});
+
+test("作业名称校验、返回修改、停止、重试与会话历史", async ({ page }) => {
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("作业中心").click();
+  await button("我的作业").click();
+  await expect(page.locator("main")).toContainText("暂无演练记录");
+  await button("选择模板").click();
+  const name = page.getByLabel("作业名称");
+  await name.fill("   ");
+  await expect(button("核对作业")).toBeDisabled();
+  await name.fill("第一次词频");
+  await page.locator(".studio select").selectOption("analytics");
+  await button("核对作业").click();
+  await expect(page.locator(".review")).toContainText("words.txt · v1");
+  await button("返回编辑").click();
+  await expect(name).toHaveValue("第一次词频");
+  await name.fill("蓝色和绿色");
+  await button("核对作业").click();
+  await expect(page.locator(".review")).toContainText("analytics");
+  await button("开始演练").click();
+  await button("停止演练").click();
+  await expect(page.locator(".studio .badge")).toHaveText("已取消");
+  await expect(page.locator(".studio table")).toHaveCount(0);
+  await button("重新演练").click();
+  await expect(name).toHaveValue("蓝色和绿色");
+  await expect(page.locator(".studio select")).toHaveValue("analytics");
+  await button("核对作业").click();
+  await button("开始演练").click();
+  await button("English").click();
+  await expect(page.locator(".stage")).toHaveText("Sample verified", {
+    timeout: 8500,
+  });
+  await expect(page.locator(".studio tbody td")).toHaveText([
+    "blue",
+    "2",
+    "green",
+    "1",
+  ]);
+  await expect(page.locator(".studio-list button")).toHaveCount(2);
+  await page.locator(".studio-list button").last().click();
+  await expect(page.locator(".studio .badge")).toHaveText("Cancelled");
+  await page.reload();
+  await expect(page.locator(".studio-list")).toHaveCount(0);
+  await expect(page.locator(".studio.empty")).toBeVisible();
+});
+
+test("窄屏数据预览、订单模板关联、金额校验与 CSV 下载", async ({ page }) => {
+  const { readFile } = await import("node:fs/promises");
+  await page.setViewportSize({ width: 320, height: 810 });
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("切换主题").click();
+  await button("数据管理").click();
+  await page.getByRole("button", { name: /orders.csv/ }).click();
+  await expect(page.locator("pre")).toContainText("A105");
+  await expect(page.locator(".file-actions button")).toHaveCount(2);
+  await button("每日订单汇总").click();
+  await expect(
+    page.locator('.studio-list [aria-pressed="true"]'),
+  ).toBeInViewport({ ratio: 0.9 });
+  await expect(page.locator(".file-preview")).toContainText("orders.csv");
+  await button("查看输入").click();
+  await expect(page.locator("pre")).toContainText("A105");
+  await page.goBack();
+  await button("核对作业").click();
+  await button("开始演练").click();
+  await expect(page.locator("tbody td")).toHaveText(
+    ["2026-01-08", "2", "388.00", "2026-01-09", "3", "214.00"],
+    { timeout: 8500 },
+  );
+  const saved = page.waitForEvent("download");
+  await page.getByRole("link", { name: "下载 CSV" }).click();
+  const file = await saved;
+  expect(file.suggestedFilename()).toBe("daily-demo.csv");
+  expect(await readFile(await file.path(), "utf8")).toContain(
+    "2026-01-08,2,388.00\r\n2026-01-09,3,214.00",
+  );
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= innerWidth),
+  ).toBeTruthy();
+});
+
+test("旧监控深链接与资源页面导航", async ({ page }) => {
+  for (const [hash, tab] of [
+    ["applications", "YARN 应用"],
+    ["nodes", "节点监控"],
+    ["queues", "队列监控"],
+  ]) {
+    await page.goto(entry + "#" + hash);
+    await expect(page.locator(".sub-pages [aria-pressed=true]")).toHaveText(
+      tab,
+    );
+    await expect(page.locator("main tbody tr").first()).toBeVisible();
+  }
+  await page.goBack();
+  await expect(page.locator("main")).toContainText("worker-04");
+  await page.getByRole("button", { name: "队列监控", exact: true }).click();
+  await expect(page.locator("main tbody tr")).toHaveCount(3);
 });

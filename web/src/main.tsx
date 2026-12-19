@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Clock,
   Layers,
+  FolderOpen,
   LayoutDashboard,
   List,
   Server,
@@ -26,6 +27,7 @@ import { scenarios, selectScenario, tick, time, type Scenario } from "./model";
 import { pages, t, i18n, scenariosText } from "./locale";
 import { Glass, inspector, toggleGlass } from "./Glass";
 import { Connection, Feedback } from "./Connection";
+import { useStudio, DataStudio, Setup, Runs } from "./Studio";
 import { useLive } from "./live";
 import { offline, useSettings } from "./settings";
 import {
@@ -42,9 +44,38 @@ import {
 const live =
   !offline && new URLSearchParams(location.search).get("source") === "live";
 const dialog = document.querySelector("dialog")!;
-const icons = [LayoutDashboard, List, Server, Layers, Settings];
-const routes = ["overview", "applications", "nodes", "queues", "settings"];
-const locationPage = () => Math.max(0, routes.indexOf(location.hash.slice(1)));
+const icons = [LayoutDashboard, List, FolderOpen, Server, Settings];
+const sections = {
+  overview: "Overview",
+  applications: "Jobs",
+  jobs: "Jobs",
+  runs: "Jobs",
+  data: "Data",
+  nodes: "Resources",
+  queues: "Resources",
+  settings: "Settings",
+} as const;
+type Route = keyof typeof sections;
+const navTargets: Record<(typeof pages)[number], Route> = {
+  Overview: "overview",
+  Jobs: live ? "applications" : "jobs",
+  Data: "data",
+  Resources: "nodes",
+  Settings: "settings",
+};
+const jobTabs = [
+  ["jobs", "Templates"],
+  ["runs", "My jobs"],
+  ["applications", "YARN apps"],
+] as const;
+const resourceTabs = [
+  ["nodes", "Nodes"],
+  ["queues", "Queues"],
+] as const;
+function locationPage(): Route {
+  const route = location.hash.slice(1);
+  return Object.hasOwn(sections, route) ? (route as Route) : "overview";
+}
 const logo = (
   <svg width="41" height="40" viewBox="0 0 41 40" aria-hidden="true">
     <defs>
@@ -99,7 +130,16 @@ function Dashboard() {
       if (dialog.open) dialog.close();
     }
   }, [identity]);
-  const title = t(page ? pages[page] : "Cluster overview");
+  const studio = useStudio();
+  const section = sections[page];
+  const studioPage = page === "jobs" || page === "data" || page === "runs";
+  const tabs =
+    section === "Resources"
+      ? resourceTabs
+      : section === "Jobs" && !live
+        ? jobTabs
+        : [];
+  const title = t(section === "Overview" ? "Cluster overview" : section);
   useEffect(() => {
     if (live) return;
     const id = window.setInterval(() => setMonitor(tick), 5000);
@@ -140,15 +180,16 @@ function Dashboard() {
       setEn(!en);
     });
   }
-  function navigate(next: number, initial: Filters = {}, push = true) {
+  function navigate(next: Route, initial: Filters = {}, push = true) {
     if (dialog.open) dialog.close();
     if (popovers.isOpen(inspector)) popovers.close(inspector);
-    if (push) history.pushState(initial, "", "#" + routes[next]);
+    if (push) history.pushState(initial, "", "#" + next);
     window.scrollTo(0, 0);
     const button = document.querySelectorAll<HTMLButtonElement>(
       "#workspace nav button",
-    )[next];
+    )[pages.indexOf(sections[next])];
     transition(button, () => {
+      if (next !== "jobs") studio.send({ type: "edit" });
       setPage(next);
       setFilters(initial);
     });
@@ -174,7 +215,7 @@ function Dashboard() {
         {t("Reload")}
       </button>
     ) : live ? (
-      <button className="primary" onClick={() => navigate(4)}>
+      <button className="primary" onClick={() => navigate("settings")}>
         {t("Settings")}
       </button>
     ) : (
@@ -183,7 +224,7 @@ function Dashboard() {
       </button>
     );
   function content() {
-    if (page === 4)
+    if (page === "settings")
       return (
         <div className="settings-grid">
           <Connection config={config}>{!live && sourceSwitch}</Connection>
@@ -216,7 +257,7 @@ function Dashboard() {
                 : t("Live monitoring uses the saved connection.")}
             </p>
             {live && sourceSwitch}
-            <button className="primary" onClick={() => navigate(0)}>
+            <button className="primary" onClick={() => navigate("overview")}>
               {t("Open overview")}
               <ArrowRight size={15} />
             </button>
@@ -263,6 +304,30 @@ function Dashboard() {
           </section>
         </div>
       );
+    if (studioPage) {
+      if (live)
+        return (
+          <section className="panel studio empty" data-glass=".56">
+            <h2>{t("Live data")}</h2>
+            <p>
+              {t(
+                "The live connection is read-only. Open the demo to explore sample data and jobs.",
+              )}
+            </p>
+            <a
+              className="primary"
+              href={page === "data" ? "?source=mock#data" : "?source=mock#jobs"}
+            >
+              {t("Explore samples")}
+              <ArrowRight size={15} />
+            </a>
+          </section>
+        );
+      const actions = { studio, go: navigate };
+      if (page === "jobs") return <Setup {...actions} />;
+      if (page === "data") return <DataStudio {...actions} />;
+      return <Runs {...actions} />;
+    }
     if (live && config.loadFailed) return null;
     if (!s)
       return scenario === "loading" ? (
@@ -291,11 +356,11 @@ function Dashboard() {
       );
     const props = { s, go: navigate, open };
     switch (page) {
-      case 1:
+      case "applications":
         return <Applications {...props} filter={filters} set={setFilters} />;
-      case 2:
+      case "nodes":
         return <Nodes {...props} />;
-      case 3:
+      case "queues":
         return <Queues {...props} />;
       default:
         return <Overview {...props} span={span} setSpan={setSpan} />;
@@ -311,9 +376,9 @@ function Dashboard() {
             return (
               <button
                 key={i}
-                aria-current={page === i ? "page" : "false"}
+                aria-current={section === name ? "page" : "false"}
                 onClick={() => {
-                  if (page !== i) navigate(i);
+                  if (page !== navTargets[name]) navigate(navTargets[name]);
                 }}
               >
                 <Icon size={17} />
@@ -356,13 +421,18 @@ function Dashboard() {
           <div>
             <div className="cluster">
               <Layers size={16} />
-              {page === 4 ? "YarnPilot" : clusterName} <span>/</span>{" "}
-              {live ? t("Live data") : t("Mock data")}
-              {page !== 4 && sourceSwitch}
+              {page === "settings" || (!live && studioPage)
+                ? "YarnPilot"
+                : clusterName}{" "}
+              <span>/</span> {live ? t("Live data") : t("Mock data")}
+              {page !== "settings" && sourceSwitch}
             </div>
             <div className="headline">
               <h1>{title}</h1>
-              {page !== 4 && (
+              {!live && studioPage && (
+                <span className="badge blue">{t("Browser demo")}</span>
+              )}
+              {page !== "settings" && !studioPage && (
                 <label className={live ? "" : "switch"}>
                   <span
                     className={
@@ -394,7 +464,7 @@ function Dashboard() {
               )}
             </div>
           </div>
-          {page !== 4 && (
+          {page !== "settings" && !studioPage && (
             <div className="timestamp" data-glass=".18">
               <Clock size={16} />
               {s
@@ -404,7 +474,7 @@ function Dashboard() {
           )}
         </div>
         <Feedback config={config} />
-        {live && page !== 4 && profile && !reading.changed && (
+        {live && page !== "settings" && profile && !reading.changed && (
           <div className="live-meta">
             {identity && <code>Cluster ID · {identity}</code>}
             <a
@@ -419,7 +489,7 @@ function Dashboard() {
             )}
           </div>
         )}
-        {live && page !== 4 && s && reading.message && (
+        {live && page !== "settings" && s && reading.message && (
           <div role="alert" className="warning row">
             <span>
               {scenario === "stale"
@@ -433,10 +503,28 @@ function Dashboard() {
             {recover}
           </div>
         )}
-        {!live && scenario === "stale" && page !== 4 && (
-          <div role="alert" className="warning row">
-            {t("Three missed samples. Showing the last valid snapshot.")}
-            {recover}
+        {!live &&
+          !studioPage &&
+          scenario === "stale" &&
+          page !== "settings" && (
+            <div role="alert" className="warning row">
+              {t("Three missed samples. Showing the last valid snapshot.")}
+              {recover}
+            </div>
+          )}
+        {tabs.length > 0 && (
+          <div className="segments sub-pages" role="group" aria-label={title}>
+            {tabs.map(([id, label]) => (
+              <button
+                key={id}
+                aria-pressed={page === id}
+                onClick={() => {
+                  if (page !== id) navigate(id);
+                }}
+              >
+                {t(label)}
+              </button>
+            ))}
           </div>
         )}
         {content()}

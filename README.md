@@ -2,13 +2,15 @@
 
 **v0.1.0 已发布，支持只读实时监控。** [下载正式版](https://github.com/a3354547604-stack/YarnPilot/releases/tag/v0.1.0)。使用 Java 21 执行 `java -jar yarnpilot-0.1.0.jar`，打开 [本机设置页](http://127.0.0.1:8080/#settings)。
 
-也可按 [构建和运行说明](server/README.md) 启动服务，在设置中测试并保存 ResourceManager 地址。语言、主题和连接配置存入 SQLite，服务重启时重新检查已保存的地址。
+**本开发分支为 v0.2.0-alpha.1。** 按 [构建和运行说明](server/README.md) 启动后，打开 [作业中心](http://127.0.0.1:8080/?source=mock#jobs)，选择「通用词频统计 → 核对作业 → 开始演练」，核对 blue 为 2、green 为 1。也可以从「数据管理 → orders.csv → 每日订单汇总」进入，下载两天的汇总 CSV。五个模板使用浏览器内置样本，刷新清空演练记录。详见 [v0.2 计划](plans/v0.2/PLAN.md) 和 [验收记录](plans/v0.2/ACCEPTANCE.md)。
+
+在设置中测试并保存 ResourceManager 地址。语言、主题和连接配置存入 SQLite，服务重启时重新检查已保存的地址。
 
 实测环境见 [WSL Docker 演示集群](lab/README.md)。启动后点「查看实时监控」，或打开 [实时概览](http://127.0.0.1:8080/?source=live#overview)。保持页面开启，在仓库根目录的 WSL 终端执行 `bash lab/cluster.sh job`，观察 default 队列、两个工作节点和 WordCount 的资源变化。点击「打开原生 YARN」对照集群 ID 和应用 ID。
 
-本版使用单个已保存连接，最多显示 YARN 本次返回的 100 项应用。趋势仅保留当前页面会话近 30 分钟。真实集群的作业由外部 Hadoop 客户端提交。已测环境、异常恢复及限制见 [v0.1 验收记录](plans/v0.1/ACCEPTANCE.md)。
+实时监控使用单个已保存连接，最多显示 YARN 本次返回的 100 项应用。趋势仅保留当前页面会话近 30 分钟。真实集群的作业由外部 Hadoop 客户端提交。已测环境、异常恢复及限制见 [v0.1 验收记录](plans/v0.1/ACCEPTANCE.md)。
 
-仅演示监控交互时可使用 [离线预览](web/README.md)。先选「设置 → 队列积压 → 前往概览」，再点 production 查看等待应用。
+仅演示监控或样例作业时可使用 [离线预览](web/README.md)。先选「设置 → 队列积压 → 前往概览」，再点 production 查看等待应用。
 
 [山湖版界面预览](docs/design/index.html) 可在本地浏览器中打开。试着按住顶部选中项左右拖动，再点月亮切换明暗。右上角「玻璃调节」可以调整折射与光影。另见 [11 秒动效演示](docs/design/alpine-motion.mp4)、[浅色图](docs/design/alpine-day.png)、[深色图](docs/design/alpine-night.png) 和 [调节面板](docs/design/alpine-settings.png)。
 

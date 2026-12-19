@@ -236,6 +236,18 @@ test("只读采集、无权限、空集群与模拟切换互相隔离", async ({
     await expect(page.locator(".cluster")).toContainText("模拟数据");
     await expect(page.locator("main")).toContainText("production");
     await expect(page.locator(".live-meta")).toHaveCount(0);
+    await page.goto(base + "/?source=live#applications");
+    await expect(page.locator(".cluster")).toContainText("实时数据");
+    await expect(page.locator(".sub-pages")).toHaveCount(0);
+    await page.getByRole("button", { name: "数据管理", exact: true }).click();
+    await expect(page.locator("main")).toContainText("只读监控");
+    await expect(page.locator(".studio-list")).toHaveCount(0);
+    await page.goto(base + "/?source=live#jobs");
+    await expect(page.locator(".studio form")).toHaveCount(0);
+    await page.getByRole("link", { name: "进入样例演练" }).click();
+    await expect(page.locator(".cluster")).toContainText("模拟数据");
+    await expect(page.locator(".studio form")).toBeVisible();
+    await expect(page.locator(".live-meta")).toHaveCount(0);
   } finally {
     await stop();
     rm.close();
