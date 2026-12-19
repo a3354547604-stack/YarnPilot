@@ -1,5 +1,9 @@
 # 版本记录
 
+## v0.1-beta.1 · 真实连接
+
+新增 [WSL Docker 演示集群](lab/README.md) 与独立 WordCount 验证脚本。通过本机服务连接真实 ResourceManager，核对集群 ID 和节点注册。
+
 ## v0.1-alpha.3 · 本机服务与配置管理
 
 新增 [Spring Boot 本机服务](server/README.md)，使用 SQLite 持久化语言、主题与单个 ResourceManager 连接。设置页支持测试草稿、保存并检查、撤销修改和确认清除。重启重新检查已保存的地址。保留离线演示，监控数据仍为模拟样本。
