@@ -81,7 +81,12 @@ export function useLive(enabled: boolean, config: Config) {
   if (!profile && !config.loading)
     return {
       ...selectScenario("offline"),
+      changed: false,
       message: "Save a connection in Settings first." as const,
     };
-  return { ...current, message: current.error ? errors[current.error] : null };
+  return {
+    ...current,
+    changed: current.error === "SOURCE_CHANGED",
+    message: current.error ? errors[current.error] : null,
+  };
 }

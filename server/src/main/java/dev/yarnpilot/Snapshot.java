@@ -2,8 +2,10 @@ package dev.yarnpilot;
 
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.List;
 import java.util.Comparator;
+import java.util.List;
+import java.util.stream.Stream;
+
 import com.fasterxml.jackson.databind.JsonNode;
 
 record Snapshot(String source, Settings.Profile profile, String clusterId, Instant sampledAt,
@@ -19,7 +21,9 @@ record Snapshot(String source, Settings.Profile profile, String clusterId, Insta
                          JsonNode scheduler, JsonNode apps) {
         var m = metrics.path("clusterMetrics");
         var root = scheduler.at("/scheduler/schedulerInfo");
-        if (!m.isObject() || m.isEmpty() || !root.isObject() || root.isEmpty()) throw invalid();
+        if (!m.isObject() || !root.isObject() || root.isEmpty()) throw invalid();
+        if (Stream.of("activeNodes", "totalNodes", "appsRunning", "allocatedVirtualCores", "totalVirtualCores",
+                "allocatedMB", "totalMB").noneMatch(key -> count(m, key) != null)) throw invalid();
         var queues = new ArrayList<Queue>();
         collectQueues(root, queues, 0);
         var summary = new Summary(count(m, "activeNodes"), count(m, "totalNodes"), count(m, "appsRunning"),
@@ -40,7 +44,8 @@ record Snapshot(String source, Settings.Profile profile, String clusterId, Insta
             if ("FINISHED".equals(state) && List.of("SUCCEEDED", "FAILED", "KILLED").contains(String.valueOf(result)))
                 state = result;
             var progress = a.path("progress");
-            applications.add(new App(id, a.path("name").asText(id), text(a, "applicationType"), text(a, "queue"),
+            String name = text(a, "name");
+            applications.add(new App(id, name == null ? id : name, text(a, "applicationType"), text(a, "queue"),
                 state, result, count(a, "startedTime"), count(a, "elapsedTime"), count(a, "allocatedMB"), count(a, "allocatedVCores"),
                 progress.isNumber() && progress.asDouble() >= 0 && progress.asDouble() <= 100 ? progress.asDouble() : null));
         }
@@ -53,6 +58,7 @@ record Snapshot(String source, Settings.Profile profile, String clusterId, Insta
     private static void collectQueues(JsonNode parent, List<Queue> rows, int depth) {
         if (depth > 32) throw invalid();
         var children = parent.at("/queues/queue");
+        if (!children.isMissingNode() && !children.isNull() && !children.isArray()) throw invalid();
         if (children.isArray() && !children.isEmpty()) {
             for (var child : children) collectQueues(child, rows, depth + 1);
         } else if (depth > 0) {

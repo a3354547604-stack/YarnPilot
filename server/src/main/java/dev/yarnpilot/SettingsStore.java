@@ -96,7 +96,9 @@ final class SettingsStore {
     Profile save(Draft value) throws SQLException {
         try (var db = open(); var sql = db.prepareStatement("""
                 INSERT INTO cluster_profile(id,slot,name,rm_url) VALUES (?,1,?,?)
-                ON CONFLICT(slot) DO UPDATE SET name=excluded.name,rm_url=excluded.rm_url
+                ON CONFLICT(slot) DO UPDATE SET
+                    id=CASE WHEN rm_url=excluded.rm_url THEN id ELSE excluded.id END,
+                    name=excluded.name,rm_url=excluded.rm_url
                 RETURNING id
                 """)) {
             sql.setString(1, UUID.randomUUID().toString());

@@ -245,3 +245,11 @@ progress {
   max-height: 180px;
   overflow-y: auto;
 }
+.sample-note {
+  background: color-mix(in srgb, var(--paper) 84%, transparent);
+  padding: 8px 14px;
+  margin-bottom: 12px;
+  color: var(--ink);
+  font-size: 13px;
+  border-radius: 15px;
+}

@@ -8,11 +8,11 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
-import com.fasterxml.jackson.databind.JsonNode;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Component;
 
@@ -40,7 +40,8 @@ final class ResourceManager {
 
     Check check(Settings.Draft target) {
         try {
-            return new Check(Status.READABLE, Instant.now(), 200, timed(() -> id(target.url())));
+            String cluster = timed(() -> id(target.url()));
+            return new Check(Status.READABLE, Instant.now(), 200, cluster);
         } catch (Failure ex) {
             return ex.check;
         }

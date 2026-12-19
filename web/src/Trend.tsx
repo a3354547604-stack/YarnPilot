@@ -10,11 +10,15 @@ use([LineChart, TooltipComponent, GridComponent, SVGRenderer]);
 
 export function Trend({
   history,
+  cpu,
+  memory,
   showTable,
   span,
   setSpan,
 }: {
   history: Sample["history"];
+  cpu: number | null;
+  memory: number | null;
   showTable: (b: HTMLElement, rows: Sample["history"]) => void;
   span: number;
   setSpan: (n: number) => void;
@@ -22,6 +26,7 @@ export function Trend({
   const element = useRef<HTMLDivElement>(null);
   const api = useRef<ReturnType<typeof init> | null>(null);
   const selected = useRef(span);
+  const selectedAt = useRef<string | null>(null);
   const cutoff = Date.parse(history.at(-1)!.at) - span * 60000;
   const rows = history.filter((p) => Date.parse(p.at) >= cutoff);
   const end = rows.length - 1;
@@ -29,6 +34,7 @@ export function Trend({
   const last = rows.at(-1)!;
   function cursor(n: number) {
     const i = (selected.current = Math.max(0, Math.min(n, end)));
+    selectedAt.current = rows[i].at;
     api.current?.dispatchAction({
       type: "showTip",
       seriesIndex: 0,
@@ -59,7 +65,6 @@ export function Trend({
   }, []);
   useLayoutEffect(() => {
     motion.sync();
-    selected.current = end;
     const style = getComputedStyle(element.current!);
     const color = (name: string) => style.getPropertyValue("--" + name).trim();
     const axisLabel = {
@@ -110,7 +115,25 @@ export function Trend({
         areaStyle: { opacity: 0.085 },
       })),
     });
+    if (selectedAt.current && document.activeElement === element.current) {
+      const index = rows.findIndex((row) => row.at === selectedAt.current);
+      cursor(index < 0 ? 0 : index);
+    } else {
+      selected.current = end;
+      element.current?.setAttribute("aria-valuenow", String(end));
+      element.current?.removeAttribute("aria-valuetext");
+    }
   }, [history, span]);
+  function dismiss() {
+    selectedAt.current = null;
+    api.current?.dispatchAction({ type: "hideTip" });
+  }
+  const capacity = (name: string, total: number | null) =>
+    total
+      ? null
+      : name +
+        " · " +
+        t(total === 0 ? "Zero capacity" : "No capacity reported");
   return (
     <section className="chart panel" data-glass=".50">
       <div className="row">
@@ -143,6 +166,13 @@ export function Trend({
           <Table2 size={16} />
         </button>
       </div>
+      {(!cpu || !memory) && (
+        <small>
+          {[capacity("vCore", cpu), capacity(t("Memory"), memory)]
+            .filter(Boolean)
+            .join(" / ")}
+        </small>
+      )}
       <div
         id="plot"
         ref={element}
@@ -153,10 +183,9 @@ export function Trend({
         aria-valuemax={end}
         aria-valuenow={end}
         onFocus={() => cursor(end)}
-        onBlur={() => api.current?.dispatchAction({ type: "hideTip" })}
+        onBlur={dismiss}
         onKeyDown={(e) => {
-          if (e.key === "Escape")
-            api.current?.dispatchAction({ type: "hideTip" });
+          if (e.key === "Escape") dismiss();
           if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
             e.preventDefault();
             cursor(selected.current + (e.key === "ArrowLeft" ? -1 : 1));

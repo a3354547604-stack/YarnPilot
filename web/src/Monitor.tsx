@@ -291,6 +291,10 @@ export function Overview(
   const { s, go, open } = props;
   const { queues, used, cores, running, memory, cpu, activeNodes, totalNodes } =
     summarize(s);
+  const countsDiffer =
+    s.source === "live" &&
+    running != null &&
+    running !== s.applications.filter((app) => app.state === "RUNNING").length;
   const metrics = [
     [
       Server,
@@ -353,6 +357,8 @@ export function Overview(
       <div className="pair">
         <Trend
           history={s.history}
+          cpu={cpu}
+          memory={memory}
           span={props.span}
           setSpan={props.setSpan}
           showTable={(b, rows) => open(b, { rows })}
@@ -422,6 +428,13 @@ export function Overview(
           </div>
         </section>
       </div>
+      {countsDiffer && (
+        <p role="status" className="sample-note">
+          {t(
+            "YARN's running count can differ from the RUNNING list during transitions or beyond 100 applications.",
+          )}
+        </p>
+      )}
       <Applications {...props} compact />
     </>
   );

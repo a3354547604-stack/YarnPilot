@@ -1,5 +1,9 @@
 import i18n from "i18next";
 const zh = {
+  "YARN's running count can differ from the RUNNING list during transitions or beyond 100 applications.":
+    "作业状态变化期间，或应用超过 100 个时，YARN 汇总的运行数可能与列表中 RUNNING 的数量不同。",
+  "No capacity reported": "未上报总容量",
+  "Zero capacity": "总容量为零",
   "Live data": "实时数据",
   "Sampling gap": "采集中断时段",
   Killed: "已终止",

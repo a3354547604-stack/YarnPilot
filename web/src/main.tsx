@@ -169,8 +169,7 @@ function Dashboard() {
     </option>
   ));
   const recover =
-    live &&
-    reading.message === "The connection changed. Reload to continue." ? (
+    live && reading.changed ? (
       <button className="primary" onClick={() => location.reload()}>
         {t("Reload")}
       </button>
@@ -264,6 +263,7 @@ function Dashboard() {
           </section>
         </div>
       );
+    if (live && config.loadFailed) return null;
     if (!s)
       return scenario === "loading" ? (
         <div
@@ -283,7 +283,7 @@ function Dashboard() {
               ? t(reading.message)
               : t("Check the ResourceManager address and network.")}
           </p>
-          {live && profile && (
+          {live && profile && !reading.changed && (
             <p>{t("No new samples. Retrying every 5 seconds.")}</p>
           )}
           {recover}
@@ -404,7 +404,7 @@ function Dashboard() {
           )}
         </div>
         <Feedback config={config} />
-        {live && page !== 4 && profile && (
+        {live && page !== 4 && profile && !reading.changed && (
           <div className="live-meta">
             {identity && <code>Cluster ID · {identity}</code>}
             <a

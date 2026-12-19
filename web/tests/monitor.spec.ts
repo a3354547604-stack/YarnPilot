@@ -107,3 +107,152 @@ test("窄屏和桌面双语布局", async ({ page }) => {
     }
   }
 });
+
+test("加载、空闲、状态与队列组合筛选及返回", async ({ page }) => {
+  const menu = page.getByLabel("模拟场景");
+  await menu.selectOption("loading");
+  await expect(page.locator(".skeleton")).toBeVisible();
+  await expect(page.locator(".metrics")).toHaveCount(0);
+  await menu.selectOption("idle");
+  await expect(page.locator(".metricValue strong")).toHaveText([
+    "4",
+    "0",
+    "0",
+    "0",
+  ]);
+  await menu.selectOption("online");
+  await page.locator(".metric").nth(1).locator("button").click();
+  await expect(page.locator("main tbody tr")).toHaveCount(6);
+  const state = page.locator(".filters select").last();
+  const queue = page.locator(".filters select").first();
+  await expect(state).toHaveValue("RUNNING");
+  await queue.selectOption("default");
+  await expect(page.locator("main tbody")).toHaveCount(0);
+  await state.selectOption("FAILED");
+  await page.locator("main tbody .app").click();
+  await expect(page.locator("dialog")).toContainText("输入路径不存在");
+  await page.locator("dialog button").first().click();
+  await state.selectOption("SUCCEEDED");
+  await queue.selectOption("production");
+  await expect(page.locator("main tbody tr")).toHaveCount(1);
+  await page.goBack();
+  await expect(page.locator("h1")).toHaveText("集群概览");
+  await page.goForward();
+  await expect(page.locator("h1")).toHaveText("作业列表");
+});
+
+test("三个时间窗口、键盘边界与数据表一致", async ({ page }) => {
+  for (const minutes of [5, 15, 30]) {
+    await page
+      .getByRole("button", { name: minutes + "m", exact: true })
+      .click();
+    const plot = page.locator("#plot");
+    await plot.focus();
+    await plot.press("ArrowRight");
+    await expect(plot).toHaveAttribute("aria-valuenow", String(minutes));
+    await expect(plot).toHaveAttribute("aria-valuetext", /14:30:00/);
+    for (let i = 0; i <= minutes; i++) await plot.press("ArrowLeft");
+    await expect(plot).toHaveAttribute("aria-valuenow", "0");
+    const readout = await plot.getAttribute("aria-valuetext");
+    await plot.press("Escape");
+    await page.locator(".legend button").click();
+    const rows = page.locator("dialog tbody tr");
+    await expect(rows).toHaveCount(minutes + 1);
+    for (const value of await rows.first().locator("td").allTextContents())
+      expect(readout).toContain(value);
+    await page.keyboard.press("Escape");
+  }
+});
+
+test("玻璃四套预设、全部参数、刷新保留与默认值", async ({ page }) => {
+  const panel = page.locator("#inspector");
+  await page.locator("#tune").click();
+  const inputs = panel.locator("input");
+  await expect(inputs).toHaveCount(11);
+  await expect(panel.locator("small")).toHaveText(/WebGL 2/);
+  test.skip(await inputs.first().isDisabled(), "当前浏览器未启用 WebGL 2");
+  const presets = panel.locator(".presets button");
+  for (const i of [1, 2, 3, 0]) {
+    await presets.nth(i).click();
+    await expect(presets.nth(i)).toHaveAttribute("aria-pressed", "true");
+  }
+  const values = () =>
+    inputs.evaluateAll((fields) =>
+      fields.map((el) => {
+        const input = el as HTMLInputElement;
+        return input.type === "checkbox" ? input.checked : input.value;
+      }),
+    );
+  const original = await values();
+  for (let i = 0; i < 11; i++) {
+    const input = inputs.nth(i);
+    await input.press(
+      (await input.getAttribute("type")) === "checkbox" ? "Space" : "End",
+    );
+  }
+  const adjusted = await values();
+  adjusted.forEach((value, i) => expect(value).not.toBe(original[i]));
+  await page.reload();
+  await page.locator("#tune").click();
+  await expect(inputs.first()).toBeEnabled();
+  expect(await values()).toEqual(adjusted);
+  await panel.getByRole("button", { name: "恢复默认" }).click();
+  expect(await values()).toEqual(original);
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+});
+
+test("禁用 WebGL 2 后控件禁用且模拟监控仍可操作", async ({ page }) => {
+  await page.addInitScript(() => {
+    const proto = HTMLCanvasElement.prototype;
+    const original = proto.getContext;
+    Object.defineProperty(proto, "getContext", {
+      value: function (type: string, ...args: unknown[]) {
+        return type === "webgl2"
+          ? null
+          : Reflect.apply(original, this, [type, ...args]);
+      },
+    });
+  });
+  await page.reload();
+  await page.locator("#tune").click();
+  await expect(page.locator("#inspector small")).toContainText("磨砂回退");
+  await expect(page.locator("#inspector input:disabled")).toHaveCount(11);
+  await expect(page.locator(".presets button:disabled")).toHaveCount(4);
+  await page.keyboard.press("Escape");
+  await page.getByLabel("模拟场景").selectOption("pressure");
+  await expect(page.locator(".capacity")).toContainText("32 / 40");
+});
+
+test("无后端的 Vite 预览只显示离线入口，不发配置或采集请求", async ({
+  page,
+}) => {
+  const { preview } = await import("vite");
+  const saved = process.env.YARNPILOT_API;
+  delete process.env.YARNPILOT_API;
+  const calls: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/")) calls.push(r.url());
+  });
+  try {
+    const server = await preview({
+      preview: { host: "127.0.0.1", port: 0, open: false },
+    });
+    try {
+      const addr = server.httpServer.address();
+      if (!addr || typeof addr === "string")
+        throw Error("Test listener unavailable");
+      for (const route of ["/#settings", "/index.html?source=live#settings"]) {
+        await page.goto("http://127.0.0.1:" + addr.port + route);
+        await expect(page.locator(".connection .badge")).toHaveText("离线预览");
+        await expect(page.getByRole("alert")).toHaveCount(0);
+        await expect(page.locator(".cluster")).toContainText("模拟数据");
+      }
+      expect(calls).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  } finally {
+    if (saved !== undefined) process.env.YARNPILOT_API = saved;
+  }
+});

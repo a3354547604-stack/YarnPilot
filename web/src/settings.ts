@@ -39,6 +39,7 @@ interface Failure {
 }
 export const offline =
   location.protocol === "file:" ||
+  document.documentElement.hasAttribute("data-offline") ||
   (import.meta.env.DEV && !import.meta.env.HAS_DEV_API);
 const blank = { name: "", url: "" };
 

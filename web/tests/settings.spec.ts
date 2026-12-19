@@ -224,6 +224,8 @@ test("只读采集、无权限、空集群与模拟切换互相隔离", async ({
       "0",
     ]);
     await expect(page.locator(".legend b")).toHaveText(["—", "—"]);
+    await expect(page.locator(".chart")).toContainText("未上报总容量");
+    await expect(page.locator(".chart")).toContainText("总容量为零");
     await expect(page.locator(".queueList")).toContainText("未提供叶队列数据");
     await expect(page.locator(".listing")).toContainText("暂无应用");
     await expect(page.locator("main")).not.toContainText(
@@ -234,6 +236,109 @@ test("只读采集、无权限、空集群与模拟切换互相隔离", async ({
     await expect(page.locator(".cluster")).toContainText("模拟数据");
     await expect(page.locator("main")).toContainText("production");
     await expect(page.locator(".live-meta")).toHaveCount(0);
+  } finally {
+    await stop();
+    rm.close();
+    await removeTestDir(data, { recursive: true, force: true });
+  }
+});
+
+test("运行状态差异、连续三次掉线、恢复、换地址与旧页面隔离", async ({
+  page,
+}) => {
+  test.setTimeout(75000);
+  const data = await mkdtemp(join(tmpdir(), "yarnpilot-recovery-"));
+  const errors: string[] = [];
+  page.on("pageerror", (err) => errors.push(err.message));
+  let dropped = false;
+  const payloads: Record<string, unknown> = {
+    info: { clusterInfo: { id: 12345678 } },
+    metrics: {
+      clusterMetrics: {
+        totalNodes: 1,
+        activeNodes: 1,
+        appsRunning: 1,
+        totalMB: 4096,
+        allocatedMB: 512,
+        totalVirtualCores: 4,
+        allocatedVirtualCores: 1,
+      },
+    },
+    nodes: {
+      nodes: { node: [{ nodeHostName: "test-worker", state: "RUNNING" }] },
+    },
+    scheduler: { scheduler: { schedulerInfo: { type: "test" } } },
+    "apps?limit=100": {
+      apps: {
+        app: [
+          {
+            id: "application_12345678_0001",
+            name: "test",
+            state: "FINISHED",
+            finalStatus: "SUCCEEDED",
+          },
+        ],
+      },
+    },
+  };
+  const rm = createServer((req, res) => {
+    const key = req.url?.replace("/ws/v1/cluster/", "") ?? "";
+    if (dropped) res.writeHead(503).end();
+    else if (Object.hasOwn(payloads, key))
+      res
+        .writeHead(200, { "Content-Type": "application/json" })
+        .end(JSON.stringify(payloads[key]));
+    else res.writeHead(404).end();
+  });
+  try {
+    rm.listen(0, "127.0.0.1");
+    await once(rm, "listening");
+    const addr = rm.address();
+    if (!addr || typeof addr === "string")
+      throw Error("Test listener unavailable");
+    const base = await start(data);
+    const save = async (url: string) =>
+      await page.request.put(base + "/api/v1/settings/connection", {
+        headers: { "X-YarnPilot": "1" },
+        data: { name: "实验连接", url },
+      });
+    expect((await save("http://127.0.0.1:" + addr.port)).ok()).toBeTruthy();
+    await page.goto(base + "/?source=live#overview");
+    const stamp = page.locator(".timestamp");
+    await expect(page.locator(".sample-note")).toContainText("RUNNING");
+    const plot = page.locator("#plot");
+    await plot.focus();
+    const first = await plot.getAttribute("aria-valuetext");
+    await expect(plot).toHaveAttribute("aria-valuemax", "1", { timeout: 8500 });
+    await expect(plot).toHaveAttribute("aria-valuenow", "0");
+    expect(await plot.getAttribute("aria-valuetext")).toEqual(first);
+    await plot.press("ArrowRight");
+    expect(await plot.getAttribute("aria-valuetext")).not.toEqual(first);
+    const last = await stamp.innerText();
+    dropped = true;
+    const alert = page.getByRole("alert");
+    for (const expected of ["1/3", "2/3", "连续 3 次"]) {
+      await expect(alert).toContainText(expected, { timeout: 8500 });
+      await expect(stamp).toHaveText(last);
+      await expect(page.locator(".cluster")).toContainText("实时数据");
+    }
+    dropped = false;
+    await expect(alert).toHaveCount(0, { timeout: 8500 });
+    await expect(stamp).not.toHaveText(last);
+    await page.locator(".legend button").click();
+    await expect(page.locator("dialog")).toContainText("采集中断时段");
+    await page.keyboard.press("Escape");
+    await page.locator("main .app").first().click();
+    await expect(page.locator("dialog")).toContainText("application_12345678");
+    const replacement = await save(base);
+    expect((await replacement.json()).check.status).toBe("HTTP_ERROR");
+    await expect(alert).toContainText("连接已变更", { timeout: 8500 });
+    await expect(page.locator("dialog")).toBeHidden();
+    await expect(page.locator(".metrics,.live-meta")).toHaveCount(0);
+    await page.getByRole("button", { name: "刷新页面" }).click();
+    await expect(alert).toContainText("服务返回异常");
+    await expect(page.locator("main")).not.toContainText("12345678");
+    expect(errors).toEqual([]);
   } finally {
     await stop();
     rm.close();
