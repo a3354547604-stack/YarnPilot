@@ -144,12 +144,12 @@ class SettingsTest {
         var probe = new ResourceManager(mapper);
         rm.start();
         try {
-            var controller = new SettingsController(store, probe);
+            var controller = new SettingsController(store, probe, new WorkStore(temp,mapper));
             assertEquals(ResourceManager.Status.TIMEOUT, controller.save(draft).check().status());
         } finally {
             rm.stop(0);
         }
-        var restored = new SettingsController(new SettingsStore(temp), probe).settings();
+        var restored = new SettingsController(new SettingsStore(temp), probe, new WorkStore(temp,mapper)).settings();
         assertEquals(draft.url(), restored.connection().url());
         assertEquals(ResourceManager.Status.UNREACHABLE, restored.check().status());
     }

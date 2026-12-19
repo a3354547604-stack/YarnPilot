@@ -27,6 +27,7 @@ export async function api<T>(
   method = "GET",
   body?: unknown,
   client?: Binding,
+  key?: string,
 ): Promise<T> {
   const response = await fetch("/api/v1/work" + path, {
     method,
@@ -35,6 +36,7 @@ export async function api<T>(
       "X-YarnPilot": "1",
       "Content-Type": "application/json",
       ...(client && { "X-YarnPilot-Client": client.checked }),
+      ...(key && { "Idempotency-Key": key }),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(75000),
@@ -46,6 +48,25 @@ export async function api<T>(
 export function problem(error: unknown) {
   const code = error instanceof Error ? error.message : "";
   const hints: Record<string, [string, string]> = {
+    BAD_PLAN: [
+      "请选择 2 至 4 个不同模板，核对关键作业和并发上限。",
+      "Choose 2–4 distinct jobs and check the priority job and limit.",
+    ],
+    BAD_QUEUE: ["请检查队列名称。", "Check the queue name."],
+    EXPERIMENT_ACTIVE: [
+      "已有实验运行中，结束后可启动下一组。",
+      "Wait for the active experiment to finish.",
+    ],
+    KEY_REUSED: [
+      "此编号已用于其他方案，请重新创建。",
+      "This ID is in use. Create a new plan.",
+    ],
+    PLAN_MISSING: [
+      "当前连接下找不到此实验，请检查链接和连接。",
+      "Check the link and active connection.",
+    ],
+    NOT_STARTED: ["实验尚未启动。", "This experiment has not started."],
+    OUTPUT_MISMATCH: ["两轮输出不同。", "Outputs differ across rounds."],
     BAD_NAME: [
       "检查名称长度，文件名以文字、数字、下划线或短横线开头。",
       "Check name length and file name characters.",

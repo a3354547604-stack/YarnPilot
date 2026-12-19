@@ -301,8 +301,12 @@ export function LiveSetup({ binding, work, go }: Actions) {
     </div>
   );
 }
-function stateLabel(state: string) {
+export function stateLabel(state: string) {
   const names: Record<string, string> = {
+    PENDING: "未提交",
+    READY: "待确认",
+    INCOMPLETE: "未完成",
+    DRAINING: "等待在途作业结束",
     QUEUED: "待提交",
     SUBMITTING: "提交中",
     WAITING: "集群等待",

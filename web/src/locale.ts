@@ -5,6 +5,8 @@ const zh = {
   Resources: "资源监控",
   "YARN apps": "YARN 应用",
   "My jobs": "我的作业",
+  Experiments: "性能实验",
+  "Stop the experiment or wait for it to finish.": "请先停止实验或等待实验结束。",
   Templates: "作业模板",
   "Browser demo": "浏览器演练",
   "Sample datasets": "样例数据集",

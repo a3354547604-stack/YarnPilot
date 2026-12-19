@@ -1,4 +1,6 @@
-# YarnPilot 本机服务 · v0.2.0
+# YarnPilot 本机服务 · v0.3.0-alpha.1
+
+在同一进程运行[实验调度器](../docs/architecture/04-系统架构设计.md)，持久化至原作业数据库。每个数据目录同时只启动一个进程。降级前等待所有实验结束，详见[使用指南](QUICKSTART.md)。
 
 Spring Boot 服务同时提供前端页面、偏好设置、SQLite 连接档案和 ResourceManager 只读检查与实时采集。另提供 [作业 API](../docs/architecture/06-API接口文档.md)。实时模式下，启用作业客户端后可执行真实作业与数据管理。浏览器直接打开 web/dist/index.html 时仅运行离线预览。
 

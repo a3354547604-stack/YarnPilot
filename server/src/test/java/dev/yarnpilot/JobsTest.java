@@ -193,4 +193,167 @@ class JobsTest {
         assertThrows(WorkError.class,()->new PilotClient.Target("ssh","client",22,"pilot","../test","/user/test",url).validate());
         assertThrows(WorkError.class,()->jobs.review(new Jobs.Draft("x","wordcount","id","default;echo")));
     }
+
+    Experiments experimentService;
+    final String token="d".repeat(32);
+    final String checked=binding.checked().toString();
+
+    Experiments.Spec prepareExperiment() {
+        doReturn(Optional.of(binding)).when(space).client();
+        var tasks=new ArrayList<Experiments.Choice>();
+        for(var template: List.of("wordcount","keywords","daily")) {
+            var id=Datasets.id();
+            var data=new Datasets.Data(id,binding.scope(),template+".txt",Samples.FORMATS.get(template),1,
+                "a".repeat(64),9,1,null,"upload",Map.of(template,
+                  new Samples.Expected(0,1,0,List.of("apple\t1"))),Instant.now(),false);
+            when(datasets.get(binding,id)).thenReturn(data);
+            when(datasets.operation(eq(binding),eq("validate"),eq(data),anyString(),isNull())).thenReturn("OK");
+            tasks.add(new Experiments.Choice(template,id));
+        }
+        when(client.execute(eq(target),anyString(),eq(60))).thenReturn("OK");
+        experimentService=new Experiments(jobs,space,datasets,store);
+        return new Experiments.Spec("course","default",List.copyOf(tasks),"daily",2);
+    }
+
+    void finishTask(int round, int index, String row) throws Exception {
+        var task=experimentService.detail(token).rounds().get(round).tasks().get(index);
+        String id=task.runId();
+        assertNotNull(id);
+        jobs.reconcile(id);
+        response(id,task.template().equals("daily")?2:1,row);
+        jobs.reconcile(id);
+        experimentService.tick();
+    }
+
+    @Test void plansAreImmutableAndStartingTwiceKeepsOneBatch() {
+        var spec=prepareExperiment();
+        var first=experimentService.save(token,checked,spec);
+        assertEquals(first,experimentService.save(token,checked,spec));
+        assertTrue(jobs.list().isEmpty());
+        var changed=new Experiments.Spec("changed","default",spec.tasks(),"daily",2);
+        assertThrows(WorkError.class,()->experimentService.save(token,checked,changed));
+        var next=Datasets.id();
+        experimentService.save(next,checked,changed);
+        experimentService.start(token);
+        assertThrows(WorkError.class,()->experimentService.start(next));
+        assertThrows(WorkError.class,store::requireIdle);
+        assertEquals(3,store.list("reference",String.class).size());
+        experimentService.tick();
+        experimentService.start(token);
+        experimentService.tick();
+        assertEquals(1,jobs.list().size());
+        assertEquals("CANCELLED",experimentService.stop(token).state());
+        assertEquals("CANCELLED",experimentService.stop(token).state());
+        assertEquals("CANCELLED",jobs.list().getFirst().state());
+        assertNull(experimentService.detail(token).speedup());
+        assertDoesNotThrow(store::requireIdle);
+        verifyNoInteractions(client);
+    }
+
+    @Test void serialThenBoundedParallelRecoversFromPersistedSlots() throws Exception {
+        var spec=prepareExperiment();
+        experimentService.save(token,checked,spec);
+        experimentService.start(token);
+        experimentService.tick();
+        finishTask(0,0,"apple\t1");
+        jobs=new Jobs(space,datasets,store);
+        experimentService=new Experiments(jobs,space,datasets,store);
+        experimentService.tick();
+        assertEquals(2,jobs.list().size());
+        finishTask(0,1,"apple\t1");
+        assertEquals(3,jobs.list().size());
+        finishTask(0,2,"apple\t1");
+        assertEquals(5,jobs.list().size());
+        finishTask(1,1,"apple\t1");
+        assertEquals(6,jobs.list().size());
+        finishTask(1,0,"apple\t1");
+        finishTask(1,2,"apple\t1");
+        var result=experimentService.detail(token);
+        assertEquals("SUCCEEDED",result.state());
+        var a=result.rounds().getFirst();
+        var b=result.rounds().getLast();
+        assertEquals(2,b.tasks().getLast().apps().size());
+        assertEquals(a.elapsedMs(),a.criticalMs());
+        assertEquals((double)a.elapsedMs()/b.elapsedMs(),result.speedup());
+        assertEquals(1.0-(double)b.elapsedMs()/a.elapsedMs(),result.reduction());
+        assertEquals(6,jobs.list().stream().map(r->r.plan().output()).distinct().count());
+        for(int i=1;i<3;i++) assertTrue(a.tasks().get(i).submitted()>=a.tasks().get(i-1).ended());
+        assertEquals(result,experimentService.start(token));
+        verify(client,times(6)).execute(eq(target),anyString(),eq(60));
+    }
+
+    @Test void failedSerialStopsNewSlotsAndIncompleteHasNoSpeedup() throws Exception {
+        var spec=prepareExperiment();
+        experimentService.save(token,checked,spec);
+        experimentService.start(token);
+        experimentService.tick();
+        finishTask(0,0,"apple\t2");
+        experimentService.tick();
+        var result=experimentService.detail(token);
+        assertEquals("INCOMPLETE",result.state());
+        assertNull(result.speedup());
+        assertEquals("OUTPUT_MISMATCH",result.issue());
+        assertEquals(1,jobs.list().size());
+        assertDoesNotThrow(store::requireIdle);
+    }
+
+    @Test void failedParallelJobWaitsForSiblingAndSkipsRemainingSlots() throws Exception {
+        experimentServicePlanWithDailyFirst();
+        for(int i=0;i<3;i++) finishTask(0,i,"apple\t1");
+        var a=experimentService.detail(token).rounds().getFirst();
+        assertEquals(a.tasks().getFirst().ended()-a.start(),a.criticalMs());
+        finishTask(1,0,"apple\t2");
+        var waiting=experimentService.detail(token);
+        assertEquals("DRAINING",waiting.state());
+        assertNull(waiting.rounds().getLast().criticalMs());
+        assertThrows(WorkError.class,store::requireIdle);
+        finishTask(1,1,"apple\t1");
+        var result=experimentService.detail(token);
+        assertEquals("INCOMPLETE",result.state());
+        assertNull(result.speedup());
+        assertNull(result.rounds().getLast().tasks().getLast().runId());
+        assertEquals(5,jobs.list().size());
+        assertDoesNotThrow(store::requireIdle);
+    }
+
+    private void experimentServicePlanWithDailyFirst() {
+        var spec=prepareExperiment();
+        var reordered=new Experiments.Spec(spec.name(),spec.queue(),spec.tasks().reversed(),"daily",2);
+        experimentService.save(token,checked,reordered);
+        experimentService.start(token);
+        experimentService.tick();
+    }
+
+    @Test void stoppingAnInFlightJobWaitsForTheClient() throws Exception {
+        var spec=prepareExperiment();
+        experimentService.save(token,checked,spec);
+        experimentService.start(token);
+        experimentService.tick();
+        String id=jobs.list().getFirst().plan().id();
+        jobs.reconcile(id);
+        assertEquals("STOPPING",experimentService.stop(token).state());
+        assertTrue(jobs.find(id).stopping());
+        jobs=new Jobs(space,datasets,store);
+        experimentService=new Experiments(jobs,space,datasets,store);
+        response(id,0,"");
+        doReturn("STOPPED 0").when(client).execute(eq(target),contains("cancel=yes"),eq(18));
+        jobs.reconcile(id);
+        experimentService.tick();
+        assertEquals("CANCELLED",experimentService.detail(token).state());
+        assertEquals(1,jobs.list().size());
+        verify(client,times(1)).execute(eq(target),anyString(),eq(60));
+    }
+
+    @Test void experimentRejectsInvalidLimitsAndStaleBindings() {
+        var spec=prepareExperiment();
+        assertThrows(WorkError.class,()->experimentService.save(token,checked,
+            new Experiments.Spec("bad","default",spec.tasks(),"daily",4)));
+        assertThrows(WorkError.class,()->experimentService.save(token,checked,
+            new Experiments.Spec("bad","default",spec.tasks(),"missing",2)));
+        assertThrows(WorkError.class,()->experimentService.save(token,"stale",spec));
+        experimentService.save(token,checked,spec);
+        doReturn(Optional.empty()).when(space).client();
+        assertThrows(WorkError.class,()->experimentService.start(token));
+        assertTrue(jobs.list().isEmpty());
+    }
 }

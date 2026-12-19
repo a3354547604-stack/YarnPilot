@@ -81,7 +81,11 @@ final class WorkSpace {
         Binding binding = test(target);
         check(binding.ready(), "NOT_READY");
         verify(binding);
-        store.save("binding", "active", binding);
+        synchronized(store) {
+            store.requireIdle();
+            check(profile().id().equals(binding.profile()), "SOURCE_CHANGED");
+            store.save("binding", "active", binding);
+        }
         return binding;
     }
 }

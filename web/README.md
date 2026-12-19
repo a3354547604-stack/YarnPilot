@@ -1,4 +1,6 @@
-# YarnPilot Web · v0.2.0
+# YarnPilot Web · v0.3.0-alpha.1
+
+启用作业客户端后进入[性能实验](http://127.0.0.1:8080/?source=live#experiments)。保存方案只读取并核对输入，确认启动才真实提交。历史详情使用 `?source=live&experiment=编号#experiments`。浏览器演练不生成性能结果。运行 `npm run test:settings` 时用隔离的浏览器响应验证复核、停止、刷新和复制。
 
 实时监控、连接管理与配置持久化需要启动 [本机服务](../server/README.md)。前端使用 React、TypeScript、Vite、Tailwind CSS、i18next 和 ECharts，沿用 [山湖设计](../docs/design/07-UI设计规范.md) 的本地字体、壁纸、样式与动效。请保留仓库里的 docs/design 目录。
 

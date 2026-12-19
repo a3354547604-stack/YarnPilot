@@ -48,10 +48,16 @@ final class Jobs {
 
     @PostMapping("/reviews")
     Review review(@RequestBody Draft draft) {
+        var review=prepare(draft,space.require());
+        drafts.put(review.id,review);
+        return review;
+    }
+
+    // Experiment reviews are private: only the scheduler may enqueue their slots.
+    Review prepare(Draft draft, Binding b) {
         check(draft.name!=null && !draft.name.isBlank() && draft.name.length()<=64 &&
             draft.name.chars().noneMatch(Character::isISOControl),"BAD_NAME");
         check(draft.queue!=null && draft.queue.matches("[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}"),"BAD_QUEUE");
-        var b=space.require();
         Data data=datasets.get(b,draft.input);
         check(draft.template!=null && data.kind().equals(Samples.FORMATS.get(draft.template)), "BAD_FORMAT");
         if ("daily".equals(draft.template)) check("yes".equals(b.info().get("hive")),"NO_HIVE");
@@ -61,9 +67,7 @@ final class Jobs {
             Samples.expected(data.kind(),new String(datasets.read(b,data),UTF_8)).get(draft.template) :
             data.expected().get(draft.template);
         check(expected!=null && !expected.lines().isEmpty(),"INVALID_INPUT");
-        Review review=new Review(id,draft,data,b,b.target().root()+"/runs/"+id+"/output",expected,Instant.now().plusSeconds(600));
-        drafts.put(id,review);
-        return review;
+        return new Review(id,draft,data,b,b.target().root()+"/runs/"+id+"/output",expected,Instant.now().plusSeconds(600));
     }
 
     private synchronized Run record(Run r) {
@@ -84,12 +88,21 @@ final class Jobs {
             check(plan!=null && plan.expires.isAfter(Instant.now()),"REVIEW_EXPIRED");
             check(plan.binding.equals(space.require()),"SOURCE_CHANGED");
             datasets.get(plan.binding,plan.data.id());
-            var accepted=new Run(plan,"QUEUED",false,Instant.now(),null,List.of(),"","",List.of());
-            store.accept(id,plan.data.id(),accepted);
-            runs.put(id,accepted);
+            var accepted=enqueue(plan);
             drafts.remove(id);
             return accepted;
         }
+    }
+
+    Run find(String id) { return runs.get(id); }
+
+    synchronized Run enqueue(Review plan) {
+        var existing=runs.get(plan.id);
+        if (existing!=null) return existing;
+        var accepted=new Run(plan,"QUEUED",false,Instant.now(),null,List.of(),"","",List.of());
+        store.accept(plan.id,plan.data.id(),accepted);
+        runs.put(plan.id,accepted);
+        return accepted;
     }
 
     @GetMapping("/runs")

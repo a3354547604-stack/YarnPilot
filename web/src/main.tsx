@@ -27,6 +27,7 @@ import { scenarios, selectScenario, tick, time, type Scenario } from "./model";
 import { pages, t, i18n, scenariosText } from "./locale";
 import { Glass, inspector, toggleGlass } from "./Glass";
 import { LiveSetup, LiveRuns, useJobs } from "./LiveJobs";
+import { Experiments } from "./Experiments";
 import { LiveData, useBinding } from "./LiveData";
 import { Client } from "./Client";
 import { Connection, Feedback } from "./Connection";
@@ -53,6 +54,7 @@ const sections = {
   applications: "Jobs",
   jobs: "Jobs",
   runs: "Jobs",
+  experiments: "Jobs",
   data: "Data",
   nodes: "Resources",
   queues: "Resources",
@@ -69,6 +71,7 @@ const navTargets: Record<(typeof pages)[number], Route> = {
 const jobTabs = [
   ["jobs", "Templates"],
   ["runs", "My jobs"],
+  ["experiments", "Experiments"],
   ["applications", "YARN apps"],
 ] as const;
 const resourceTabs = [
@@ -137,12 +140,18 @@ function Dashboard() {
   const { binding, setBinding } = useBinding(live ? profile?.id : undefined);
   const work = useJobs();
   const section = sections[page];
-  const studioPage = page === "jobs" || page === "data" || page === "runs";
+  const studioPage =
+    page === "jobs" ||
+    page === "data" ||
+    page === "runs" ||
+    page === "experiments";
   const tabs =
     section === "Resources"
       ? resourceTabs
       : section === "Jobs" && (!live || binding)
-        ? jobTabs
+        ? live
+          ? jobTabs
+          : jobTabs.filter(([id]) => id !== "experiments")
         : [];
   const title = t(section === "Overview" ? "Cluster overview" : section);
   useEffect(() => {
@@ -191,6 +200,7 @@ function Dashboard() {
     if (push) {
       const url = new URL(location.href);
       if (next !== "runs") url.searchParams.delete("run");
+      if (next !== "experiments") url.searchParams.delete("experiment");
       url.hash = next;
       history.pushState(initial, "", url);
     } else if (next === "runs") {
@@ -333,6 +343,8 @@ function Dashboard() {
             />
           );
         if (page === "jobs") return <LiveSetup {...props} />;
+        if (page === "experiments")
+          return <Experiments key={binding.checked} binding={binding} />;
         return <LiveRuns {...props} />;
       }
       if (live)
@@ -354,6 +366,15 @@ function Dashboard() {
             >
               {t("Explore samples")}
               <ArrowRight size={15} />
+            </a>
+          </section>
+        );
+      if (page === "experiments")
+        return (
+          <section className="panel studio empty" data-glass=".56">
+            <h2>{t("Experiments")}</h2>
+            <a className="more" href="?source=live#experiments">
+              {t("Live data")} <ArrowRight size={15} />
             </a>
           </section>
         );

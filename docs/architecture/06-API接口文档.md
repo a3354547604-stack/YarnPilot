@@ -1,5 +1,38 @@
 # 06 API 接口文档
 
+## v0.3.0-alpha.1 性能实验
+
+路径相对于 `/api/v1/work/experiments`。同源写请求携带 `X-YarnPilot: 1`。页面在实验活动期间约每 2 秒读取历史，其他时间约每 9 秒刷新。后文的独立实验资源、事件流和报告接口属于后续设计。
+
+| 方法 | 路径 | 行为 |
+|---|---|---|
+| GET | 根路径 | 当前连接所有方案及其结果，按创建时间倒序 |
+| GET | `/{id}` | 读取一份方案和最新运行状态 |
+| POST | `/plans` | 复核并保存方案，返回 200。请求头 `Idempotency-Key` 为新建的 32 位小写十六进制编号，`X-YarnPilot-Client` 原样使用 `GET /api/v1/work/client` 的 checked |
+| POST | `/{id}/start` | 无请求体。确认启动返回 202。按方案编号幂等，已启动或已结束时返回原实验 |
+| POST | `/{id}/stop` | 无请求体。持久化停止并返回 200，重复停止返回最新状态。仍有在途作业时需继续读取，直至确认终态 |
+
+保存请求示例如下。input 使用实际数据管理接口返回的输入版本 ID。
+
+```json
+{
+  "name": "订单日报对照",
+  "queue": "default",
+  "tasks": [
+    { "template": "sales", "input": "<orders-id>" },
+    { "template": "daily", "input": "<orders-id>" }
+  ],
+  "critical": "daily",
+  "limit": 2
+}
+```
+
+名称 1 至 40 个字符，模板 2 至 4 个且不重复，关键作业必须在列表中，并发上限 2 至模板数。相同键、请求和客户端返回同一实验，内容改变返回 `KEY_REUSED`。业务冲突为 HTTP 409，另有 `BAD_PLAN`、`PLAN_MISSING`、`SOURCE_CHANGED`、`EXPERIMENT_ACTIVE`、`NOT_STARTED` 和原有作业错误。实验运行时换连接地址、清除连接或重新保存客户端也会返回 `EXPERIMENT_ACTIVE`。
+
+返回对象包含 id、spec、created、started、ended、state、issue、mode、actor、cluster、root、checked、rounds、speedup、reduction。外层时间为 ISO 8601。rounds 按串行、并发排列，每轮有 limit、start、end、elapsedMs、criticalMs、tasks。每项有 template、file、version、sha、rows、runId、state、issue、submitted、ended、apps。轮次和任务时间点为 Unix 毫秒，耗时单位为毫秒。apps 沿用作业的原生应用字段。未投递任务为 PENDING，缺失的时间和不可计算的对比值返回 null。
+
+加速比 speedup 为串行耗时除以并发耗时。reduction 为 1 减去并发耗时与串行耗时之比，负值表示更慢。关键作业交付时间从该轮起点算至关键作业成功结束。输出不符或未成功结束的实验不会给出加速比。
+
 ## v0.2.0 作业接口
 
 下表路径相对于 `/api/v1/work`。同源 JSON 写请求携带 `X-YarnPilot: 1`。文件下载返回二进制。v0.2.0 只提供当前连接的工作区和列表，不使用后文规划的游标或事件流。

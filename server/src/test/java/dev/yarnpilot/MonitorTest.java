@@ -29,7 +29,7 @@ class MonitorTest {
     @BeforeEach
     void start() throws Exception {
         var rm = new ResourceManager(new ObjectMapper());
-        settings = new SettingsController(new SettingsStore(temp), rm);
+        settings = new SettingsController(new SettingsStore(temp), rm, new WorkStore(temp, new ObjectMapper()));
         monitor = new MonitorController(settings, rm);
         replies.put("info", "{\"clusterInfo\":{\"id\":101}}");
         replies.put("metrics", "{\"clusterMetrics\":{\"appsRunning\":0,\"totalMB\":4096}}");

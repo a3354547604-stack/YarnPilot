@@ -454,6 +454,131 @@ test("模拟两条运行记录，核对筛选、空结果、失效链接和停�
   }
 });
 
+test("双轮实验先核对后提交，重复刷新不重启，停止后无加速比", async ({
+  page,
+}) => {
+  const data = await mkdtemp(join(tmpdir(), "yarnpilot-experiments-"));
+  const profile = { id: "fixture", name: "测试连接", url: "http://rm.invalid" };
+  const binding = {
+    profile: profile.id,
+    checked: "2026-01-01T00:00:00Z",
+    target: { mode: "local", root: "/test" },
+    actor: "pilot",
+    cluster: "123",
+    url: profile.url,
+  };
+  const inputs = ["words", "search", "logs", "orders"].map((kind) => ({
+    kind,
+    id: kind,
+    name: kind + ".txt",
+    version: 1,
+    sha: "f".repeat(64),
+    rows: 8,
+  }));
+  const writes: string[] = [];
+  let record: Record<string, unknown> | undefined;
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  try {
+    const base = await start(data);
+    await page.route("**/api/v1/**", (route) => {
+      const req = route.request(),
+        path = new URL(req.url()).pathname;
+      const reply = (json: unknown) => route.fulfill({ json });
+      if (req.method() !== "GET") writes.push(path.split("/").at(-1)!);
+      if (path.endsWith("/settings"))
+        return reply({
+          connection: profile,
+          check: null,
+          preferences: { language: "zh", theme: "light" },
+        });
+      if (path.endsWith("/work/client")) return reply(binding);
+      if (path.endsWith("/work/data")) return reply(inputs);
+      if (path.endsWith("/experiments")) return reply(record ? [record] : []);
+      if (path.endsWith("/plans")) {
+        const id = req.headers()["idempotency-key"];
+        expect(id).toMatch(/^[a-f0-9]{32}$/);
+        expect(req.headers()["x-yarnpilot-client"]).toEqual(binding.checked);
+        const spec = req.postDataJSON();
+        const tasks = spec.tasks.map(
+          ({ template, input }: { template: string; input: string }) => ({
+            template,
+            file: input + ".txt",
+            version: 1,
+            sha: "fixture",
+            rows: 8,
+            apps: [],
+            state: "PENDING",
+            submitted: null,
+            ended: null,
+            runId: null,
+          }),
+        );
+        record = {
+          ...binding,
+          id,
+          spec,
+          created: binding.checked,
+          started: null,
+          ended: null,
+          state: "READY",
+          mode: "local",
+          root: "/test",
+          rounds: [1, spec.limit].map((limit) => ({
+            limit,
+            start: null,
+            end: null,
+            elapsedMs: null,
+            criticalMs: null,
+            tasks,
+          })),
+          speedup: null,
+          reduction: null,
+        };
+        return reply(record);
+      }
+      if (path.endsWith("/start"))
+        return reply(
+          (record = { ...record, started: binding.checked, state: "RUNNING" }),
+        );
+      if (path.endsWith("/stop"))
+        return reply(
+          (record = { ...record, ended: binding.checked, state: "CANCELLED" }),
+        );
+      return route.fulfill({ status: 503, json: { code: "UNREACHABLE" } });
+    });
+    await page.goto(base + "/?source=live#experiments");
+    await button("新建实验").click();
+    await expect(page.locator(".exp-line")).toHaveCount(4);
+    await page.getByRole("checkbox", { name: "访问日志分析" }).uncheck();
+    await button("上移 每日订单汇总").click();
+    await expect(page.locator(".exp-line").nth(1)).toContainText(
+      "每日订单汇总",
+    );
+    await button("保存并核对").click();
+    await expect(button("确认启动 · 6 个作业")).toBeEnabled();
+    expect(writes).toEqual(["plans"]);
+    await page.reload();
+    await button("确认启动 · 6 个作业").click();
+    await button("停止实验").click();
+    await button("返回").click();
+    await page.reload();
+    await button("停止实验").click();
+    expect(writes).toEqual(["plans", "start"]);
+    await button("确认停止").click();
+    await expect(page.locator(".experiments .badge")).toHaveText("已取消");
+    await expect(page.locator(".exp-metrics strong").nth(2)).toHaveText("—");
+    await button("按此方案新建").click();
+    await expect(page.locator(".exp-line")).toHaveCount(3);
+    await page.goto(base + "/?source=live&experiment=missing#experiments");
+    await expect(page.locator(".experiments")).toContainText("找不到此实验");
+    expect(writes).toEqual(["plans", "start", "stop"]);
+  } finally {
+    await stop();
+    await removeTestDir(data, { recursive: true, force: true });
+  }
+});
+
 const baseJar = process.env.YARNPILOT_BASE_JAR;
 if (baseJar) {
   test("从 v0.1.0 升级、回退并再次升级，保留设置和独立作业库", async ({

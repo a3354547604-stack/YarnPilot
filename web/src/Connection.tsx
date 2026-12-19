@@ -48,9 +48,11 @@ export function Connection({
         ? t(
             "Enter an HTTP or HTTPS root URL without credentials, path or query.",
           )
-        : error?.code === "STORAGE_UNAVAILABLE"
-          ? t("Database unavailable. Check the data directory and retry.")
-          : t("Service unavailable. Check YarnPilot and retry.");
+        : error?.code === "EXPERIMENT_ACTIVE"
+          ? t("Stop the experiment or wait for it to finish.")
+          : error?.code === "STORAGE_UNAVAILABLE"
+            ? t("Database unavailable. Check the data directory and retry.")
+            : t("Service unavailable. Check YarnPilot and retry.");
   const success = check?.status === "READABLE";
   return (
     <section className="panel connection" data-glass=".56">

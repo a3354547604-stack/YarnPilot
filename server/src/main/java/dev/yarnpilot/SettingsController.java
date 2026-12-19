@@ -10,11 +10,13 @@ import dev.yarnpilot.Settings.*;
 @RequestMapping("/api/v1/settings")
 final class SettingsController {
     private final SettingsStore store;
+    private final WorkStore work;
     private final ResourceManager resource;
     private volatile ConnectionState current;
 
-    SettingsController(SettingsStore store, ResourceManager resource) throws SQLException {
+    SettingsController(SettingsStore store, ResourceManager resource, WorkStore work) throws SQLException {
         this.store = store;
+        this.work = work;
         this.resource = resource;
         var saved = store.profile();
         current = saved == null ? new ConnectionState(null, null)
@@ -44,14 +46,20 @@ final class SettingsController {
     synchronized ConnectionState save(@RequestBody Draft input) throws SQLException {
         var draft = input.validated();
         var check = resource.check(draft);
-        current = new ConnectionState(store.save(draft), check);
+        synchronized(work) {
+            if (current.connection()==null || !current.connection().url().equals(draft.url())) work.requireIdle();
+            current = new ConnectionState(store.save(draft), check);
+        }
         return current;
     }
 
     @DeleteMapping("/connection")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     synchronized void clear() throws SQLException {
-        store.clear();
-        current = new ConnectionState(null, null);
+        synchronized(work) {
+            work.requireIdle();
+            store.clear();
+            current = new ConnectionState(null, null);
+        }
     }
 }
