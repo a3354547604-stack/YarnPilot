@@ -82,7 +82,7 @@ record Snapshot(String source, Settings.Profile profile, String clusterId, Insta
         return items;
     }
 
-    private static Long count(JsonNode node, String field) {
+    static Long count(JsonNode node, String field) {
         var value = node.path(field);
         return value.isIntegralNumber() && value.canConvertToLong() && value.longValue() >= 0 ? value.longValue() : null;
     }

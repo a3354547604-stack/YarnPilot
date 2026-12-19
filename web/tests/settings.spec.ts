@@ -603,6 +603,144 @@ test("双轮实验先核对后提交，重复刷新不重启，停止后无加�
   }
 });
 
+test("实验回放按轮查询，资源与作业共用光标，缺口不插值", async ({ page }) => {
+  const folder = await mkdtemp(join(tmpdir(), "yarnpilot-trace-"));
+  const profile = { id: "fixture", name: "模拟连接", url: "http://rm.invalid" };
+  const binding = {
+    profile: profile.id,
+    actor: "pilot",
+    target: { mode: "local" },
+    cluster: "123",
+    url: profile.url,
+    checked: "2026-01-01T00:00:00Z",
+  };
+  const tasks = [
+    { template: "keywords", input: "one" },
+    { template: "access", input: "two" },
+  ];
+  const starts = [10000, 30000];
+  const exp = {
+    ...binding,
+    id: "e",
+    created: binding.checked,
+    started: binding.checked,
+    ended: binding.checked,
+    spec: {
+      name: "实验回放",
+      queue: "default",
+      repeats: 1,
+      critical: "access",
+      budget: 4,
+      deadlineSeconds: null,
+      limit: 2,
+      tasks,
+    },
+    state: "SUCCEEDED",
+    used: 4,
+    mode: "local",
+    root: "/test",
+    speedup: 1,
+    reduction: 0,
+    rounds: starts.map((start, i) => ({
+      limit: i + 1,
+      start,
+      end: start + 12000,
+      elapsedMs: 12000,
+      criticalMs: 12000,
+      onTime: null,
+      tasks: tasks.map((t, j) => ({
+        ...t,
+        file: "data",
+        version: 1,
+        sha: "fixture",
+        rows: 2,
+        runId: "r" + i + j,
+        submitted: start,
+        ended: start + 12000,
+        apps: [],
+        state: "SUCCEEDED",
+      })),
+    })),
+  };
+  const writes: string[] = [];
+  try {
+    const base = await start(folder);
+    await page.route("**/api/v1/**", (route) => {
+      const req = route.request(),
+        url = new URL(req.url()),
+        p = url.pathname;
+      if (req.method() !== "GET") writes.push(p);
+      const reply = (json: unknown) => route.fulfill({ json });
+      if (p.endsWith("/settings"))
+        return reply({
+          connection: profile,
+          check: null,
+          preferences: { language: "zh", theme: "light" },
+        });
+      if (p.endsWith("/work/client")) return reply(binding);
+      if (p.endsWith("/experiments")) return reply([exp]);
+      if (p.endsWith("/e/samples")) {
+        const index = Number(url.searchParams.get("round"));
+        const usage = {
+          memoryMB: 128,
+          vcores: 2,
+          running: 1,
+          pending: 0,
+          reason: "",
+        };
+        return reply({
+          experiment: "e",
+          round: index,
+          source: "history",
+          periodMs: 2000,
+          reason: "",
+          truncated: false,
+          points: [0, 2000, 10000, 12000].map((ms) => ({
+            id: String(ms),
+            at: starts[index] + ms,
+            received: starts[index] + ms + 20,
+            cluster: usage,
+            queue: { ...usage, memoryMB: 64 },
+            runs: [],
+            reason: "",
+          })),
+        });
+      }
+      return route.fulfill({ status: 503, json: { code: "UNREACHABLE" } });
+    });
+    await page.goto(base + "/?source=live&experiment=e#experiments");
+    const plot = page.getByRole("slider", { name: "资源读数光标" });
+    const legend = page.locator(".resource-legend");
+    await expect(legend).toContainText("1 处断点");
+    await plot.focus();
+    await plot.press("Home");
+    await plot.press("ArrowRight");
+    await expect(plot).toHaveAttribute("aria-valuenow", "2000");
+    await expect(page.locator(".exp-lane .resource-cursor")).toHaveCount(4);
+    await page.getByLabel("采样对象").selectOption("queue");
+    await expect(legend).toContainText("64 MB");
+    await page.getByRole("button", { name: "vCores", exact: true }).click();
+    await expect(legend).toContainText("2 vCores");
+    await plot.scrollIntoViewIfNeeded();
+    const box = await plot.boundingBox();
+    if (!box) throw Error("No chart");
+    await page.mouse.move(box.x + box.width / 2, box.y + 24);
+    await expect(legend).toContainText("附近无采样");
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.93, box.y + 24, { steps: 4 });
+    await page.mouse.up();
+    await expect(legend).toContainText("有效 1/1");
+    await page.getByRole("button", { name: "恢复全程" }).click();
+    await expect(legend).toContainText("有效 4/4");
+    await page.locator(".resource-evidence summary").first().click();
+    await expect(page.locator(".resource-evidence tbody tr")).toHaveCount(4);
+    expect(writes).toEqual([]);
+  } finally {
+    await stop();
+    await removeTestDir(folder, { recursive: true, force: true });
+  }
+});
+
 const baseJar = process.env.YARNPILOT_BASE_JAR;
 if (baseJar) {
   test("从 v0.1.0 升级、回退并再次升级，保留设置和独立作业库", async ({

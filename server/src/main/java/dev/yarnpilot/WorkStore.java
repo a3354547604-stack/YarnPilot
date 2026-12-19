@@ -76,9 +76,14 @@ final class WorkStore {
     }
 
     synchronized <T> List<T> list(String kind, Class<T> type) {
+        return recent(kind,type,-1);
+    }
+
+    synchronized <T> List<T> recent(String kind, Class<T> type, int limit) {
         try (var c = DriverManager.getConnection(db);
-             var s = c.prepareStatement("SELECT data FROM records WHERE kind=? ORDER BY rowid DESC")) {
+             var s = c.prepareStatement("SELECT data FROM records WHERE kind=? ORDER BY rowid DESC LIMIT ?")) {
             s.setString(1, kind);
+            s.setInt(2,limit);
             List<T> entries = new ArrayList<>();
             try (var rows = s.executeQuery()) {
                 while (rows.next()) entries.add(json.readValue(rows.getString(1),type));

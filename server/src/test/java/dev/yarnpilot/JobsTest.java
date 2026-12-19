@@ -461,6 +461,86 @@ class JobsTest {
         assertEquals(0,jobs.list().size());
     }
 
+    @Test void resourceHistoryPreservesIdsMissingReasonsAndPerRoundScope() throws Exception {
+        var spec=prepareExperiment();
+        experimentService.save(token,checked,spec);
+        var sampler=new ResourceHistory(experimentService,store,rm);
+        assertNull(experimentService.sampling());
+        assertEquals("NOT_STARTED",sampler.history(token,0).reason());
+        assertThrows(WorkError.class,()->sampler.history(token,2));
+        assertThrows(WorkError.class,()->sampler.history("absent",0));
+        experimentService.start(token);
+        experimentService.tick();
+        var active=experimentService.sampling();
+        var id=active.runs().getFirst();
+        when(rm.read(url,"scheduler")).thenThrow(new ResourceManager.Failure(ResourceManager.Status.DENIED,403));
+        when(rm.read(url,"apps?applicationTags=yp-"+id)).thenReturn(json.readTree("{\"apps\":{}}"));
+        sampler.sample();
+        var live=sampler.history(token,0);
+        assertEquals("live",live.source());
+        var first=live.points().getFirst();
+        assertEquals(0L,first.cluster().memoryMB());
+        assertNull(first.queue().memoryMB());
+        assertEquals("DENIED",first.queue().reason());
+        assertEquals("NO_MATCH",first.runs().getFirst().reason());
+        for(int i=0;i<3;i++) finishTask(0,i,"apple\t1");
+        jobs=new Jobs(space,datasets,store);
+        experimentService=new Experiments(jobs,space,datasets,store);
+        var restored=new ResourceHistory(experimentService,new WorkStore(dir,json),rm);
+        assertEquals(List.of(first),restored.history(token,0).points());
+        assertEquals("history",restored.history(token,0).source());
+        assertEquals(1,experimentService.sampling().round());
+        when(rm.id(url)).thenReturn("other");
+        restored.sample();
+        var second=restored.history(token,1).points().getFirst();
+        assertEquals("SOURCE_CHANGED",second.reason());
+        assertTrue(second.runs().isEmpty());
+        assertNull(second.cluster().memoryMB());
+        assertEquals(List.of(first),restored.history(token,0).points());
+        experimentService.stop(token);
+        assertNull(experimentService.sampling());
+    }
+
+    @Test void queueHistoryRequiresUniqueMatchAndPreservesPartialReadings() throws Exception {
+        var q=json.readTree("""
+            {"queueName":"root","queues":{"queue":[
+              {"queueName":"a","queues":{"queue":[{"queueName":"jobs","resourcesUsed":{"memory":0,"vCores":-1}}]}},
+              {"queueName":"b","queues":{"queue":[{"queueName":"jobs","resourcesUsed":{"memory":128,"vCores":2},
+                "numActiveApplications":1,"numPendingApplications":0}]}}]}}
+            """);
+        assertEquals("QUEUE_AMBIGUOUS",ResourceHistory.queue(q,"jobs").reason());
+        assertEquals("QUEUE_MISSING",ResourceHistory.queue(q,"other").reason());
+        var a=ResourceHistory.queue(q,"root.a.jobs");
+        assertEquals(0L,a.memoryMB());
+        assertNull(a.vcores());
+        assertEquals("PARTIAL",a.reason());
+        var b=ResourceHistory.queue(q,"root.b.jobs");
+        assertEquals(128L,b.memoryMB());
+        assertEquals(2L,b.vcores());
+        assertEquals("",b.reason());
+    }
+
+    @Test void perApplicationHistoryRejectsForeignAppsAndDoesNotZeroMissingMetrics() throws Exception {
+        var data=json.createObjectNode();
+        var array=data.putObject("apps").putArray("app");
+        var name="yp-"+token;
+        for(int i=0;i<5;i++) {
+            array.addObject().put("id","application_1234_000"+i).put("state",i==0?"FINISHED":"RUNNING")
+                .put("name",i==2?"bad":name).put("user",i==3?"other":"pilot")
+                .put("applicationTags",i==4?name+"x":name).put("allocatedMB",i==0?-1:512)
+                .put("startedTime",123).put("finishedTime",i==0?234:0)
+                .put("allocatedVCores",1).put("runningContainers",1);
+        }
+        var rows=ResourceHistory.applications(data,token,binding).apps();
+        assertEquals(2,rows.size());
+        assertEquals("TERMINAL",rows.getFirst().reason());
+        assertNull(rows.getFirst().memoryMB());
+        assertEquals(234L,rows.getFirst().finished());
+        assertEquals(512L,rows.getLast().memoryMB());
+        assertNull(rows.getLast().finished());
+        assertEquals(123L,rows.getLast().started());
+    }
+
     @Test void experimentRejectsInvalidLimitsAndStaleBindings() {
         var spec=prepareExperiment();
         assertThrows(WorkError.class,()->experimentService.save(token,checked,

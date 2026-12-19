@@ -84,6 +84,26 @@ final class Experiments {
         return plan;
     }
 
+    record Sampling(String experiment,int round,Binding binding,String queue,List<String> runs) {}
+
+    // Capture only local identifiers under the dispatch lock. No network I/O here.
+    synchronized Sampling sampling() {
+        for (Batch batch:batches.values()) {
+            if (batch.ended!=null) continue;
+            var plan=plans.get(batch.id);
+            for (int i=0;i<plan.spec.repeats*2;i++) {
+                var ids=new ArrayList<String>();
+                for (var slot:plan.slots) {
+                    var run=jobs.find(slot.id(i));
+                    if (run!=null && run.ended()==null) ids.add(slot.id(i));
+                }
+                if (!ids.isEmpty())
+                    return new Sampling(plan.id,i,plan.binding,plan.spec.queue,List.copyOf(ids));
+            }
+        }
+        return null;
+    }
+
     @PostMapping("/plans")
     View save(@RequestHeader("Idempotency-Key") String id, @RequestHeader("X-YarnPilot-Client") String checked,
               @RequestBody Spec spec) {

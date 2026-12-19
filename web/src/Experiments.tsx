@@ -14,6 +14,12 @@ import { type InputFile } from "./LiveData";
 import { templates, templateIds, type Template } from "./demo";
 import { stateLabel } from "./LiveJobs";
 import {
+  Cursor,
+  position,
+  ResourceTrace,
+  type WindowRange,
+} from "./ResourceTrace";
+import {
   Limits,
   Allowance,
   PairPicker,
@@ -416,6 +422,8 @@ function Overview({ item }: { item: Experiment }) {
 
 function Timeline({ item, pair }: { item: Experiment; pair: number }) {
   const rounds = item.rounds.slice(pair * 2, pair * 2 + 2);
+  const [range, setRange] = useState<[number, number] | null>(null);
+  const [cursor, move] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now);
   const running = !!item.started && !item.ended;
   useEffect(() => {
@@ -423,7 +431,7 @@ function Timeline({ item, pair }: { item: Experiment; pair: number }) {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [running]);
-  const span = Math.max(
+  const durationMs = Math.max(
     1000,
     ...rounds.flatMap((r) =>
       r.tasks.map((x) =>
@@ -431,13 +439,25 @@ function Timeline({ item, pair }: { item: Experiment; pair: number }) {
       ),
     ),
   );
+  const [low, high] = range ?? [0, durationMs];
+  const span = high - low;
+  const view: WindowRange = {
+    low,
+    high,
+    cursor,
+    move,
+    zoom: (r) => {
+      setRange(r);
+      move(null);
+    },
+  };
   return (
     <div className="exp-timeline">
       <div className="exp-scale">
         <small>{l("平台时间轴", "Platform timeline")}</small>
         <div>
           {[0, 0.25, 0.5, 0.75, 1].map((f) => (
-            <span key={f}>{((span * f) / 1000).toFixed(1)}s</span>
+            <span key={f}>{((low + span * f) / 1000).toFixed(1)}s</span>
           ))}
         </div>
       </div>
@@ -473,15 +493,29 @@ function Timeline({ item, pair }: { item: Experiment; pair: number }) {
                     />
                   )}
                 </span>
-                <span className="exp-lane">
-                  {start !== null && ms !== null && ms >= 0 && (
-                    <i
-                      style={{
-                        left: (start / span) * 100 + "%",
-                        width: (ms / span) * 100 + "%",
-                      }}
-                    />
-                  )}
+                <span
+                  className="exp-lane"
+                  onPointerMove={(e) => move(position(e, view))}
+                >
+                  {start !== null &&
+                    ms !== null &&
+                    ms >= 0 &&
+                    start < high &&
+                    start + ms > low && (
+                      <i
+                        style={{
+                          left:
+                            ((Math.max(start, low) - low) / span) * 100 + "%",
+                          width:
+                            ((Math.min(high, start + ms) -
+                              Math.max(start, low)) /
+                              span) *
+                              100 +
+                            "%",
+                        }}
+                      />
+                    )}
+                  <Cursor view={view} />
                 </span>
                 <span>
                   {x.state === "SUCCEEDED" ? duration(ms) : stateLabel(x.state)}
@@ -512,6 +546,13 @@ function Timeline({ item, pair }: { item: Experiment; pair: number }) {
           })}
         </div>
       ))}
+      <ResourceTrace
+        item={item}
+        pair={pair}
+        rounds={rounds}
+        view={view}
+        zoomed={!!range}
+      />
       <small>
         {l(
           "两轮均从首次提交计时，含排队和输出核验。星标作业的交付时间从该轮起点计算。点选作业可查看运行详情。",
@@ -677,7 +718,7 @@ function Report({
             </p>
           )}
           <PairPicker item={item} pair={pair} choose={setSelected} />
-          <Timeline item={item} pair={pair} />
+          <Timeline key={pair} item={item} pair={pair} />
           <LoadTable item={item} />
         </>
       )}

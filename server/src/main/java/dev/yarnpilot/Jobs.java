@@ -150,16 +150,20 @@ final class Jobs {
         check("OK".equals(space.client.execute(b.target(),script,60)),"NO_RECEIPT");
     }
 
+    static boolean matches(com.fasterxml.jackson.databind.JsonNode node,Binding binding,String tag) {
+        return node.path("id").asText().matches("application_"+binding.cluster()+"_[0-9]+") &&
+            node.path("user").asText().equals(binding.actor()) &&
+            node.path("name").asText().equals(tag) &&
+            Arrays.asList(node.path("applicationTags").asText().split(",")).contains(tag);
+    }
+
     private List<App> applications(Review plan) {
         String tag="yp-"+plan.id;
         var result=new TreeMap<String,App>();
         var nodes=space.rm.read(plan.binding.url(),"apps?applicationTags="+tag).path("apps").path("app");
         for(var node:nodes){
             String id=node.path("id").asText();
-            if (!id.matches("application_"+plan.binding.cluster()+"_[0-9]+") ||
-                !node.path("user").asText().equals(plan.binding.actor()) ||
-                !node.path("name").asText().equals(tag) ||
-                !Arrays.asList(node.path("applicationTags").asText().split(",")).contains(tag)) continue;
+            if (!matches(node,plan.binding,tag)) continue;
             result.put(id,new App(id,node.path("state").asText(),node.path("finalStatus").asText(),
                 node.path("startedTime").asLong(),node.path("finishedTime").asLong(),node.path("progress").asDouble()));
         }

@@ -1,5 +1,19 @@
 # 06 API 接口文档
 
+## v0.3.0-beta.1 资源历史
+
+`GET /api/v1/work/experiments/{id}/samples?round=0` 返回当前连接下单轮的本地样本。round 为从 0 开始的必填整数，对应实验详情中的 rounds 下标。不存在或不属于当前连接的方案返回 409 PLAN_MISSING，越界返回 409 BAD_ROUND。
+
+| 字段 | 说明 |
+|---|---|
+| experiment、round | 实验编号与轮次索引 |
+| source | 本轮有在途作业时为 live，否则为 history。两者均来自真实采集 |
+| now、periodMs | 服务器当前 Unix 毫秒和目标采样间隔 2000 毫秒 |
+| points、truncated | 按写入顺序返回最近 1800 项以内的[采样明细](05-数据库设计.md)。有更早数据未返回时 truncated 为 true |
+| reason | 有样本时为空字符串。未开始为 NOT_STARTED，等待首个读数为 WAITING，历史无样本为 NO_SAMPLES |
+
+整次失败可见 SOURCE_CHANGED、CLOCK_CHANGE 和 ResourceManager 错误码。单项缺失可见 PARTIAL、QUEUE_MISSING、QUEUE_AMBIGUOUS、NO_MATCH、TERMINAL 或具体读取错误。无匹配应用与使用量为零分开处理。历史页面请求所选组的两轮，实验未结束时约每 2 秒刷新。接口不发起提交、停止或补采。
+
 ## v0.3.0-alpha.2 多轮增量
 
 沿用下节路径、请求头和启动确认。保存实验时可在原有方案中加入以下字段。字段省略时兼容 alpha.1 的请求。
