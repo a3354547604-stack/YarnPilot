@@ -1,0 +1,114 @@
+/* A short page must not resize the glass canvas halfway through a sweep. */
+html {
+  overflow-y: scroll;
+  scrollbar-width: thin;
+  scrollbar-color: #46708780 #cbe0ef;
+}
+html:has(body.night) {
+  scrollbar-color: #97c3df6b #12273d;
+}
+main {
+  display: flow-root;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .arriving {
+    animation: await-glass 1.5s step-end;
+  }
+  @keyframes await-glass {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  .strip i {
+    transform-origin: 50% 90%;
+  }
+  .controls input[type="checkbox"]::before {
+    transition: transform 0.36s cubic-bezier(0.3, 1.6, 0.4, 1);
+  }
+  .controls input[type="range"]::-webkit-slider-thumb {
+    transition: transform 0.3s cubic-bezier(0.2, 1.5, 0.4, 1);
+  }
+  .controls input[type="range"]:active::-webkit-slider-thumb {
+    transform: scale(1.33, 1.19);
+  }
+}
+.outgoing {
+  position: fixed;
+  color: var(--ink);
+  pointer-events: none;
+}
+/* Keep a single moving lens beneath the original, focusable labels. */
+:is(nav, .segments, .presets) {
+  position: relative;
+  isolation: isolate;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+:is(nav, .segments, .presets) button {
+  position: relative;
+  font-weight: 560;
+  transition:
+    background-color 0.2s,
+    color 0.2s,
+    transform 0.38s cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+:is(nav, .segments, .presets) button svg {
+  transition: transform 0.46s cubic-bezier(0.22, 1.65, 0.35, 1);
+}
+:is(nav, .segments, .presets):has(.lens)
+  button:is([aria-current="page"], [aria-pressed="true"]),
+:is(nav, .segments, .presets).dragging button {
+  background: none;
+  box-shadow: none;
+}
+nav:has(.lens) button[aria-current="page"] {
+  color: #005865;
+}
+.night nav:not(.day *):has(.lens) button[aria-current="page"] {
+  color: #9cfff3;
+}
+.lens {
+  --cap: #ffffffed;
+  --core: #ffffffa8;
+  --foot: #defbffcc;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px #173c5a24)
+    drop-shadow(0 calc(4px * var(--lift)) calc(7px * var(--lift)) #0d6b8040);
+}
+.night .lens:not(.day *) {
+  --cap: #e1fcff4d;
+  --core: #b0e9ff21;
+  --foot: #6ddbe638;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  nav:not(.dragging) button:hover svg {
+    transform: translateY(-1px) scale(1.14);
+  }
+  .more svg {
+    transition: transform 0.4s cubic-bezier(0.2, 1.55, 0.4, 1);
+  }
+  .more:hover svg {
+    transform: translateX(4px);
+  }
+}
+@media (max-width: 380px) {
+  nav {
+    touch-action: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button:active {
+    transform: none;
+  }
+}

@@ -144,9 +144,46 @@ const optics = (() => {
     glass=mix(glass,vec3(1.),clamp(sheen,0.,1.));
     pixel=vec4(mix(viewColor(raw),glass,smoothstep(0.,.8,dist)),1.);
  }`;
+  // Render the expensive frosted lenses once per layout. A second, lightweight
+  // pass bends the two cached surfaces along a travelling wave front.
+  const waveFragment = `#version 300 es
+ precision highp float;
+ in vec2 point;
+ out vec4 pixel;
+ uniform sampler2D afterMap, beforeMap;
+ uniform vec2 screenSize;
+ uniform vec4 wave;
+ uniform float changing;
+ void main(){
+    vec2 delta=point-wave.xy;
+    float r=length(delta);
+    vec2 normal=delta/max(1.,r);
+    float z=(r-wave.z)/mix(24.,43.,changing);
+    float reveal=changing*(1.-smoothstep(-1.15,1.15,z))+(1.-changing);
+    float envelope=exp(-.58*z*z);
+    float crest=sin(2.7*z+.55)*envelope*wave.w;
+    float wake=sin(z*4.)*exp(-.48*(z+2.3)*(z+2.3))*wave.w;
+    vec2 bend=normal*(crest+.24*wake)*mix(11.,21.,changing);
+    vec2 tc=vec2(0.,1.)+(point-bend)/screenSize*vec2(1.,-1.);
+    vec3 c=texture(afterMap,tc).rgb;
+    if(reveal<1.) c=mix(texture(beforeMap,tc).rgb,c,reveal);
+    float spec=exp(-11.*(z-.32)*(z-.32))*wave.w;
+    float caustic=max(0.,crest)*.17+max(0.,wake)*.07+spec*.23;
+    c=mix(c,vec3(.84,.98,1.),caustic);
+    c*=1.+.115*min(0.,crest);
+    pixel=vec4(c,1.);
+ }`;
   let program,
+    rippleProgram,
     pending,
+    wave,
+    surface = 0,
+    dirty = true,
+    hasFrame = false,
     available = false;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const buffers = [];
+  const ripple = {};
   const mouse = [0, 0];
   const source = new Image();
   function compile(type, code) {
@@ -158,24 +195,19 @@ const optics = (() => {
     return shader;
   }
   const uniforms = {};
+  function pipeline(code, target, names) {
+    const p = gl.createProgram();
+    gl.attachShader(p, compile(gl.VERTEX_SHADER, vertex));
+    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, code));
+    gl.bindAttribLocation(p, 0, "uvInput");
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS))
+      throw Error(gl.getProgramInfoLog(p));
+    for (const key of names) target[key] = gl.getUniformLocation(p, key);
+    return p;
+  }
   function init() {
-    program = gl.createProgram();
-    gl.attachShader(program, compile(gl.VERTEX_SHADER, vertex));
-    gl.attachShader(program, compile(gl.FRAGMENT_SHADER, fragment));
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS))
-      throw Error(gl.getProgramInfoLog(program));
-    gl.useProgram(program);
-    const corner = gl.getAttribLocation(program, "uvInput");
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(
-      gl.ARRAY_BUFFER,
-      new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]),
-      gl.STATIC_DRAW,
-    );
-    gl.enableVertexAttribArray(corner);
-    gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
-    for (const name of [
+    program = pipeline(fragment, uniforms, [
       "rect",
       "screenSize",
       "textureSizePx",
@@ -188,9 +220,46 @@ const optics = (() => {
       "fit",
       "solid",
       "direction",
-    ]) {
-      uniforms[name] = gl.getUniformLocation(program, name);
+    ]);
+    rippleProgram = pipeline(waveFragment, ripple, [
+      "wave",
+      "rect",
+      "screenSize",
+      "changing",
+      "beforeMap",
+      "afterMap",
+    ]);
+    gl.useProgram(rippleProgram);
+    gl.uniform1i(ripple.beforeMap, 1);
+    gl.uniform1i(ripple.afterMap, 2);
+    for (let i = 0; i < 2; i++) {
+      const texture = gl.createTexture();
+      const target = gl.createFramebuffer();
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      for (const wrap of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
+        gl.texParameteri(gl.TEXTURE_2D, wrap, gl.CLAMP_TO_EDGE);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+      gl.framebufferTexture2D(
+        gl.FRAMEBUFFER,
+        gl.COLOR_ATTACHMENT0,
+        gl.TEXTURE_2D,
+        texture,
+        0,
+      );
+      buffers[i] = { texture, target };
     }
+    hasFrame = false;
+    gl.useProgram(program);
+    const corner = 0;
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]),
+      gl.STATIC_DRAW,
+    );
+    gl.enableVertexAttribArray(corner);
+    gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
     for (const wrap of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
@@ -205,23 +274,12 @@ const optics = (() => {
     available = true;
     document.documentElement.classList.add("gpu");
     document.body.style.removeProperty("background-image");
-    window.dispatchEvent(new Event("opticsready"));
     schedule();
+    window.dispatchEvent(new Event("opticsready"));
   }
-  function draw() {
-    pending = 0;
-    if (!available) return;
-    const ratio = Math.min(devicePixelRatio, 1.6);
-    const w = canvas.clientWidth,
-      h = canvas.clientHeight;
-    if (
-      canvas.width !== Math.round(w * ratio) ||
-      canvas.height !== Math.round(h * ratio)
-    ) {
-      canvas.width = Math.round(w * ratio);
-      canvas.height = Math.round(h * ratio);
-      gl.viewport(0, 0, canvas.width, canvas.height);
-    }
+  function scene(w, h, bare = false) {
+    gl.useProgram(program);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, buffers[surface].target);
     gl.uniform2f(uniforms.screenSize, w, h);
     gl.uniform1f(
       uniforms.night,
@@ -248,7 +306,8 @@ const optics = (() => {
     gl.uniform1f(uniforms.radius, 0);
     gl.uniform4f(uniforms.rect, 0, 0, w, h);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    for (const el of document.querySelectorAll("[data-glass]")) {
+    if (bare) return;
+    for (const el of document.querySelectorAll("#workspace [data-glass]")) {
       const box = el.getBoundingClientRect();
       if (!box.width || box.bottom < 0 || box.top > h) continue;
       const r = Math.min(
@@ -262,7 +321,136 @@ const optics = (() => {
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
   }
+  function finish() {
+    wave?.onEnd?.();
+    wave = null;
+  }
+  function draw(now) {
+    pending = 0;
+    if (!available) return;
+    const w = canvas.clientWidth,
+      h = canvas.clientHeight;
+    if (!w || !h) return;
+    // Bound the two RGBA frame buffers on high-DPI displays.
+    const ratio = Math.min(devicePixelRatio, 1.6, Math.sqrt(3500000 / (w * h)));
+    if (
+      !hasFrame ||
+      canvas.width !== Math.round(w * ratio) ||
+      canvas.height !== Math.round(h * ratio)
+    ) {
+      if (hasFrame) finish();
+      canvas.width = Math.round(w * ratio);
+      canvas.height = Math.round(h * ratio);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.activeTexture(gl.TEXTURE1);
+      for (const buffer of buffers) {
+        gl.bindTexture(gl.TEXTURE_2D, buffer.texture);
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA8,
+          canvas.width,
+          canvas.height,
+          0,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          null,
+        );
+        gl.bindFramebuffer(gl.FRAMEBUFFER, buffer.target);
+        if (
+          gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE
+        )
+          return fallback();
+      }
+      dirty = true;
+    }
+    if (dirty) {
+      // Only swap on a presented frame, even if several taps arrive together.
+      if (wave?.swap) {
+        surface = 1 - surface;
+        wave.swap = false;
+      }
+      if (wave?.intro && !hasFrame) {
+        surface = 1 - surface;
+        scene(w, h, true);
+        surface = 1 - surface;
+        wave.start = now;
+      }
+      scene(w, h);
+      dirty = false;
+      hasFrame = true;
+    }
+    const t = wave ? Math.max(0, (now - wave.start) / wave.duration) : 1;
+    if (wave && (t >= 1 || reduced.matches)) finish();
+    if (!wave) {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, buffers[surface].target);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+      gl.blitFramebuffer(
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+        gl.COLOR_BUFFER_BIT,
+        gl.NEAREST,
+      );
+      return;
+    }
+    const { x, y, distance, changing, amplitude, onFrame } = wave;
+    const r = distance * t * (1.65 - 0.65 * t);
+    onFrame?.(r);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.useProgram(rippleProgram);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, buffers[1 - surface].texture);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, buffers[surface].texture);
+    gl.uniform4f(ripple.rect, 0, 0, w, h);
+    gl.uniform2f(ripple.screenSize, w, h);
+    gl.uniform4f(ripple.wave, x, y, r, amplitude * (1 - t * t));
+    gl.uniform1f(ripple.changing, Number(changing));
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    pending = requestAnimationFrame(draw);
+  }
   function schedule() {
+    dirty = true;
+    if (available && !pending) pending = requestAnimationFrame(draw);
+  }
+  function flow(
+    x,
+    y,
+    { onFrame, onEnd, amplitude = 1, intro = false, wake = false } = {},
+  ) {
+    const changing = Boolean(onFrame);
+    if ((!changing && wave?.changing) || (wake && wave && !wave.wake)) return;
+    finish();
+    if (!available || (!hasFrame && !intro) || reduced.matches)
+      return onEnd?.();
+    if (changing) dirty = true;
+    const distance = changing
+      ? Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)) +
+        75
+      : wake
+        ? 205
+        : 440;
+    const duration = intro ? 850 : changing ? 570 : wake ? 540 : 720;
+    wave = {
+      x,
+      y,
+      distance,
+      changing,
+      amplitude,
+      onFrame,
+      onEnd,
+      intro,
+      wake,
+      swap: changing && !intro,
+      start: performance.now(),
+      duration,
+    };
     if (!pending) pending = requestAnimationFrame(draw);
   }
   function save() {
@@ -273,6 +461,7 @@ const optics = (() => {
   }
   const fallback = () => {
     available = false;
+    finish();
     document.documentElement.classList.remove("gpu");
     document.body.style.backgroundImage = "url(" + source.src + ")";
     window.dispatchEvent(new Event("opticsready"));
@@ -286,14 +475,28 @@ const optics = (() => {
       console.warn(error);
     }
   };
-  source.src = window.alpineTexture;
+  // The inline texture may decode before the remaining deferred scripts load.
+  addEventListener(
+    "DOMContentLoaded",
+    () => {
+      source.src = window.alpineTexture;
+    },
+    { once: true },
+  );
   canvas.addEventListener("webglcontextlost", (e) => {
     e.preventDefault();
     fallback();
   });
   canvas.addEventListener("webglcontextrestored", init);
   addEventListener("resize", schedule);
-  addEventListener("scroll", schedule, { passive: true });
+  addEventListener(
+    "scroll",
+    () => {
+      finish();
+      schedule();
+    },
+    { passive: true },
+  );
   addEventListener("pointermove", (e) => {
     if (
       e.pointerType !== "mouse" ||
@@ -304,7 +507,7 @@ const optics = (() => {
       return;
     mouse[0] = e.clientX;
     mouse[1] = e.clientY;
-    schedule();
+    if (!wave && e.target.closest("[data-glass]")) schedule();
   });
   const observer = new ResizeObserver(schedule);
   observer.observe(document.getElementById("workspace"));
@@ -313,6 +516,8 @@ const optics = (() => {
     settings,
     presets,
     schedule,
+    flow,
+    finish,
     save,
     get available() {
       return available;

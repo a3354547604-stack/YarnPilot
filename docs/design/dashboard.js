@@ -106,8 +106,8 @@ function topbar() {
    )
    .join("")}</nav>
  <div class="actions">
- <div data-glass=".08" class="appearance"><button aria-label="${t("切换主题", "Theme")}" onclick="theme()">${icon(dark ? "sun" : "moon")}</button><button aria-label="${t("English", "中文")}" onclick="language()">${t("EN", "中")}</button></div>
- <button data-glass=".12" onclick="openPanel()" id="tune" aria-label="${t("玻璃调节", "Glass")}">${icon("tune", 18)}${t("玻璃调节", "Glass")}</button></div></header>`;
+ <div data-glass=".08" class="appearance"><button aria-label="${t("切换主题", "Theme")}" onclick="theme(this)">${icon(dark ? "sun" : "moon")}</button><button aria-label="${t("English", "中文")}" onclick="language(this)">${t("EN", "中")}</button></div>
+ <button data-glass=".12" onclick="openPanel(this)" id="tune" class="tune" aria-label="${t("玻璃调节", "Glass")}">${icon("tune", 18)}${t("玻璃调节", "Glass")}</button></div></header>`;
 }
 function title() {
   return `<div class="heading"><div><div class="cluster">${icon("queue", 16)} lab-hadoop <span>/</span> ${t("模拟数据", "Mock data")}</div><div class="headline"><h1>${pages()[page]}</h1>
@@ -134,7 +134,7 @@ function pathFor(data, width, height, max = 100) {
 function curve(data, w, h, color, id, wide = false) {
   const path = pathFor(data, w, h);
   return `<defs><linearGradient id="${id}" x2="0%" y2="100%"><stop stop-color="${color}" stop-opacity="${wide ? 0.23 : 0.3}"/><stop offset="100%" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
- <path d="${path}V${h}H0Z" fill="url(#${id})"/><path d="${path}" stroke="${color}" fill="none" stroke-width="${wide ? 2.6 : 2.1}" stroke-linejoin="round" stroke-linecap="round"/>
+ <g class="trace"><path d="${path}V${h}H0Z" fill="url(#${id})"/><path d="${path}" stroke="${color}" fill="none" stroke-width="${wide ? 2.6 : 2.1}" stroke-linejoin="round" stroke-linecap="round" ${wide ? 'vector-effect="non-scaling-stroke"' : ""}/></g>
  ${wide ? `<circle cx="${w}" cy="${h * (1 - data.at(-1) / 100)}" r="4.4" fill="${color}" stroke="var(--paper)" stroke-width="2"/>` : ""}`;
 }
 function metrics() {
@@ -204,31 +204,81 @@ function drawPlot() {
   const w = plot.clientWidth - 62,
     h = plot.clientHeight - 40;
   if (w < 80 || h < 30) return;
-  const series = [samples.cpu, samples.mem].map((arr) =>
-    arr.slice(-range - 1).map(active),
-  );
-  const stamp = (i) => "14:" + String(30 - range + i).padStart(2, "0");
-  const steps = range === 5 ? 5 : w < 440 ? 3 : range === 15 ? 5 : 6;
+  const series = [samples.cpu, samples.mem].map((arr) => arr.map(active));
+  const stamp = (i) => "14:" + String(i).padStart(2, "0");
   const x = (i) => (w * i) / range;
   let grid = "";
   for (let i = 0; i <= 4; i++) {
     const y = (i * h) / 4;
     grid += `<text x="-10" y="${y + 4}" text-anchor="end">${100 - 25 * i}%</text><path d="M0 ${y}H${w}" stroke="var(--rule)" stroke-dasharray="3 4"/>`;
   }
-  for (let i = 0; i <= steps; i++) {
-    const index = (i * range) / steps;
-    grid += `<text x="${x(index)}" y="${h + 25}" text-anchor="middle">${stamp(index)}</text>`;
+  const ticks = series[0].map(
+    (_, i) => `<text y="${h + 25}" text-anchor="middle">${stamp(i)}</text>`,
+  );
+  plot.setAttribute("aria-valuemax", range);
+  plot.innerHTML = `<svg width="100%" height="100%"><g transform="translate(40 10)" fill="var(--sub)" font-size="11.5">${grid}
+    <g class="minutes">${ticks.join("")}</g>
+    <clipPath id="plot-area"><rect x="0" y="-6" width="${w + 6}" height="${h + 12}"/></clipPath>
+    <g clip-path="url(#plot-area)">${curve(series[0], w, h, "var(--blue)", "cpu", true)}${curve(series[1], w, h, "var(--aqua)", "ram", true)}</g>
+  </g></svg><div hidden class="tip"></div>`;
+  // 以最新采样为锚点，仅缩放时间轴。切换中途再次点击时从当前视窗继续。
+  const svg = plot.firstElementChild;
+  const traces = svg.querySelectorAll(".trace");
+  const labels = svg.querySelectorAll(".minutes text");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const from = Number(plot.dataset.span) || range;
+  const start = performance.now();
+  const duration = 440;
+  let zooming = from !== range;
+  let hoverX;
+  function zoom(now) {
+    if (!svg.isConnected) return;
+    const p =
+      !zooming || reduced.matches
+        ? 1
+        : Math.min(1, Math.max(0, now - start) / duration);
+    const span = range * (from / range) ** ((1 - p) ** 3 * (1 + 3 * p));
+    plot.dataset.span = span;
+    const scale = 30 / span;
+    for (const line of traces)
+      line.setAttribute(
+        "transform",
+        `translate(${w * (1 - scale)} 0) scale(${scale} 1)`,
+      );
+    // 前后两档共用的刻度常亮，其他刻度分段交替，避免缩放中标签重叠。
+    const spacing = w / span;
+    const medium = w < 440 ? 5 : 3;
+    const [a, b, mix] =
+      span < 15
+        ? [w < 200 ? 5 : 1, medium, (span - 5) / 10]
+        : [medium, w < 440 ? 10 : 5, (span - 15) / 15];
+    const step = mix < 0.5 ? a : b;
+    const fade = Math.min(Math.abs(2 * mix - 1), (step * spacing - 36) / 4);
+    labels.forEach((label, i) => {
+      const left = w - (30 - i) * spacing;
+      const shared = i % a === 0 && i % b === 0;
+      const opacity = i % step ? 0 : Math.min(1 + left / 12, shared ? 1 : fade);
+      label.style.display = opacity <= 0 ? "none" : "";
+      if (opacity > 0) {
+        label.setAttribute("x", left);
+        label.setAttribute("opacity", opacity);
+      }
+    });
+    zooming = p < 1;
+    if (zooming) requestAnimationFrame(zoom);
+    else if (hoverX != null) pick(hoverX);
   }
-  plot.innerHTML = `<svg width="100%" height="100%"><g transform="translate(40 10)" fill="var(--sub)" font-size="11.5">${grid}${curve(series[0], w, h, "var(--blue)", "cpu", true)}${curve(series[1], w, h, "var(--aqua)", "ram", true)}</g></svg><div hidden class="tip"></div>`;
+  zoom(start);
   const tip = plot.lastElementChild;
   let index = range;
   function locate(i, show = true) {
     index = Math.min(range, Math.max(0, i));
-    const [cpu, mem] = series.map((arr) => arr[index]);
+    const minute = 30 - range + index;
+    const [cpu, mem] = series.map((arr) => arr[minute]);
     plot.setAttribute("aria-valuenow", index);
     plot.setAttribute(
       "aria-valuetext",
-      stamp(index) +
+      stamp(minute) +
         " vCore " +
         cpu +
         "% " +
@@ -240,17 +290,26 @@ function drawPlot() {
     tip.hidden = !show;
     const left = 40 + x(index);
     tip.style.left = left + "px";
-    tip.innerHTML = `<span style="top:${10 + h * (1 - cpu / 100)}px"></span><span style="top:${10 + h * (1 - mem / 100)}px"></span><div style="left:${Math.max(-left, Math.min(x(index) < w / 2 ? 10 : -160, plot.clientWidth - left - 150))}px">${stamp(index)} UTC+8<br>vCore · ${cpu}%<br>${t("内存", "Memory")} · ${mem}%</div>`;
+    tip.innerHTML = `<span style="top:${10 + h * (1 - cpu / 100)}px"></span><span style="top:${10 + h * (1 - mem / 100)}px"></span><div style="left:${Math.max(-left, Math.min(x(index) < w / 2 ? 10 : -160, plot.clientWidth - left - 150))}px">${stamp(minute)} UTC+8<br>vCore · ${cpu}%<br>${t("内存", "Memory")} · ${mem}%</div>`;
   }
   locate(range, false);
-  plot.onpointermove = plot.onpointerdown = (e) =>
-    locate(
-      Math.round(
-        ((e.clientX - plot.getBoundingClientRect().left - 40) * range) / w,
-      ),
-    );
-  plot.onpointerleave = plot.onblur = () => (tip.hidden = true);
-  plot.onfocus = () => locate(index);
+  function pick(clientX) {
+    const offset = clientX - plot.getBoundingClientRect().left - 40;
+    locate(Math.round((offset * range) / w));
+    hoverX = null;
+  }
+  plot.onpointermove = plot.onpointerdown = (e) => {
+    if (zooming) hoverX = e.clientX;
+    else pick(e.clientX);
+  };
+  plot.onpointerleave = plot.onblur = () => {
+    hoverX = null;
+    tip.hidden = true;
+  };
+  plot.onfocus = () => {
+    if (zooming) zoom(start + duration);
+    locate(index);
+  };
   plot.onkeydown = (e) => {
     if (e.key === "Escape") tip.hidden = true;
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
@@ -281,7 +340,7 @@ function applications(compact) {
       : apps
           .slice(0, compact ? 4 : 9)
           .map((job, i) => [
-            `<button class="app" onclick="inspect(${i})"><span class="appIcon ${job.type}">${icon(job.type === "Hive" ? "hive" : "mr", 16)}</span>${job.name}</button>`,
+            `<button class="app" onclick="inspect(${i}, this)"><span class="appIcon ${job.type}">${icon(job.type === "Hive" ? "hive" : "mr", 16)}</span>${job.name}</button>`,
             status(job.status),
             job.type,
             job.queue,
@@ -304,20 +363,20 @@ function applications(compact) {
     compact ? goLink(t("全部作业", "View all"), 1) : "",
   );
 }
-function inspect(index) {
+function inspect(index, trigger) {
   const job = apps[index];
-  dialog.innerHTML = `<div class="row"><h2>${job.name}</h2><button aria-label="Close" onclick="dialog.close()">${icon("close")}</button></div><p><code>${job.id}</code></p>
+  dialog.innerHTML = `<div class="row"><h2>${job.name}</h2><button aria-label="Close" onclick="popovers.close(dialog)">${icon("close")}</button></div><p><code>${job.id}</code></p>
  <div class="row">${job.type} · ${job.queue} · ${job.duration} ${status(job.status)}</div>
  <p class="sub">${t("模拟数据", "Mock data")} / lab-hadoop</p>`;
-  dialog.showModal();
+  popovers.open(dialog, trigger);
 }
 function content() {
   if (page === 4)
     return `<section class="panel config" data-glass=".54">
  <div class="row">${t("集群", "Cluster")}<b>lab-hadoop · ${t("模拟数据", "Mock data")}</b></div>
- <div class="row">${t("界面语言", "Language")}<button onclick="language()">${t("中文 → English", "English → 中文")}</button></div>
- <div class="row">${t("外观", "Appearance")}<button onclick="theme()">${dark ? t("切换浅色", "Light mode") : t("切换深色", "Dark mode")}</button></div>
- <div class="row">${t("液态玻璃", "Liquid Glass")}<button onclick="openPanel()">${t("调节参数", "Adjust settings")} ${icon("tune")}</button></div></section>`;
+ <div class="row">${t("界面语言", "Language")}<button onclick="language(this)">${t("中文 → English", "English → 中文")}</button></div>
+ <div class="row">${t("外观", "Appearance")}<button onclick="theme(this)">${dark ? t("切换浅色", "Light mode") : t("切换深色", "Dark mode")}</button></div>
+ <div class="row">${t("液态玻璃", "Liquid Glass")}<button onclick="openPanel(this)">${t("调节参数", "Adjust settings")} ${icon("tune")}</button></div></section>`;
   if (state === 4)
     return `<div class="skeleton"><div></div><div></div><div></div></div>`;
   if (state === 3)
@@ -359,9 +418,10 @@ function content() {
   );
 }
 function period(n) {
+  if (range === n) return;
   range = n;
   document
-    .querySelectorAll(".segments button")
+    .querySelectorAll("#workspace .segments button")
     .forEach((button) =>
       button.setAttribute(
         "aria-pressed",
@@ -369,22 +429,26 @@ function period(n) {
       ),
     );
   drawPlot();
+  motion.sync();
 }
-function language() {
+function language(trigger) {
   english = !english;
-  render();
+  motion.transition(trigger, render);
   if (!panel.hidden) showControls();
 }
-function theme() {
+function theme(trigger) {
   dark = !dark;
-  render();
+  motion.transition(trigger, render);
 }
 function go(i) {
+  if (i === page) return;
   page = i;
   scrollTo(0, 0);
-  render();
+  motion.transition(root.querySelectorAll("nav button")[i], render);
 }
 function render() {
+  optics.finish();
+  const refreshHeader = document.documentElement.lang !== t("zh-CN", "en");
   document.body.classList.toggle("night", dark);
   document.documentElement.lang = t("zh-CN", "en");
   document.title = "YarnPilot · " + pages()[page];
@@ -392,7 +456,29 @@ function render() {
     state === 2
       ? `<div class="warning">${t("连续 3 次采样失败，显示最后一次有效数据。", "Three missed samples. Showing the last available data.")}</div>`
       : "";
-  root.innerHTML = topbar() + `<main>${title()}${stale}${content()}</main>`;
+  if (!root.firstElementChild || refreshHeader) {
+    const refocus = root.querySelector(".appearance button:last-child:focus");
+    root.innerHTML = topbar();
+    if (refocus)
+      root
+        .querySelector(".appearance button:last-child")
+        .focus({ preventScroll: true });
+  } else {
+    root
+      .querySelectorAll("nav button")
+      .forEach((b, i) =>
+        b.setAttribute("aria-current", page === i ? "page" : "false"),
+      );
+    root.querySelector(".appearance button").innerHTML = icon(
+      dark ? "sun" : "moon",
+    );
+    root.querySelector("main").remove();
+  }
+  root.insertAdjacentHTML(
+    "beforeend",
+    `<main>${title()}${stale}${content()}</main>`,
+  );
+  motion.sync();
   drawPlot();
   optics.schedule();
 }
@@ -409,7 +495,8 @@ const fields = [
   ["bevelShadowStrength", "内阴影", "Inner shadow", 0, 1, 0.001],
   ["tintAmount", "染色强度", "Tint", 0, 1, 0.01],
 ];
-function showControls() {
+function showControls(keepTrack = false) {
+  const previous = keepTrack && panel.querySelector(".presets");
   const settings = optics.settings;
   const buttons = [
     t("山湖", "Alpine"),
@@ -429,6 +516,19 @@ function showControls() {
    })
    .join("")}</div>
  <div class="row"><small>${optics.available ? "WebGL 2" : t("磨砂回退 · 需启用 WebGL 2", "Fallback · enable WebGL 2")}</small><button class="more" onclick="preset(0)">${t("恢复默认", "Reset")}</button></div>`;
+  if (previous) {
+    const replacement = panel.querySelector(".presets");
+    previous
+      .querySelectorAll("button")
+      .forEach((btn, i) =>
+        btn.setAttribute(
+          "aria-pressed",
+          replacement.children[i].getAttribute("aria-pressed"),
+        ),
+      );
+    replacement.replaceWith(previous);
+  }
+  motion.sync();
   panel.querySelectorAll("input").forEach((input) => {
     input.disabled = !optics.available;
     function track() {
@@ -451,6 +551,7 @@ function showControls() {
       if (input.type !== "checkbox")
         input.previousElementSibling.querySelector("output").value = value;
       settings[key] = value;
+      motion.sync();
       optics.save();
     };
   });
@@ -458,21 +559,17 @@ function showControls() {
 function preset(i) {
   Object.assign(optics.settings, optics.presets[i]);
   optics.save();
-  showControls();
+  showControls(true);
   panel.querySelectorAll(".presets button")[i].focus({ preventScroll: true });
 }
-function openPanel() {
-  if (!panel.hidden) {
-    closePanel();
-    return;
-  }
-  panel.hidden = false;
+function openPanel(trigger) {
+  if (popovers.isOpen(panel)) return closePanel();
   showControls();
-  panel.querySelector("button").focus({ preventScroll: true });
+  popovers.open(panel, trigger);
+  motion.sync();
 }
 function closePanel() {
-  panel.hidden = true;
-  document.getElementById("tune").focus({ preventScroll: true });
+  popovers.close(panel);
 }
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !dialog.open && !panel.hidden) closePanel();

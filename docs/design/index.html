@@ -5,13 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>YarnPilot · 集群概览</title>
     <link rel="stylesheet" href="./alpine.css" />
+    <link rel="stylesheet" href="./motion.css" />
+    <link rel="stylesheet" href="./popovers.css" />
     <script defer src="./landscape.js"></script>
     <script defer src="./optics.js"></script>
+    <script defer src="./motion.js"></script>
+    <script defer src="./popovers.js"></script>
     <script defer src="./dashboard.js"></script>
   </head>
   <body>
     <canvas id="scene" aria-hidden="true"></canvas>
-    <div id="workspace"></div>
+    <div id="workspace" class="arriving"></div>
     <aside id="inspector" hidden></aside>
     <dialog id="detail"></dialog>
   </body>

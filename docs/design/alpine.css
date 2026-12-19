@@ -22,7 +22,8 @@
 [hidden] {
   display: none !important;
 }
-body {
+body,
+.day {
   --ink: #102a3f;
   --sub: #3d566b;
   --aqua: #008c86;
@@ -34,9 +35,11 @@ body {
   --rule: #2b4d6426;
   --track: #4b65751d;
   --selected: #ffffffe6;
+  color: var(--ink);
+}
+body {
   margin: 0;
   background: #cbe0ef center/cover fixed;
-  color: var(--ink);
   font:
     445 14px/1.5 Geist,
     SC,
@@ -68,7 +71,7 @@ html:not(.gpu) .night {
   background-blend-mode: multiply;
   background-color: #36536a;
 }
-.night .brand svg {
+.night .brand:not(.day *) svg {
   filter: brightness(1.6);
 }
 #scene {
@@ -169,7 +172,7 @@ header {
 }
 nav,
 .appearance,
-#tune,
+.tune,
 .timestamp {
   border-radius: 40px;
 }
@@ -188,7 +191,7 @@ nav button:hover,
 .appearance button:hover,
 .segments button:hover,
 .presets button:hover,
-#tune:hover {
+.tune:hover {
   background: #ffffff30;
 }
 nav button[aria-current="page"],
@@ -197,7 +200,6 @@ nav button[aria-current="page"],
   box-shadow:
     0 2px 6px #13253915,
     inset 0 1px 1px #ffffff80;
-  font-weight: 610;
 }
 .actions {
   gap: 12px;
@@ -221,7 +223,7 @@ nav button[aria-current="page"],
   width: 1px;
   background: var(--rule);
 }
-#tune {
+.tune {
   padding: 0 17px;
   height: 46px;
   font-weight: 570;
@@ -268,7 +270,7 @@ h2 {
   background: #ffffff73;
   border-radius: 20px;
 }
-.night .switch {
+.night .switch:not(.day *) {
   background: #152d45b0;
 }
 .switch select {
@@ -327,16 +329,16 @@ h2 {
   --tone: #295db0;
   --dot: #4779ed;
 }
-.night .green {
+.night .green:not(.day *) {
   --tone: #8df0d2;
 }
-.night .amber {
+.night .amber:not(.day *) {
   --tone: #ffc987;
 }
-.night .red {
+.night .red:not(.day *) {
   --tone: #ffa8bc;
 }
-.night .blue {
+.night .blue:not(.day *) {
   --tone: #a4c9ff;
 }
 .metrics,
@@ -442,7 +444,8 @@ b {
   font-weight: 610;
   color: var(--ink);
 }
-#plot {
+#plot,
+.plot {
   height: 187px;
   cursor: crosshair;
   position: relative;
@@ -822,7 +825,7 @@ dialog::backdrop {
   .actions {
     gap: 5px;
   }
-  #tune {
+  .tune {
     font-size: 12px;
     height: 38px;
     padding: 0 10px;
@@ -922,7 +925,7 @@ dialog::backdrop {
     right: 3vw;
     max-height: 56dvh;
   }
-  [data-glass]:not(nav, .appearance, #tune, .timestamp) {
+  [data-glass]:not(nav, .appearance, .tune, .timestamp) {
     border-radius: 19px;
   }
 }
@@ -955,7 +958,7 @@ dialog::backdrop {
   }
 }
 @media (max-width: 380px) {
-  #tune {
+  .tune {
     font-size: 0;
     gap: 0;
   }
@@ -977,27 +980,6 @@ dialog::backdrop {
   }
   strong {
     font-size: 26px;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  main .panel > *:not(.scroll),
-  .metric > * {
-    animation: enter 0.33s ease-out backwards;
-  }
-  .metric:nth-child(2) > * {
-    animation-delay: 40ms;
-  }
-  .metric:nth-child(3) > * {
-    animation-delay: 80ms;
-  }
-  .metric:nth-child(4) > * {
-    animation-delay: 120ms;
-  }
-  @keyframes enter {
-    from {
-      opacity: 0;
-      transform: translateY(4px);
-    }
   }
 }
 @media (prefers-reduced-motion: reduce) {

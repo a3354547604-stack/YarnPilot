@@ -1,6 +1,6 @@
 # YarnPilot
 
-[山湖版界面预览](docs/design/index.html) 可在本地浏览器中打开。右上角「玻璃调节」可以调整折射与光影。GitHub 上可直接查看 [浅色图](docs/design/alpine-day.png)、[深色图](docs/design/alpine-night.png) 和 [调节面板](docs/design/alpine-settings.png)。
+[山湖版界面预览](docs/design/index.html) 可在本地浏览器中打开。试着按住顶部选中项左右拖动，再点月亮切换明暗。右上角「玻璃调节」可以调整折射与光影。另见 [11 秒动效演示](docs/design/alpine-motion.mp4)、[浅色图](docs/design/alpine-day.png)、[深色图](docs/design/alpine-night.png) 和 [调节面板](docs/design/alpine-settings.png)。
 
 面向 Hadoop 使用者的作业管理、性能实验与诊断平台。用户把一批真实作业保存为实验，比较不同并发度下的总耗时、关键作业完成时间和资源占用，查看支持结论的原始记录，再复跑验证建议。
 
