@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YarnPilot · α1</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--bg:#f5f7fb;--surface:white;--ink:#17243c;--muted:#586983;--line:#e0e6ef;--blue:#245adb;--tint:#eaf1ff;--green:#07755c;--teal:#0b9e92;--gold:#915200;--red:#b92e40;--violet:#8556d5}
+:root.dark{color-scheme:dark;--bg:#0c1321;--surface:#141f31;--ink:#edf3ff;--muted:#a3b2ca;--line:#2a3952;--blue:#83adff;--tint:#20375d;--green:#52dfbc;--teal:#35cbb8;--gold:#ffc66c;--red:#ff8794;--violet:#bfa0ff}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums;--rail:216px}
+svg{vertical-align:middle;flex:none}
+button,select{font:inherit;color:inherit;cursor:pointer;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:7px 12px}
+button:hover,select:hover{background:var(--tint)}
+button:focus-visible,select:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+aside{position:fixed;inset:0 auto 0 0;width:var(--rail);background:var(--surface);border-right:1px solid var(--line);padding:0 15px 20px;display:flex;flex-direction:column;overflow:auto}
+.logo,header,.row,.inline,.nav,.badge{display:flex;align-items:center;gap:10px}
+.logo{font:bold 23px "Segoe UI",sans-serif;letter-spacing:-.8px;height:72px;padding-left:10px}
+header,.row{justify-content:space-between}
+header{background:var(--surface);border-bottom:1px solid var(--line);min-height:68px;padding:12px 30px;flex-wrap:wrap}
+main{margin-left:var(--rail)}
+article{max-width:1700px;margin:auto;padding:24px 30px 36px}
+.nav{width:100%;height:44px;gap:14px;margin:4px 0;color:var(--muted);border:0;font-weight:500;text-align:left}
+.nav.active{color:var(--blue);background:var(--tint);font-weight:650}
+small,.muted,.kicker{color:var(--muted)}
+small,.kicker{font-size:12px}
+.kicker{margin:30px 14px 10px;letter-spacing:1px;font-weight:600}
+.spacer{flex:1;min-height:36px}
+.foot{border-top:1px solid var(--line);padding:18px 12px 0;margin-top:14px}
+h1,h2,p{margin:0}
+h1{font-size:26px;letter-spacing:-.5px}
+h2{font-size:16px;font-weight:650}
+.card{border:1px solid var(--line);background:var(--surface);border-radius:13px;padding:20px;min-width:0;box-shadow:0 2px 4px #17243c03}
+.stats,.charts{display:grid;gap:16px;margin:18px 0}
+.stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+.charts{grid-template-columns:1.98fr 1fr}
+.badge{display:inline-flex;font-size:12px;font-weight:550;gap:6px;color:var(--c);background:color-mix(in srgb,var(--c) 9%,var(--surface));border-radius:6px;padding:4px 9px;white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block}
+.statIcon{padding:7px;border-radius:9px;color:var(--c);background:color-mix(in srgb,var(--c) 10%,var(--surface))}
+.value{font-size:32px;font-weight:650;letter-spacing:-.7px;line-height:1.2}
+.unit{font-size:15px;font-weight:450;color:var(--muted)}
+.meter{height:8px;background:var(--bg);border-radius:4px;margin:9px 0 4px;overflow:hidden}
+.meter div{height:100%;border-radius:4px}
+.queues{display:grid;gap:20px;margin-top:24px}
+.tableCard{padding:0;overflow:hidden}
+.tableTitle{padding:17px 20px}
+.scroll{overflow:auto}
+table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap}
+th,td{padding:12px 20px;border-top:1px solid var(--line)}
+th{font-weight:500;font-size:13px;color:var(--muted);background:color-mix(in srgb,var(--surface) 35%,var(--bg))}
+td:first-child{font-weight:550}
+.label{font:12px Consolas,monospace;color:var(--muted)}
+.link{color:var(--blue);border:0;font-size:13px;padding:5px}
+.notice{border-left:3px solid var(--c);background:var(--surface);padding:12px 16px;margin-top:16px;color:var(--c)}
+.empty{text-align:center;padding:48px 15px;color:var(--muted)}
+.empty h2{color:var(--ink);margin:14px}
+.legend{font-size:12px;flex-wrap:wrap;color:var(--muted)}
+.legend b{width:18px;border-top:3px solid var(--blue)}
+.legend b:last-of-type{border-top:3px dashed var(--teal)}
+#trend{height:210px;margin-top:18px}
+#trend svg{width:100%;height:100%}
+.spark{width:32%;max-width:94px}
+@media(max-width:1190px){body{--rail:180px}.stats,.charts{gap:10px}.card:not(.tableCard){padding:15px}article,header{padding-inline:18px}.spark{width:24%}.value{font-size:28px}}
+@media(max-width:1020px){.stats{grid-template-columns:1fr 1fr}.charts{grid-template-columns:1fr}.row,.inline{flex-wrap:wrap}.queues{margin-top:16px}.spark{width:32%}}
+@media(max-width:760px){body{--rail:0px}aside{position:static;width:100%;flex-direction:row;flex-wrap:wrap;align-items:center;padding:6px 12px}.nav{width:auto;height:36px;gap:6px;margin:0;padding:5px 8px}.logo{height:42px;width:100%;font-size:20px}.spacer,.kicker,.foot{display:none}article,header{padding:14px}.value{font-size:24px}.statIcon,.spark{display:none}.stats{font-size:13px}.unit{font-size:13px}.card:not(.tableCard){padding:13px}td,th{padding:10px 14px}}
+@media(max-width:1190px){th,td{padding-inline:10px}}
+@media(max-width:760px){
+  .scroll:has(tr>:nth-child(6)) tr{display:grid;grid-template-columns:1fr auto}
+  .scroll:has(tr>:nth-child(6)) thead{display:none}
+  .scroll:has(tr>:nth-child(6)) tbody{display:block}
+  .scroll:has(tr>:nth-child(6)) table{display:block}
+  .scroll:has(tr>:nth-child(6)) tr{border-top:1px solid var(--line);padding:10px}
+  .scroll:has(tr>:nth-child(6)) td{border:0;padding:3px 0}
+  td:nth-child(5):has(.badge){grid-row:1;grid-column:2}
+  td:has(.label){grid-column:span 2;grid-row:2}
+  td:nth-child(6){grid-column:span 2}
+}
+</style>
+<body>
+<aside></aside>
+<main><header></header><article></article></main>
+<script>
+const paths = {
+  grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  jobs:'M4 4h16v16H4zM8 9h8M8 14h8',
+  nodes:'M3 3h18v7H3zM3 14h18v7H3zM7 6.5h.2M7 17.5h.2',
+  queue:'M3 6h18M3 12h14M3 18h10',
+  settings:'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h9M17 18h3M13 4h4v4h-4zM7 10h4v4H7zM13 16h4v4h-4z',
+  chip:'M5 5h14v14H5zM9 9h6v6H9zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3',
+  memory:'M2 5h20v12H2zM6 9v4M10 9v4M14 9v4M18 9v4M5 17v3M10 17v3M15 17v3M20 17v3',
+  play:'M9 7l8 5-8 5zM22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
+  moon:'M20 15A9 9 0 0 1 9 3a9.4 9.4 0 1 0 11 12Z',
+  sun:'M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1 1M18 18l1 1M5 19l1-1M18 6l1-1',
+  layers:'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5'
+}
+const icon = name => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`
+const logo = '<svg width="33" height="33" viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="#235de5"/><path d="M5 9h7l6 8L25 9h6L21 22l-3 7h-6l4-9z" fill="white"/><path d="M19 16L25 9h6L21 22z" fill="#95e5ff"/></svg>'
+const badge=(label,color)=>`<span class="badge" style="--c:var(--${color})"><i class="dot"></i>${label}</span>`
+let english=false, dark=false, page=0, state=0
+const t=(cn,en)=>english?en:cn
+const labels=()=>[t('集群概览','Overview'),t('作业列表','Applications'),t('节点监控','Nodes'),t('队列监控','Queues'),t('系统设置','Settings')]
+const cpu=[25,25,31.25,31.25,37.5,50,50,56.25,50,50,43.75,43.75,31.25,31.25,37.5,56.25,56.25,68.75,75,75,62.5,68.75,68.75,56.25,50,50,37.5,37.5,50,56.25,62.5]
+const memory=[37.5,37.5,40,45,49,58,58,65,62,62,55,55,46,44,48,64,68,78,84,82,78,76,76,70,62,62,53,51,58,65,70]
+const time='14:30:00'
+function line(data,width,height,color,id,dashed=false){
+  const coords=data.map((value,i)=>[i*width/(data.length-1),height*(1-value/100)])
+  const d='M'+coords.map(point=>point.join(',')).join(' L')
+  return `<defs><linearGradient id="${id}" x2="0" y2="1"><stop stop-color="var(--${color})" stop-opacity=".16"/><stop offset="1" stop-color="var(--${color})" stop-opacity=".01"/></linearGradient></defs>
+    <path d="${d} V${height} H0Z" fill="url(#${id})"/>
+    <path d="${d}" stroke="var(--${color})" fill="none" stroke-width="2.3" stroke-linejoin="round" ${dashed?'stroke-dasharray="6 4"':''}/>`
+}
+function drawChart(){
+  const chart=document.querySelector('#trend')
+  if(!chart || !chart.clientWidth)return
+  const width=chart.clientWidth-62, height=172
+  const data=state===1?Array(31).fill(0):cpu
+  let grid=''
+  for(let i=0;i<=4;i++){
+    const y=height*i/4
+    grid+=`<path d="M0 ${y}h${width}" stroke="var(--line)" stroke-dasharray="4 4"/><text x="-9" y="${y+4}" text-anchor="end">${100-i*25}%</text>`
+  }
+  for(let i=0;i<=30;i+=width<420?10:5){
+    grid+=`<text x="${i*width/30}" y="197" text-anchor="middle">14:${String(i).padStart(2,'0')}</text>`
+  }
+  chart.innerHTML=`<svg role="img" aria-label="${t('过去 30 分钟分配比例','Allocation over 30 minutes')}"><g transform="translate(40 9)" fill="var(--muted)" font-size="11">${grid}${line(data,width,height,'blue','cpu')}${line(state===1?data:memory,width,height,'teal','mem',true)}</g></svg>`
+}
+const queues=[['production',24,20],['analytics',10,8],['default',6,0]]
+function stats(){
+ const cards=[
+  [t('活跃节点','Active nodes'),'4','/ 4','nodes','green',[76,76,76,76,76,76,76,76]],
+  [t('运行中应用','Running apps'),state===1?0:6,'','play','violet',[12,12,25,25,53,53,38,38,63,63,75]],
+  [t('已分配 vCore','Allocated vCores'),state===1?0:10,'/ 16','chip','blue',cpu],
+  [t('已分配内存','Allocated memory'),state===1?0:28,'/ 40 GiB','memory','teal',memory]
+ ]
+ return '<div class="stats">'+cards.map(([title,value,unit,symbol,color,series],i)=>`
+  <section class="card"><div class="row"><span class="muted">${title}</span><span class="statIcon" style="--c:var(--${color})">${icon(symbol)}</span></div>
+  <div class="row" style="margin-top:15px"><div><span class="value">${value}</span> <span class="unit">${unit}</span></div>
+  <svg class="spark" viewBox="-2 -4 90 42">${line(i&&state===1?series.map(()=>0):series,86,36,color,'mini'+i)}</svg></div></section>`).join('')+'</div>'
+}
+function charts(){
+ return `<div class="charts"><section class="card"><div class="row"><h2>${t('资源分配趋势','Resource allocation')}</h2><small>${t('最近 30 分钟','Last 30 min')}</small></div>
+ <div class="inline legend" style="margin-top:12px"><b></b>vCore <b></b>${t('内存','Memory')}</div>
+ <div id="trend"></div></section>
+ <section class="card"><div class="row"><h2>${t('队列内存分配','Queue memory')}</h2><button class="link" onclick="navigate(3)">${t('查看队列','Queues')} →</button></div>
+ <div class="queues">${queues.map(([name,total,used],i)=>{
+  const actual=state===1?0:used
+  return `<div><div class="row"><strong>${name}</strong><span class="muted">${actual} / ${total} GiB</span></div>
+   <div class="meter"><div style="width:${actual/total*100}%;background:var(--${['blue','teal','violet'][i]})"></div></div>
+   <small>${t('已分配','Allocated')} ${Math.round(actual/total*100)}%</small></div>`
+ }).join('')}</div></section></div>`
+}
+function table(title,headers,rows,preview=false){
+ return `<section class="card tableCard"><div class="row tableTitle"><h2>${title}</h2>${preview?`<button class="link" onclick="navigate(1)">${t('查看全部','View all')} →</button>`:''}</div>
+ ${rows.length?`<div class="scroll"><table><thead><tr>${headers.map(h=>'<th>'+h+'</th>').join('')}</tr></thead>
+ <tbody>${rows.map(row=>'<tr>'+row.map(cell=>'<td>'+cell+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`:
+ `<div class="empty">${icon('jobs')}<h2>${t('暂无应用','No applications')}</h2>${t('当前时间范围内没有作业记录。','No jobs in this time range.')}</div>`}</section>`
+}
+function apps(preview){
+ const tasks=['OrderAggregation','AccessLogAnalysis','SalesByCategory','SearchWordCount','RevenueDaily','ProductViews','SessionCount','VisitsByHour','SalesWeekly']
+ const statuses=[badge(t('运行中','Running'),'blue'),badge(t('等待中','Pending'),'gold'),badge(t('失败','Failed'),'red'),badge(t('成功','Succeeded'),'green')]
+ const rows=tasks.slice(0,preview?4:9).map((name,i)=>[
+  name, '<span class="label">application_1765792800000_00'+(48-i)+'</span>',
+  i%4===0?'Hive':'MapReduce',queues[[0,1,0,2,0,1,0,1,0][i]][0],
+  statuses[[0,0,1,2,0,0,0,0,3][i]], ['02:18','03:42','04:01','00:12','05:40','06:44','07:13','09:21','08:39'][i]
+ ])
+ return table(t('最近应用','Recent applications'),[t('应用名称','Name'),'Application ID',t('类型','Type'),t('队列','Queue'),t('状态','Status'),t('耗时','Elapsed')+' (mm:ss)'],state===1?[]:rows,preview)
+}
+function section(){
+ if(page===4)return `<section class="card"><h2>${t('设计稿预览','Design preview')}</h2>
+ ${[ [t('示例集群','Sample cluster'),'lab-hadoop'],[t('来源','Source'),t('模拟数据','Mock data')],[t('时区','Time zone'),'UTC+8'],[t('界面语言','Language'),t('中文','English')],[t('主题','Theme'),dark?t('深色','Dark'):t('浅色','Light')]].map(([key,val])=>`<div class="row" style="border-top:1px solid var(--line);padding:20px 0;margin-top:10px">${key}<strong>${val}</strong></div>`).join('')}</section>`
+ if(state===3)return `<section class="card empty">${icon('layers')}<h2>${t('无法连接集群','Cluster unreachable')}</h2>${t('未收到有效响应，请检查 ResourceManager 地址和网络。','No response. Check the ResourceManager address and network.')}</section>`
+ if(page===0)return stats()+charts()+apps(true)
+ if(page===1)return apps(false)
+ if(page===2)return table(t('工作节点','Worker nodes'),[t('节点','Node'),t('状态','Status'),t('已分配内存','Allocated memory'),t('已分配 vCore','Allocated vCores')],[8,8,6,6].map((used,i)=>['worker-0'+(i+1),badge(t('正常','Healthy'),'green'),(state===1?0:used)+' / 10 GiB',(state===1?0:[3,3,2,2][i])+' / 4']))
+ return table(t('容量与分配','Capacity and allocation'),[t('队列','Queue'),t('内存配额','Memory quota'),t('已分配','Allocated'),t('运行中','Running'),t('等待中','Pending')],queues.map(([name,total,used],i)=>[name,total+' GiB',(state===1?0:used)+' GiB',state===1?0:[3,3,0][i],state===1?0:[1,0,0][i]]))
+}
+function navigate(i){page=i;render()}
+function render(){
+ document.documentElement.classList.toggle('dark',dark)
+ document.documentElement.lang=t('zh-CN','en')
+ const nav=i=>`<button class="nav ${page===i?'active':''}" onclick="navigate(${i})">${icon(['grid','jobs','nodes','queue','settings'][i])}${labels()[i]}</button>`
+ document.querySelector('aside').innerHTML=`<div class="logo">${logo}YarnPilot</div>
+ <div class="kicker">${t('工作区','WORKSPACE')}</div>${nav(0)}${nav(1)}
+ <div class="kicker">${t('集群资源','RESOURCES')}</div>${nav(2)}${nav(3)}
+ <div class="spacer"></div>${nav(4)}<div class="foot"><small>YarnPilot · v0.1-alpha.1</small></div>`
+ document.querySelector('header').innerHTML=`<div class="inline">${icon('layers')}<b>lab-hadoop</b>${badge(t('模拟数据','Mock data'),'violet')}</div>
+ <div class="inline"><label for="scene" class="muted">${t('预览状态','Preview')}</label>
+ <select id="scene" onchange="state=this.selectedIndex;render()">${[t('在线','Online'),t('空闲','Idle'),t('采集过期','Stale'),t('连接失败','Offline')].map((s,i)=>`<option ${i===state?'selected':''}>${s}</option>`).join('')}</select>
+ <button onclick="english=!english;render()">${t('English','中文')}</button>
+ <button aria-label="${t('切换主题','Toggle theme')}" onclick="dark=!dark;render()">${icon(dark?'sun':'moon')}</button></div>`
+ const status=[t('在线','Online'),t('空闲','Idle'),t('采集过期','Stale'),t('离线','Offline')][state]
+ document.querySelector('article').innerHTML=`<div class="row" style="margin-bottom:18px"><div class="inline"><h1>${labels()[page]}</h1>${badge(status,['green','green','gold','red'][state])}</div>
+ <small>${state===3?t('无有效采样','No samples'):t('最后采样','Last sample')+' '+time+' UTC+8'}</small></div>
+ ${state===2?`<div class="notice" style="--c:var(--gold);margin-bottom:16px">${t('连续 3 次采样失败，以下为最后一次有效数据。','Three missed samples. Showing the last available data.')}</div>`:''}${section()}`
+ drawChart()
+}
+window.addEventListener('resize',drawChart)
+render()
+</script>
+</body></html>
