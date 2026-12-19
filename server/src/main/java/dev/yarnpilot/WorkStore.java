@@ -1,0 +1,54 @@
+package dev.yarnpilot;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.file.*;
+import java.sql.*;
+import java.util.*;
+import java.io.IOException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Repository;
+
+// Separated from settings.sqlite so that upgrading and rolling back leave v0.1 preferences intact.
+@Repository
+final class WorkStore {
+    private final String db;
+    private final ObjectMapper json;
+
+    WorkStore(@Value("${yarnpilot.data-dir}") Path directory, ObjectMapper mapper) throws Exception {
+        json = mapper;
+        db = "jdbc:sqlite:" + Files.createDirectories(directory.toAbsolutePath()).resolve("work.sqlite").toUri();
+        try (var c = DriverManager.getConnection(db); var sql = c.createStatement()) {
+            sql.executeUpdate("""
+                CREATE TABLE IF NOT EXISTS records (
+                kind TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(kind,id))
+                """);
+        }
+    }
+
+    synchronized void save(String kind, String id, Object value) {
+        try (var c = DriverManager.getConnection(db); var s = c.prepareStatement("""
+                INSERT INTO records VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data
+                """)) {
+            s.setString(1, kind);
+            s.setString(2, id);
+            s.setString(3, json.writeValueAsString(value));
+            s.executeUpdate();
+        } catch (IOException | SQLException ex) {
+            throw new WorkError("WORK_STORAGE");
+        }
+    }
+
+    synchronized <T> List<T> list(String kind, Class<T> type) {
+        try (var c = DriverManager.getConnection(db);
+             var s = c.prepareStatement("SELECT data FROM records WHERE kind=? ORDER BY rowid DESC")) {
+            s.setString(1, kind);
+            List<T> entries = new ArrayList<>();
+            try (var rows = s.executeQuery()) {
+                while (rows.next()) entries.add(json.readValue(rows.getString(1),type));
+            }
+            return entries;
+        } catch (IOException | SQLException ex) {
+            throw new WorkError("WORK_STORAGE");
+        }
+    }
+}

@@ -26,6 +26,7 @@ import "./styles.css";
 import { scenarios, selectScenario, tick, time, type Scenario } from "./model";
 import { pages, t, i18n, scenariosText } from "./locale";
 import { Glass, inspector, toggleGlass } from "./Glass";
+import { Client } from "./Client";
 import { Connection, Feedback } from "./Connection";
 import { useStudio, DataStudio, Setup, Runs } from "./Studio";
 import { useLive } from "./live";
@@ -228,6 +229,7 @@ function Dashboard() {
       return (
         <div className="settings-grid">
           <Connection config={config}>{!live && sourceSwitch}</Connection>
+          {!offline && profile && <Client key={profile.id} url={profile.url} />}
           <section className="panel config" data-glass=".54">
             <h2>{t("Cluster")}</h2>
             <div className="row">
