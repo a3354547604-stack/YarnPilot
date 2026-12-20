@@ -13,6 +13,17 @@ const jar = resolve("../server/target/yarnpilot.jar");
 let service: ChildProcess | undefined;
 
 async function start(folder: string, artifact = jar) {
+  // The OS can assign a port that Chrome rejects before sending any HTTP request.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const base = await launchService(folder, artifact);
+    if (!["5060", "5061", "6000", "10080"].includes(new URL(base).port))
+      return base;
+    await stop();
+  }
+  throw Error("No browser-compatible test port assigned");
+}
+
+async function launchService(folder: string, artifact: string) {
   const proc = (service = spawn(
     java,
     ["-jar", artifact, "--server.port=0", "--yarnpilot.data-dir=" + folder],
@@ -756,7 +767,9 @@ test("HBase 检查与启用分开，按键回读不使用本机记录兜底", as
   }
 });
 
-test("实验回放按轮查询，资源与作业共用光标，缺口不插值", async ({ page }) => {
+test("实验回放与分析按轮查询，资源缺口不插值，证据不全时不比较", async ({
+  page,
+}) => {
   const folder = await mkdtemp(join(tmpdir(), "yarnpilot-trace-"));
   const profile = { id: "fixture", name: "模拟连接", url: "http://rm.invalid" };
   const binding = {
@@ -832,6 +845,77 @@ test("实验回放按轮查询，资源与作业共用光标，缺口不插值",
         });
       if (p.endsWith("/work/client")) return reply(binding);
       if (p.endsWith("/experiments")) return reply([exp]);
+      if (p.endsWith("/e/report")) {
+        const stamp = (value: number) => ({ value, reason: "" });
+        const pair = (value: number) => ({
+          serial: stamp(value),
+          parallel: stamp(value),
+          savedMs: 0,
+        });
+        const peak = {
+          memoryMB: null,
+          vcores: null,
+          memoryPoints: 0,
+          corePoints: 0,
+          reasons: ["NO_SAMPLES"],
+        };
+        const perJob = tasks.map((task, j) => ({
+          ...task,
+          critical: j === 1,
+          version: 1,
+          rows: 2,
+          sha: "fixture",
+          waitBeforeSubmit: pair(0),
+          duration: pair(12000),
+          delivery: pair(12000),
+          observations: starts.map((_, i) => ({
+            ref: "R" + i + "J" + j,
+            issue: "",
+            outputRows: 1,
+            state: "SUCCEEDED",
+            times: {
+              waitBeforeSubmit: stamp(0),
+              duration: stamp(12000),
+              delivery: stamp(12000),
+            },
+          })),
+        }));
+        return reply({
+          validation: {
+            comparable: true,
+            verified: 4,
+            planned: 4,
+            reasons: [],
+          },
+          summary: {
+            total: pair(12000),
+            critical: pair(12000),
+            speedup: 1,
+            reduction: 0,
+          },
+          rounds: starts.map((_, index) => ({
+            index,
+            total: stamp(12000),
+            critical: stamp(12000),
+            resources: {
+              periodMs: 2000,
+              points: 0,
+              gaps: 0,
+              truncated: false,
+              cluster: peak,
+              queue: peak,
+            },
+          })),
+          perJob,
+          evidenceRefs: perJob.flatMap((job) =>
+            job.observations.map((x) => ({
+              ref: x.ref,
+              runId: x.ref,
+              applications: ["application_123_0001"],
+            })),
+          ),
+        });
+      }
       if (p.endsWith("/e/samples")) {
         const index = Number(url.searchParams.get("round"));
         const usage = {
@@ -887,6 +971,62 @@ test("实验回放按轮查询，资源与作业共用光标，缺口不插值",
     await expect(legend).toContainText("有效 4/4");
     await page.locator(".resource-evidence summary").first().click();
     await expect(page.locator(".resource-evidence tbody tr")).toHaveCount(4);
+    await page.getByRole("button", { name: "性能分析" }).click();
+    await expect(page).toHaveURL(/view=analysis#experiments/);
+    await expect(page.locator(".an-headline")).toHaveText(
+      "两种策略整批耗时相同",
+    );
+    await page.getByRole("button", { name: "提交前等待" }).click();
+    await expect(page.locator(".an-comparison")).toContainText("0.000 s");
+    await expect(page.locator(".an-resources")).toContainText("没有采样记录");
+    await page.route("**/preferences", (route) =>
+      route.fulfill({ json: route.request().postDataJSON() }),
+    );
+    await page.getByRole("button", { name: "English", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Before submit", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: "中文", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "提交前等待", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await page.locator(".an-evidence summary").click();
+    await expect(page.locator(".an-evidence a").first()).toHaveAttribute(
+      "href",
+      "?source=live&run=R0J0#runs",
+    );
+    await page.route("**/e/report", (route) =>
+      route.fulfill({
+        json: {
+          validation: {
+            comparable: false,
+            verified: 3,
+            planned: 4,
+            reasons: ["OUTPUT_MISMATCH"],
+          },
+          rounds: starts.map((_, index) => ({
+            index,
+            resources: {
+              periodMs: 2000,
+              points: 0,
+              gaps: 0,
+              truncated: false,
+              cluster: { reasons: ["NO_SAMPLES"] },
+              queue: { reasons: ["NO_SAMPLES"] },
+            },
+          })),
+          perJob: [],
+          evidenceRefs: [],
+        },
+      }),
+    );
+    await page.reload();
+    await expect(page.locator(".an-unavailable")).toContainText(
+      "输出与基准不符",
+    );
+    await expect(page.locator(".an-hero, .an-comparison")).toHaveCount(0);
+    await page.getByRole("button", { name: "实验回放" }).click();
+    await expect(page).not.toHaveURL(/view=analysis/);
     expect(writes).toEqual([]);
   } finally {
     await stop();

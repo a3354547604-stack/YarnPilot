@@ -78,7 +78,7 @@ final class Experiments {
         for (Batch b:store.list("experiment",Batch.class)) batches.put(b.id,b);
     }
 
-    private Plan owned(String id) {
+    Plan owned(String id) {
         Plan plan=plans.get(id);
         check(plan!=null && plan.binding.profile().equals(space.profile().id()),"PLAN_MISSING");
         return plan;

@@ -29,6 +29,7 @@ import {
   planned,
 } from "./ExperimentGroups";
 import { t } from "./locale";
+import { ExperimentAnalysis } from "./ExperimentAnalysis";
 import "./experiments.css";
 
 type Choice = { template: Template; input: string };
@@ -796,6 +797,9 @@ const query = () =>
 export function Experiments({ binding }: { binding: Binding }) {
   const [history, setHistory] = useState<Experiment[]>();
   const [id, setId] = useState(query);
+  const [analysis, setAnalysis] = useState(
+    () => new URLSearchParams(location.search).get("view") === "analysis",
+  );
   const [editor, setEditor] = useState<Editor>();
   const [error, setError] = useState("");
   const [refreshError, setRefreshError] = useState("");
@@ -803,11 +807,17 @@ export function Experiments({ binding }: { binding: Binding }) {
   const revision = useRef(0);
   const item = history?.find((x) => x.id === id);
   const active = history?.find((x) => x.started && !x.ended);
-  function choose(value: string) {
+  function choose(
+    value: string,
+    showAnalysis = analysis && !!history?.find((x) => x.id === value)?.ended,
+  ) {
     setError("");
     setEditor(undefined);
     setId(value);
+    setAnalysis(showAnalysis);
     const url = new URL(location.href);
+    if (showAnalysis) url.searchParams.set("view", "analysis");
+    else url.searchParams.delete("view");
     if (value) url.searchParams.set("experiment", value);
     else url.searchParams.delete("experiment");
     window.history.replaceState(window.history.state, "", url);
@@ -910,6 +920,16 @@ export function Experiments({ binding }: { binding: Binding }) {
         ) : (
           <b>{t("Experiments")}</b>
         )}
+        {!editor && item?.ended && (
+          <div className="analysis-switch exp-views">
+            <button aria-pressed={!analysis} onClick={() => choose(id, false)}>
+              {l("实验回放", "Replay")}
+            </button>
+            <button aria-pressed={analysis} onClick={() => choose(id, true)}>
+              {l("性能分析", "Performance analysis")}
+            </button>
+          </div>
+        )}
         {editor ? (
           <button className="soft" disabled={busy} onClick={() => choose(id)}>
             {l("取消编辑", "Cancel")}
@@ -948,6 +968,12 @@ export function Experiments({ binding }: { binding: Binding }) {
           save={() => act("save")}
           busy={busy}
           binding={binding}
+        />
+      ) : item?.ended && analysis ? (
+        <ExperimentAnalysis
+          key={item.id}
+          item={item}
+          replay={() => choose(id, false)}
         />
       ) : item ? (
         <Report

@@ -205,7 +205,10 @@ function Dashboard() {
       const url = new URL(location.href);
       if (next !== "runs") url.searchParams.delete("run");
       if (next !== "metrics") url.searchParams.delete("archive");
-      if (next !== "experiments") url.searchParams.delete("experiment");
+      if (next !== "experiments") {
+        url.searchParams.delete("experiment");
+        url.searchParams.delete("view");
+      }
       url.hash = next;
       history.pushState(initial, "", url);
     } else if (next === "runs") {
@@ -480,7 +483,11 @@ function Dashboard() {
           </button>
         </div>
       </header>
-      <main key={[page, dark, en, scenario].join("-")}>
+      <main
+        key={
+          page === "experiments" ? page : [page, dark, en, scenario].join("-")
+        }
+      >
         <div className="heading">
           <div>
             <div className="cluster">

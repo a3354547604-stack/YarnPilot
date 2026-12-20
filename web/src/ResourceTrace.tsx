@@ -15,7 +15,7 @@ import { templates } from "./demo";
 import { t } from "./locale";
 import "./resource-trace.css";
 
-function reason(key: string) {
+export function reason(key: string) {
   const codes: Record<string, [string, string]> = {
     NO_SAMPLES: ["没有采样记录", "No samples recorded"],
     WAITING: ["等待首个样本", "Waiting for first sample"],
@@ -31,6 +31,7 @@ function reason(key: string) {
     TIMEOUT: ["采集超时", "Timed out"],
     UNREACHABLE: ["服务不可达", "Unreachable"],
     CLOCK_CHANGE: ["时钟变化", "Clock change"],
+    CLOCK: ["时钟异常", "Invalid clock"],
     INVALID_RESPONSE: ["响应异常", "Malformed response"],
     EMPTY: ["响应为空", "Empty response"],
     HTTP_ERROR: ["服务响应异常", "HTTP error"],

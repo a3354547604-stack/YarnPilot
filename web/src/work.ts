@@ -123,6 +123,10 @@ export function problem(error: unknown) {
       "此编号已用于其他方案，请重新创建。",
       "This ID is in use. Create a new plan.",
     ],
+    REPORT_NOT_READY: [
+      "实验结束后才能查看分析。",
+      "Analysis is available after the experiment ends.",
+    ],
     PLAN_MISSING: [
       "当前连接下找不到此实验，请检查链接和连接。",
       "Check the link and active connection.",

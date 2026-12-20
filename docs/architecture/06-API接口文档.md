@@ -1,5 +1,24 @@
 # 06 API 接口文档
 
+## v0.4.0-alpha.1 真实实验分析
+
+`GET /api/v1/work/experiments/{id}/report` 只读当前连接下已结束的实验，返回 JSON。找不到或归属不符返回 HTTP 409 和 `PLAN_MISSING`，未开始或进行中返回 HTTP 409 和 `REPORT_NOT_READY`。报告仅使用本机持久化证据，不重新请求集群或调用模型。后文规划的文件导出尚未启用。
+
+| 字段 | 口径 |
+|---|---|
+| experiment、state、source、formula | 实验编号、终态、history、v1 |
+| conditions | 集群编号、队列、关键模板、并发上限、组数、预算、关键时限（秒，可空）、全实验起点负载比较 |
+| validation | comparable 决定是否展示比较。verified 与 planned 按逻辑作业计数。reasons 列出失效原因，如 INPUT_CHANGED、APP_MISMATCH、OUTPUT_MISMATCH |
+| summary | total 和 critical 分别为整批及关键交付的 A、B 比较。speedup 为整批 A/B，reduction 为 1−B/A 的小数值 |
+| rounds | 从 0 起，按 1A、1B、2A、2B 顺序给出 index、limit、total、critical、onTime、load、resources。时限只约束关键作业 |
+| perJob | 固定模板和输入版本、摘要、行数、关键标志，三种时间比较和各轮 observations。每项观测含 ref、times、state、issue、outputRows |
+| evidenceRefs | 通过 ref（如 R2-J4，轮和位置从 1 起）关联 round（从 0 起）、runId、applications、submittedMs、endedMs。时间戳为 Unix 毫秒。未提交时编号和时间戳为空，outputRows 为记录中的输出行数，不代表已核对 |
+| missingMetrics | LOAD、NO_SAMPLES、CLUSTER、QUEUE、TRUNCATED、GAPS 等资源缺失标识，详见各轮 reasons。资源缺测不抹去可验证的时间差 |
+
+时间对象含 value、unit=ms、source=PLATFORM、estimated=false、reason。无值时 value 为 null。waitBeforeSubmit 为从首项提交到本项提交的间隔，duration 为本项结束减提交，delivery 为本项结束减本轮首项提交。各比较对象含 serial、parallel 两个独立中位数及 savedMs（A−B）。正值表示 B 更短，负值表示 B 更长。不可比时两侧 value、savedMs、speedup、reduction 均为 null，仍返回已有逐轮观测。
+
+resources 返回 periodMs、points、truncated、gaps 和 cluster、queue。内存 memoryMB 与核数 vcores 独立取峰值，memoryPoints 和 corePoints 分别统计有效值。间隔超过 1.75 个周期或时钟异常记一次缺口，包括有采样的轮次首尾，截断时不推断开头。无采样时峰值为空并注明原因。
+
 ## v0.3.0-rc.1 按来源回读
 
 `GET /api/v1/work/hbase/sources/{id}?scope=当前目标标识` 仅用于已核验的实验或单次运行。id 取同步记录的 id。按当前目标下已保存的完整键分批读取 HBase，每批最多 16 行，按平台提交时间升序返回 `{rows, truncated: false}`。一次实验中的 MR、Hive 和各轮应用均在其中。无需指定时间范围，不受范围扫描 100 行上限影响。
@@ -56,7 +75,7 @@ source 包括 id、name、experiment、ended、rounds，后者是按轮分组的
 
 ## v0.3.0-alpha.1 性能实验
 
-路径相对于 `/api/v1/work/experiments`。同源写请求携带 `X-YarnPilot: 1`。页面在实验活动期间约每 2 秒读取历史，其他时间约每 9 秒刷新。后文的独立实验资源、事件流和报告接口属于后续设计。
+路径相对于 `/api/v1/work/experiments`。同源写请求携带 `X-YarnPilot: 1`。页面在实验活动期间约每 2 秒读取历史，其他时间约每 9 秒刷新。后文的独立实验资源、事件流和文件导出属于后续设计。
 
 | 方法 | 路径 | 行为 |
 |---|---|---|

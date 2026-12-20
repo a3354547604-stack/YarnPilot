@@ -183,7 +183,7 @@ export function PairPicker({
   );
 }
 
-function loadStatus(item: Experiment) {
+export function loadStatus(item: Experiment) {
   if (item.rounds.some((r) => r.load?.reason === "LEGACY"))
     return l("历史实验未采集", "Not collected in this version");
   if (item.rounds.some((r) => r.load?.reason))

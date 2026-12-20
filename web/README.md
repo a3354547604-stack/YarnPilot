@@ -1,4 +1,6 @@
-# YarnPilot Web · v0.3.0
+# YarnPilot Web · v0.4.0-alpha.1
+
+「作业中心 → 性能实验」选中已结束实验后，可在回放与分析间切换。复制分析页地址会保留 `experiment`、`view=analysis` 和 `#experiments`。无匹配连接或历史时不能恢复数据。模拟模式保持隔离。分析页提供中英文和明暗主题，测试覆盖回放、刷新、缺少证据与作业跳转。
 
 在「资源监控」进入[HBase 指标](http://127.0.0.1:8080/?source=live#metrics)。左侧读取本机历史，右侧通过服务查询网关。切换到模拟数据不会发起 HBase 请求。浏览器测试使用隔离的模拟网关响应，真实回读见[验收记录](../plans/v0.3/ACCEPTANCE.md)。
 
