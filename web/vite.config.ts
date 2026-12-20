@@ -7,6 +7,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const api = process.env.YARNPILOT_API;
+const { version } = JSON.parse(
+  readFileSync(new URL("./package.json", import.meta.url), "utf8"),
+);
 
 export default defineConfig({
   define: {
@@ -18,6 +21,11 @@ export default defineConfig({
     viteSingleFile(),
     {
       name: "yarnpilot-offline-preview",
+      transformIndexHtml() {
+        return [
+          { tag: "meta", attrs: { name: "yarnpilot-version", content: version } },
+        ];
+      },
       configurePreviewServer({ config, middlewares }) {
         if (api) return;
         // Mark only Vite's preview response. The same dist file is packed into the live JAR.

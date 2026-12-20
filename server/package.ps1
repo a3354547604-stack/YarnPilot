@@ -12,8 +12,26 @@ try {
         throw 'No build version in manifest'
     }
     $version = $Matches[1]
+    $pom = [xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot 'pom.xml') -Raw -Encoding UTF8)
+    $package = Get-Content -LiteralPath (Join-Path $root 'web/package.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $guide = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'QUICKSTART.md') -TotalCount 1 -Encoding UTF8
+    if ($pom.project.version -cne $version -or $package.version -cne $version -or
+        !$guide.StartsWith("# YarnPilot v$version ", [StringComparison]::Ordinal)) {
+        throw 'Version mismatch between service, web project and quick start guide'
+    }
     $entry = $source.GetEntry('BOOT-INF/classes/static/index.html')
     if (!$entry -or !$entry.Length) { throw 'Missing web interface' }
+    $web = Join-Path $root 'web/dist/index.html'
+    $stream = $entry.Open()
+    try { $embedded = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
+    finally { $stream.Dispose() }
+    if ($embedded -ne (Get-FileHash -LiteralPath $web -Algorithm SHA256).Hash) {
+        throw 'Embedded web interface differs from web/dist. Rebuild the JAR.'
+    }
+    $html = Get-Content -LiteralPath $web -Raw -Encoding UTF8
+    if (!$html.Contains(('name="yarnpilot-version" content="{0}"' -f $version))) {
+        throw 'Web version mismatch. Rebuild the web interface and the JAR.'
+    }
 } finally { $source.Dispose() }
 
 $files = [ordered]@{
@@ -38,4 +56,7 @@ try {
         [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $path, $file.Key) | Out-Null
     }
 } finally { $zip.Dispose() }
-Get-FileHash -Algorithm SHA256 -LiteralPath $output
+$digest = Get-FileHash -Algorithm SHA256 -LiteralPath $output
+$digest.Hash.ToLowerInvariant() + '  ' + [IO.Path]::GetFileName($output) |
+    Set-Content -LiteralPath "$output.sha256" -Encoding ascii
+$digest
