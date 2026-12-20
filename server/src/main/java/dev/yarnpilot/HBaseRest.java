@@ -122,26 +122,48 @@ final class HBaseRest {
         return rows;
     }
 
+    private static final int BATCH_SIZE=16;
+
+    private static void uniqueKeys(List<Row> rows){
+        check(rows.stream().map(Row::key).distinct().count()==rows.size(),"HB_KEY_CONFLICT");
+    }
+
+    // Read actual cells, even when a local snapshot is available. Never return a partial match.
+    List<Row> readVerified(String root,String table,List<Row> expected){
+        uniqueKeys(expected);
+        List<Row> result=new ArrayList<>();
+        for(int start=0;start<expected.size();start+=BATCH_SIZE){
+            var page=expected.subList(start,Math.min(start+BATCH_SIZE,expected.size()));
+            var query=new StringJoiner("&","/"+table+"/multiget?","");
+            for(Row row:page)query.add("row="+escape(row.key));
+            var actual=new HashMap<String,Row>();
+            for(Row row:read(root,query.toString(),false))
+                check(actual.put(row.key,row)==null,"HB_MISMATCH");
+            for(Row row:page){
+                Row current=actual.remove(row.key);
+                check(row.equals(current),"HB_MISMATCH");
+                result.add(current);
+            }
+            check(actual.isEmpty(),"HB_MISMATCH");
+        }
+        return result;
+    }
+
     // Retries preserve both the row key and every cell timestamp.
     void writeVerified(String root,String table,List<Row> rows,Runnable guard){
-        for(int start=0;start<rows.size();start+=16){
-            var page=rows.subList(start,Math.min(start+16,rows.size()));
+        uniqueKeys(rows);
+        for(int start=0;start<rows.size();start+=BATCH_SIZE){
+            var page=rows.subList(start,Math.min(start+BATCH_SIZE,rows.size()));
             var payload=json.createObjectNode();
             var values=payload.putArray("Row");
-            var query=new StringJoiner("&","/"+table+"/multiget?","");
-            var expected=new HashMap<String,Row>();
             for(Row row:page){
-                check(expected.put(row.key,row)==null,"HB_KEY_CONFLICT");
-                query.add("row="+escape(row.key));
                 var cells=values.addObject().put("key",encode(row.key)).putArray("Cell");
                 row.cells.forEach((key,value)->cells.addObject().put("column",encode(key))
                     .put("timestamp",row.version).put("$",encode(value)));
             }
             guard.run();
             request(root,"/"+table+"/batch","PUT",payload,false);
-            var result=read(root,query.toString(),false);
-            for(Row row:result) check(row.equals(expected.remove(row.key)),"HB_MISMATCH");
-            check(expected.isEmpty(),"HB_MISMATCH");
+            readVerified(root,table,page);
         }
     }
 }

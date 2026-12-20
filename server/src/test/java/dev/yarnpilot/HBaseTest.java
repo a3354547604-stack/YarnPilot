@@ -100,6 +100,23 @@ class HBaseTest {
         assertEquals("MISMATCH",reboot.get(c.scope(),row.key()).verification());
     }
 
+    @Test void readingOneSourceRequiresVerifiedArchiveAndFreshRemoteRows(){
+        var c=service.enable(token,new Endpoint(url));
+        var selection=new Selection(c.scope(),"id");
+        service.enqueue(token,selection);
+        assertEquals("HB_UNVERIFIED",assertThrows(WorkError.class,()->service.source(c.scope(),"id")).getMessage());
+        verify(rest,never()).readVerified(any(),any(),any());
+        service.sync();
+        var frozen=store.get("hb-data/"+c.scope(),"id",Bundle.class).orElseThrow().applications();
+        when(rest.readVerified(url,probe.jobs(),frozen)).thenReturn(frozen)
+            .thenThrow(new WorkError("HB_OFFLINE"));
+        assertEquals(frozen,service.source(c.scope(),"id").rows());
+        assertEquals("HB_OFFLINE",assertThrows(WorkError.class,()->service.source(c.scope(),"id")).getMessage());
+        assertThrows(WorkError.class,()->service.source(c.scope(),"missing"));
+        assertThrows(WorkError.class,()->service.source("old","id"));
+        verify(rest,times(2)).readVerified(any(),any(),any());
+    }
+
     @Test void differentDestinationDoesNotInheritPendingWork(){
         assertThrows(WorkError.class,()->service.probe(token,new Endpoint("http://name@host/secret")));
         assertThrows(WorkError.class,()->service.enable("stale",new Endpoint(url)));
@@ -164,6 +181,16 @@ class HBaseTest {
             var row=new Row("MR#key",1234,Map.of("meta:app_id","测试"));
             client.writeVerified(host,probe.jobs(),List.of(row),()->{});
             assertEquals(row,client.get(host,probe.jobs(),row.key()));
+            var changed=new Row(row.key(),row.version()+1,row.cells());
+            assertEquals("HB_MISMATCH",assertThrows(WorkError.class,()->
+                client.readVerified(host,probe.jobs(),List.of(changed))).getMessage());
+            assertEquals("HB_KEY_CONFLICT",assertThrows(WorkError.class,()->
+                client.writeVerified(host,probe.jobs(),List.of(row,row),()->fail("no write"))).getMessage());
+            var keys=java.util.stream.IntStream.range(0,17).mapToObj(i->
+                new Row("MR#"+i,100+i,Map.of("meta:app_id","app"+i))).toList();
+            var calls=new java.util.concurrent.atomic.AtomicInteger();
+            client.writeVerified(host,probe.jobs(),keys,calls::incrementAndGet);
+            assertEquals(2,calls.get());
             readback.set(json.writeValueAsString(Map.of("Row",List.of())));
             assertEquals("HB_MISMATCH",assertThrows(WorkError.class,()->
                 client.writeVerified(host,probe.jobs(),List.of(row),()->{})).getMessage());

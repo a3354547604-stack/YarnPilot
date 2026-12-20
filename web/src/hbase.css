@@ -143,3 +143,36 @@
     justify-self: start;
   }
 }
+.hb-scope {
+  margin: 18px 0;
+  display: grid;
+  gap: 6px;
+}
+.hb-scope b {
+  font-size: 15px;
+  font-weight: 580;
+}
+.hb-types {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin-top: 7px;
+  font-size: 13px;
+}
+.hb-types b {
+  margin-left: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.hb-types .badge {
+  margin-left: auto;
+}
+.hb table :is(th, td):nth-child(2) {
+  text-align: center;
+}
+.hb table :is(th, td):nth-child(n + 3) {
+  text-align: right;
+}
+.hb tr.hb-current {
+  background: var(--selected);
+}

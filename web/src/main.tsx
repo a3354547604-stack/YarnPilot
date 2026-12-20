@@ -204,6 +204,7 @@ function Dashboard() {
     if (push) {
       const url = new URL(location.href);
       if (next !== "runs") url.searchParams.delete("run");
+      if (next !== "metrics") url.searchParams.delete("archive");
       if (next !== "experiments") url.searchParams.delete("experiment");
       url.hash = next;
       history.pushState(initial, "", url);

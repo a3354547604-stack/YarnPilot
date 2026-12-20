@@ -658,9 +658,27 @@ test("HBase 检查与启用分开，按键回读不使用本机记录兜底", as
       if (p.endsWith("/work/hbase"))
         return reply({
           config: enabled ? config : null,
-          sources: [],
-          tickets: [],
+          sources: [
+            { id: "one", name: "示例实验", experiment: true, ended: 100 },
+            { id: "two", name: "旧作业", experiment: false, ended: 90 },
+          ],
+          tickets: [
+            {
+              id: "one",
+              state: "VERIFIED",
+              applications: 1,
+              samples: 2,
+              verifiedAt: 123,
+              attempts: 1,
+            },
+          ],
         });
+      if (p.endsWith("/hbase/sources/one")) {
+        expect(url.searchParams.get("scope")).toBe(config.scope);
+        return missing
+          ? route.fulfill({ status: 409, json: { code: "HB_MISMATCH" } })
+          : reply({ rows: [row], truncated: false });
+      }
       if (p.includes("/hbase/") && req.method() !== "GET") {
         writes.push(p.split("/").at(-1)!);
         expect(req.headers()["x-yarnpilot-client"]).toBe(client.checked);
@@ -713,6 +731,24 @@ test("HBase 检查与启用分开，按键回读不使用本机记录兜底", as
     await button("暂停同步").click();
     await button("恢复同步").click();
     await expect(button("暂停同步")).toBeEnabled();
+    missing = false;
+    const pick = page.locator(".hb .vertical select");
+    await pick.selectOption("one");
+    await expect(page.locator(".hb-scope")).toContainText("全部行与快照一致");
+    expect(new URL(page.url()).searchParams.get("archive")).toBe("one");
+    await page.reload();
+    await button("application_123_0001").click();
+    await expect(page.locator(".hb-key input")).not.toBeEditable();
+    missing = true;
+    await button("刷新本次指标").click();
+    await expect(page.locator(".hb [role=alert]")).toContainText("不一致");
+    await expect(page.locator(".hb-app, .hb-detail, .hb-types")).toHaveCount(0);
+    await pick.selectOption("two");
+    await expect(page.locator(".hb-scope")).toContainText("未同步");
+    await expect(page.locator(".hb-key, .hb-app")).toHaveCount(0);
+    await button("按时间查询").click();
+    expect(new URL(page.url()).searchParams.has("archive")).toBe(false);
+    await expect(page.locator(".hb-filters")).toBeVisible();
     expect(writes).toEqual(["check", "config", "pause", "resume"]);
   } finally {
     await stop();

@@ -9,6 +9,9 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { api, problem, say as l, type Binding } from "./work";
+import { roundId } from "./ExperimentGroups";
+import { templates, type Template } from "./demo";
+import { t } from "./locale";
 import "./hbase.css";
 
 type Config = {
@@ -41,6 +44,8 @@ type Row = { key: string; version: number; cells: Record<string, string> };
 type Page = { rows: Row[]; truncated: boolean };
 type Detail = { row: Row; verification: "MATCH" | "MISMATCH" | "UNKNOWN" };
 
+const templateLabel = (id: string) =>
+  Object.hasOwn(templates, id) ? t(templates[id as Template].label) : id;
 const stamp = (ms: number) =>
   new Date(ms).toLocaleString(l("zh-CN", "en-GB"), { hour12: false });
 function dateInput(offset: number, anchor = Date.now()) {
@@ -71,7 +76,17 @@ export function HBasePanel({ binding }: { binding: Binding }) {
   const [busy, setBusy] = useState(false);
   const [input, setInput] = useState<string>();
   const [probe, setProbe] = useState<Probe>();
-  const [selected, select] = useState("");
+  const [selected, setSelected] = useState(
+    () => new URLSearchParams(location.search).get("archive") ?? "",
+  );
+  function select(id: string) {
+    const url = new URL(location.href);
+    if (id) url.searchParams.set("archive", id);
+    else url.searchParams.delete("archive");
+    history.replaceState(history.state, "", url);
+    setSelected(id);
+    setIssue("");
+  }
   const [edit, setEdit] = useState(false);
   const sequence = useRef(0);
   async function refresh() {
@@ -101,7 +116,7 @@ export function HBasePanel({ binding }: { binding: Binding }) {
   const all = data?.tickets ?? [];
   const done = all.filter((t) => t.state === "VERIFIED");
   const sources = data?.sources ?? [];
-  const source = sources.find((s) => s.id === selected) ?? sources[0];
+  const source = sources.find((s) => s.id === selected);
   const ticket = all.find((t) => t.id === source?.id);
   async function action(op: "check" | "config" | "pause" | "resume" | "queue") {
     setIssue("");
@@ -121,7 +136,7 @@ export function HBasePanel({ binding }: { binding: Binding }) {
         setInput(undefined);
         setProbe(undefined);
       }
-      if (op === "queue") select(source.id);
+      if (op === "queue" && source) select(source.id);
       await refresh();
     } catch (e) {
       setIssue(problem(e));
@@ -273,6 +288,14 @@ export function HBasePanel({ binding }: { binding: Binding }) {
             </div>
             {edit && setup}
             <h3>{l("同步记录", "Sync history")}</h3>
+            {selected && !source && (
+              <p role="alert">
+                {l(
+                  "当前集群找不到这条记录。",
+                  "Record not found in this cluster.",
+                )}
+              </p>
+            )}
             {sources.length ? (
               <>
                 <div className="studio-controls vertical">
@@ -282,9 +305,12 @@ export function HBasePanel({ binding }: { binding: Binding }) {
                       "Completed experiments and runs",
                     )}
                     <select
-                      value={source.id}
+                      value={selected}
                       onChange={(e) => select(e.target.value)}
                     >
+                      <option value="">
+                        {l("全部记录 · 按时间查询", "All records · time range")}
+                      </option>
                       {sources.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.name} · {stamp(s.ended).replace(/:\d{2}$/, "")}
@@ -293,37 +319,41 @@ export function HBasePanel({ binding }: { binding: Binding }) {
                     </select>
                   </label>
                 </div>
-                <div className="hb-actions">
-                  <button
-                    className="soft"
-                    disabled={
-                      busy ||
-                      ticket?.state === "PENDING" ||
-                      ticket?.state === "SENDING"
-                    }
-                    onClick={() => action("queue")}
-                  >
-                    <RefreshCw size={14} />
-                    {!ticket
-                      ? l("加入同步队列", "Queue sync")
-                      : ticket.state === "VERIFIED"
-                        ? l("重新写入并核验", "Replay and verify")
-                        : ticket.state === "RETRY"
-                          ? l("立即重试", "Retry now")
-                          : state(ticket)}
-                  </button>
-                  {source.experiment && (
-                    <a
-                      className="more"
-                      href={
-                        "?source=live&experiment=" + source.id + "#experiments"
+                {source && (
+                  <div className="hb-actions">
+                    <button
+                      className="soft"
+                      disabled={
+                        busy ||
+                        ticket?.state === "PENDING" ||
+                        ticket?.state === "SENDING"
                       }
+                      onClick={() => action("queue")}
                     >
-                      {l("查看实验", "Experiment")}
-                      <ArrowRight size={14} />
-                    </a>
-                  )}
-                </div>
+                      <RefreshCw size={14} />
+                      {!ticket
+                        ? l("加入同步队列", "Queue sync")
+                        : ticket.state === "VERIFIED"
+                          ? l("重新写入并核验", "Replay and verify")
+                          : ticket.state === "RETRY"
+                            ? l("立即重试", "Retry now")
+                            : state(ticket)}
+                    </button>
+                    {source.experiment && (
+                      <a
+                        className="more"
+                        href={
+                          "?source=live&experiment=" +
+                          source.id +
+                          "#experiments"
+                        }
+                      >
+                        {l("查看实验", "Experiment")}
+                        <ArrowRight size={14} />
+                      </a>
+                    )}
+                  </div>
+                )}
               </>
             ) : (
               <p>
@@ -337,7 +367,7 @@ export function HBasePanel({ binding }: { binding: Binding }) {
               {all.map((t) => (
                 <button
                   key={t.id}
-                  aria-pressed={t.id === source?.id}
+                  aria-pressed={t.id === selected}
                   onClick={() => select(t.id)}
                 >
                   <span className="row">
@@ -367,8 +397,12 @@ export function HBasePanel({ binding }: { binding: Binding }) {
       </section>
       {config && (
         <Query
-          key={config.scope}
+          key={config.scope + ":" + selected}
           config={config}
+          selected={selected}
+          source={source}
+          ticket={source ? ticket : undefined}
+          clear={() => select("")}
           revision={done.reduce(
             (latest, t) => Math.max(t.verifiedAt, latest),
             0,
@@ -381,10 +415,18 @@ export function HBasePanel({ binding }: { binding: Binding }) {
 }
 function Query({
   config,
+  selected,
+  source,
+  ticket,
+  clear,
   revision,
   latest,
 }: {
   config: Config;
+  selected: string;
+  source?: Source;
+  ticket?: Ticket;
+  clear: () => void;
   revision: number;
   latest?: number;
 }) {
@@ -398,6 +440,9 @@ function Query({
   const [detail, setDetail] = useState<Detail>();
   const request = useRef(0);
   const path = "/hbase/applications?scope=" + config.scope;
+  const ready = ticket?.state === "VERIFIED";
+  const version = selected ? (ticket?.verifiedAt ?? 0) : 0;
+  const [readAt, setReadAt] = useState(revision);
   async function run(command: "scan" | "get", value = key) {
     const seq = ++request.current;
     setBusy(true);
@@ -406,6 +451,19 @@ function Query({
     try {
       if (command === "scan") {
         setResult(undefined);
+        setKey("");
+        setReadAt(revision);
+        if (selected) {
+          if (!ready) return;
+          const data = await api<Page>(
+            "/hbase/sources/" +
+              encodeURIComponent(selected) +
+              "?scope=" +
+              config.scope,
+          );
+          if (request.current === seq) setResult(data);
+          return;
+        }
         const a = Date.parse(from),
           b = Date.parse(to);
         if (!(a < b)) throw Error("HB_RANGE");
@@ -434,7 +492,7 @@ function Query({
     return () => {
       request.current++;
     };
-  }, [revision]);
+  }, [version]);
   function invalidate() {
     setResult(undefined);
     setError("");
@@ -445,67 +503,139 @@ function Query({
     <section className="panel studio" data-glass=".56">
       <div className="row">
         <h2>{l("应用指标", "Application metrics")}</h2>
-        <span className="badge blue">HBase · Scan / Get</span>
-      </div>
-      <p>
-        <code>cf_job_metrics_{config.cluster}</code>　·　
-        {l(
-          "按平台提交时间筛选，使用本地时区。",
-          "Filter by platform submission in local time.",
+        {selected ? (
+          <button className="soft" onClick={clear}>
+            {l("按时间查询", "Search by time")}
+          </button>
+        ) : (
+          <span className="badge blue">HBase · Scan / Get</span>
         )}
-      </p>
-      <form
-        className="studio-controls hb-filters"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void run("scan");
-        }}
-      >
-        <label>
-          {l("作业类型", "Job type")}
-          <select
-            value={type}
-            disabled={busy}
-            onChange={(e) => {
-              setType(e.target.value);
-              invalidate();
+      </div>
+      {selected ? (
+        <div className="hb-scope">
+          <div className="row">
+            <b>{source?.name ?? l("找不到此记录", "Record not found")}</b>
+            {ready && (
+              <button
+                className="more"
+                disabled={busy}
+                onClick={() => run("scan")}
+              >
+                <RefreshCw size={14} />
+                {l("刷新本次指标", "Refresh record")}
+              </button>
+            )}
+          </div>
+          {source && (
+            <small>
+              {source.experiment
+                ? l("本次实验", "This experiment")
+                : l("单次作业", "Single job")}{" "}
+              · {stamp(source.ended)} ·{" "}
+              {ready
+                ? l("按完整行键读取 HBase", "HBase read by row key")
+                : ticket
+                  ? state(ticket)
+                  : l(
+                      "未同步，请先加入同步队列。",
+                      "Not synced. Queue this record first.",
+                    )}
+            </small>
+          )}
+          {result && (
+            <div className="hb-types">
+              {[
+                ["MR", "MapReduce"],
+                ["HIVE", "Hive"],
+              ].map(([type, label]) => (
+                <span key={type}>
+                  {label}{" "}
+                  <b>
+                    {
+                      result.rows.filter(
+                        (r) => r.cells["meta:job_type"] === type,
+                      ).length
+                    }
+                  </b>
+                </span>
+              ))}
+              <span className="badge green">
+                {l("全部行与快照一致", "All rows match")}
+              </span>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+          <p>
+            <code>cf_job_metrics_{config.cluster}</code>　·　
+            {l(
+              "按平台提交时间筛选，使用本地时区。",
+              "Filter by platform submission in local time.",
+            )}
+          </p>
+          <form
+            className="studio-controls hb-filters"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void run("scan");
             }}
           >
-            <option value="MR">MapReduce</option>
-            <option value="HIVE">Hive</option>
-          </select>
-        </label>
-        <label>
-          {l("开始（含）", "From (inclusive)")}
-          <input
-            required
-            disabled={busy}
-            type="datetime-local"
-            value={from}
-            onChange={(e) => {
-              setFrom(e.target.value);
-              invalidate();
-            }}
-          />
-        </label>
-        <label>
-          {l("截止（不含）", "To (exclusive)")}
-          <input
-            required
-            disabled={busy}
-            type="datetime-local"
-            value={to}
-            onChange={(e) => {
-              setTo(e.target.value);
-              invalidate();
-            }}
-          />
-        </label>
-        <button className="primary" disabled={busy}>
-          <Search size={15} />
-          {l("查询", "Scan")}
-        </button>
-      </form>
+            <label>
+              {l("作业类型", "Job type")}
+              <select
+                value={type}
+                disabled={busy}
+                onChange={(e) => {
+                  setType(e.target.value);
+                  invalidate();
+                }}
+              >
+                <option value="MR">MapReduce</option>
+                <option value="HIVE">Hive</option>
+              </select>
+            </label>
+            <label>
+              {l("开始（含）", "From (inclusive)")}
+              <input
+                required
+                disabled={busy}
+                type="datetime-local"
+                value={from}
+                onChange={(e) => {
+                  setFrom(e.target.value);
+                  invalidate();
+                }}
+              />
+            </label>
+            <label>
+              {l("截止（不含）", "To (exclusive)")}
+              <input
+                required
+                disabled={busy}
+                type="datetime-local"
+                value={to}
+                onChange={(e) => {
+                  setTo(e.target.value);
+                  invalidate();
+                }}
+              />
+            </label>
+            <button className="primary" disabled={busy}>
+              <Search size={15} />
+              {l("查询", "Scan")}
+            </button>
+          </form>
+          {revision > readAt && (
+            <p role="status">
+              {l(
+                "有新记录完成同步，请重新查询。",
+                "New sync completed. Run the query again to refresh.",
+              )}
+            </p>
+          )}
+        </>
+      )}
       {result && (
         <>
           {result.rows.length ? (
@@ -541,7 +671,10 @@ function Query({
                           </button>
                           <small>
                             {stamp(Number(c["meta:submitted_ms"]))} ·{" "}
-                            {c["meta:template"]}
+                            {templateLabel(c["meta:template"])}
+                            {selected &&
+                              c["meta:round"] &&
+                              " · " + roundId(Number(c["meta:round"]))}
                           </small>
                         </td>
                         <td>
@@ -585,32 +718,35 @@ function Query({
           </small>
         </>
       )}
-      <form
-        className="studio-controls hb-key"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void run("get");
-        }}
-      >
-        <label>
-          {l("完整行键", "Full row key")}
-          <input
-            placeholder="MR#…#application_…"
-            required
-            disabled={busy}
-            value={key}
-            onChange={(e) => {
-              setKey(e.target.value);
-              setDetail(undefined);
-              setError("");
-            }}
-          />
-        </label>
-        <button className="soft" disabled={busy || !key.trim()}>
-          <ShieldCheck size={16} />
-          {l("回读核验", "Verify row")}
-        </button>
-      </form>
+      {(!selected || key) && (
+        <form
+          className="studio-controls hb-key"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run("get");
+          }}
+        >
+          <label>
+            {l("完整行键", "Full row key")}
+            <input
+              placeholder="MR#…#application_…"
+              required
+              disabled={busy}
+              readOnly={!!selected}
+              value={key}
+              onChange={(e) => {
+                setKey(e.target.value);
+                setDetail(undefined);
+                setError("");
+              }}
+            />
+          </label>
+          <button className="soft" disabled={busy || !key.trim()}>
+            <ShieldCheck size={16} />
+            {l("回读核验", "Verify row")}
+          </button>
+        </form>
+      )}
       {busy && (
         <small role="status">{l("正在访问 HBase…", "Contacting HBase…")}</small>
       )}
@@ -638,6 +774,22 @@ function Query({
             {detail.row.cells["resource:memory_seconds"] ?? "—"} MB·s　/　
             {detail.row.cells["resource:vcore_seconds"] ?? "—"} vCore·s
           </p>
+          {detail.row.cells["resource:peak_issue"] && (
+            <p>
+              {l(
+                "没有完整的 RUNNING 采样，无法确定资源峰值。",
+                "Peak unavailable without complete RUNNING samples.",
+              )}
+            </p>
+          )}
+          {detail.row.cells["resource:counter_issue"] && (
+            <p>
+              {l(
+                "未能取得完整的 YARN 累计资源量。",
+                "YARN resource counters were incomplete.",
+              )}
+            </p>
+          )}
           <details>
             <summary>
               {l("查看 HBase 原始列", "View HBase columns")} ·{" "}

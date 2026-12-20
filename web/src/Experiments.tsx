@@ -724,6 +724,16 @@ function Report({
       )}
       <Evidence item={item} />
       <div className="footer">
+        {item.ended &&
+          item.rounds.some((r) => r.tasks.some((t) => t.apps.length > 0)) && (
+            <a
+              className="more"
+              href={"?source=live&archive=" + item.id + "#metrics"}
+            >
+              {l("查看本次 HBase 指标", "View HBase metrics")}
+              <ArrowUpRight size={15} />
+            </a>
+          )}
         <button
           className="soft"
           disabled={busy}

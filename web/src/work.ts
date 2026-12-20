@@ -74,6 +74,10 @@ export function problem(error: unknown) {
       "HBase 响应异常，未能核验数据。",
       "Unexpected HBase response. Verification failed.",
     ],
+    HB_UNVERIFIED: [
+      "本次记录尚未完成同步核验。",
+      "This record has not finished syncing.",
+    ],
     HB_MISMATCH: [
       "回读与本地快照不一致，请核对原始行。",
       "Readback differs from the local snapshot.",

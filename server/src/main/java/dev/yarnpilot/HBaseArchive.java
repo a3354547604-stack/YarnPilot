@@ -164,6 +164,19 @@ final class HBaseArchive {
         return new Page(result.stream().limit(100).toList(),result.size()>100);
     }
 
+    @GetMapping("/sources/{id}")
+    Page source(@RequestParam String scope,@PathVariable String id){
+        var c=current(binding(),scope);
+        var ticket=store.get(queue(c),id,Ticket.class)
+            .filter(t->t.state.equals("VERIFIED")).orElseThrow(()->new WorkError("HB_UNVERIFIED"));
+        var bundle=store.get(data(c),id,Bundle.class).orElseThrow(()->new WorkError("HB_UNVERIFIED"));
+        var expected=bundle.applications();
+        check(!expected.isEmpty() && expected.size()==ticket.applications,"HB_MISMATCH");
+        var result=rest.readVerified(c.url,HBaseRest.jobs(c.cluster),expected);
+        return new Page(result.stream().sorted(Comparator.comparingLong(r->
+            Long.parseLong(r.cells().get("meta:submitted_ms")))).toList(),false);
+    }
+
     @GetMapping("/application")
     Detail get(@RequestParam String scope,@RequestParam String key){
         var c=current(binding(),scope);
