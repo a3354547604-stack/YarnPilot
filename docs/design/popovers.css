@@ -1,33 +1,16 @@
 :is(#inspector, #detail)[data-flow] {
-  position: fixed;
-  inset: 0 auto auto 0;
-  margin: 0;
-  max-width: none;
-  max-height: none;
-  overflow: hidden;
-  background:
-    radial-gradient(
-      ellipse 64% 68% at var(--pop-x) var(--pop-y),
-      rgb(255 255 255 / calc(var(--pop-wave) * 0.55)),
-      transparent
-    ),
-    color-mix(
-      in srgb,
-      var(--paper) calc(94% - 60% * var(--pop-wave)),
-      transparent
-    );
-  box-shadow:
-    0 18px 60px #13263836,
-    inset 0 1px #fff7,
-    inset 0 0 0 1px rgb(255 255 255 / calc(var(--pop-wave) * 0.8)),
-    inset 0 -4px 10px rgb(121 222 255 / calc(var(--pop-wave) * 0.45)),
-    inset 0 4px 12px rgb(255 255 255 / calc(var(--pop-wave) * 0.85));
+  transform-origin: top left;
+  will-change: transform, opacity;
 }
-
-:is(#inspector, #detail)[data-flow] > * {
-  width: var(--pop-width);
-  opacity: var(--pop-content);
-  translate: var(--pop-offset) calc((1 - var(--pop-content)) * 12px);
+@keyframes show-pop-content {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+:is(#inspector, #detail)[data-flow="opening"] > * {
+  animation: show-pop-content 145ms 135ms ease-out backwards;
+}
+:is(#inspector, #detail)[data-flow="closing"] > * {
+  animation: show-pop-content 75ms ease-in reverse forwards;
 }
 
 #inspector[data-flow="closing"] {

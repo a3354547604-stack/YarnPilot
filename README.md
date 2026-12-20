@@ -1,5 +1,9 @@
 # YarnPilot
 
+**v0.4.0-rc.1 · 待维护者验收**
+
+在[我的作业](http://127.0.0.1:8080/?source=live#runs)可点「仅失败」筛选失败记录，或直接选择待核实的运行。展开「本地诊断」的证据编号，查看问题线索与下一步。诊断只读取本机已有记录。多节点实验可用[分布式 HBase](lab/README.md#可选的分布式-hbase-实验)核对报告。参见[使用指南](server/QUICKSTART.md#查看本地诊断)与[实测记录](plans/v0.4/ACCEPTANCE.md)。
+
 **v0.4.0-alpha.2 · 离线报告与复跑对照**
 
 打开[性能实验](http://127.0.0.1:8080/?source=live#experiments)，选已结束的实验，点「性能分析 → 导出与复跑对照」。可下载打印版 HTML、CSV 明细与 JSON 证据快照。选一份历史作为对照，即可核对两次运行的条件和耗时差异。文件在浏览器生成，保留运行时间和输入摘要，分享前请核对。参见[操作指南](server/QUICKSTART.md#导出与复跑对照)和[复跑结果](plans/v0.4/ACCEPTANCE.md)。
@@ -31,7 +35,7 @@
 
 仅演示监控或样例作业时可使用 [离线预览](web/README.md)。先选「设置 → 队列积压 → 前往概览」，再点 production 查看等待应用。
 
-[山湖版界面预览](docs/design/index.html) 可在本地浏览器中打开。试着按住顶部选中项左右拖动，再点月亮切换明暗。右上角「玻璃调节」可以调整折射与光影。另见 [11 秒动效演示](docs/design/alpine-motion.mp4)、[浅色图](docs/design/alpine-day.png)、[深色图](docs/design/alpine-night.png) 和 [调节面板](docs/design/alpine-settings.png)。
+[山湖版界面预览](docs/design/index.html) 可在本地浏览器中打开。试着按住顶部选中项左右拖动，再点月亮切换明暗。右上角「玻璃调节」可以调整折射与光影。另见 [浅色图](docs/design/alpine-day.png)、[深色图](docs/design/alpine-night.png) 和 [调节面板](docs/design/alpine-settings.png)。
 
 面向 Hadoop 使用者的作业管理、性能实验与诊断平台。用户把一批真实作业保存为实验，比较不同并发度下的总耗时、关键作业完成时间和资源占用，查看支持结论的原始记录，再复跑验证建议。
 
@@ -66,4 +70,4 @@
 
 ## 当前计划
 
-[稳定版 v0.3.0](https://github.com/a3354547604-stack/YarnPilot/releases/tag/v0.3.0) 已发布。[v0.4 性能分析与报告](plans/v0.4/PLAN.md) 在 `codex/v0.4-performance-reports` 分支开发，支持对照历史复跑结果、导出脱敏报告，后续将验证多节点环境并完善本地诊断。另见[版本路线图](ROADMAP.md)、[协作流程](CONTRIBUTING.md)和[产品决策](docs/decisions/001-产品与执行边界.md)。
+[稳定版 v0.3.0](https://github.com/a3354547604-stack/YarnPilot/releases/tag/v0.3.0) 已发布。[v0.4 性能分析与报告](plans/v0.4/PLAN.md) 在 `codex/v0.4-performance-reports` 分支开发，当前候选版支持对照历史复跑结果、导出脱敏报告和查看本地诊断。另见[版本路线图](ROADMAP.md)、[协作流程](CONTRIBUTING.md)和[产品决策](docs/decisions/001-产品与执行边界.md)。

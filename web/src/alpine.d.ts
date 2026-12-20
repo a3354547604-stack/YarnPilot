@@ -1,6 +1,5 @@
 declare const motion: {
   sync(): void;
-  transition(trigger: HTMLElement | null, update: () => void): void;
 };
 declare const optics: {
   available: boolean;
@@ -8,7 +7,6 @@ declare const optics: {
   presets: Record<string, number | boolean>[];
   save(): void;
   schedule(): void;
-  finish(): void;
 };
 declare const popovers: {
   isOpen(el: HTMLElement): boolean;

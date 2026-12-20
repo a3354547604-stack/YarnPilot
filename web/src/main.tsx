@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
   ArrowRight,
+  ExternalLink,
   ChevronDown,
   Clock,
   Layers,
@@ -46,10 +47,19 @@ import {
   type Filters,
 } from "./Monitor";
 
+import "./surface.css";
+
 const live =
   !offline && new URLSearchParams(location.search).get("source") === "live";
 const dialog = document.querySelector("dialog")!;
-const icons = [LayoutDashboard, List, FolderOpen, Server, Settings];
+const icons = [LayoutDashboard, List, FolderOpen, Server, Settings].map(
+  (Icon) => <Icon key={Icon.displayName} size={17} />,
+);
+const tuneIcon = <SlidersHorizontal size={18} />;
+const moonIcon = <Moon size={19} />;
+const sunIcon = <Sun size={19} />;
+const layersIcon = <Layers size={15} />;
+const chevronIcon = <ChevronDown size={14} />;
 const sections = {
   overview: "Overview",
   applications: "Jobs",
@@ -103,8 +113,11 @@ const logo = (
 
 function Dashboard() {
   const [page, setPage] = useState(locationPage);
+  const [entry, setEntry] = useState("");
   const [dark, setDark] = useState(false);
   const [en, setEn] = useState(false);
+  // Sampling and navigation do not change the inspector's eleven controls.
+  const glassPanel = useMemo(() => createPortal(<Glass />, inspector), [en]);
   const config = useSettings(({ language, theme }) => {
     void i18n.changeLanguage(language);
     setEn(language === "en");
@@ -158,6 +171,15 @@ function Dashboard() {
           : jobTabs.filter(([id]) => id !== "experiments")
         : [];
   const title = t(section === "Overview" ? "Cluster overview" : section);
+  const hasDetails = live && page !== "settings" && profile && !reading.changed;
+  const clock = page !== "settings" && !studioPage && (
+    <div className="timestamp">
+      <Clock size={15} />
+      {s
+        ? t("Last sample") + " " + time(s.sampledAt) + " UTC+8"
+        : t("No sample")}
+    </div>
+  );
   useEffect(() => {
     if (live) return;
     const id = window.setInterval(() => setMonitor(tick), 5000);
@@ -170,35 +192,63 @@ function Dashboard() {
     motion.sync();
     optics.schedule();
   }, [title, page, scenario, dark, en, binding]);
+  useEffect(() => {
+    const dismiss = (e: Event) => {
+      const menu = document.querySelector<HTMLDetailsElement>(
+        ".source-details[open]",
+      );
+      if (!menu) return;
+      if (e instanceof KeyboardEvent) {
+        if (e.key !== "Escape") return;
+        menu.querySelector("summary")?.focus({ preventScroll: true });
+      } else if (menu.contains(e.target as Node)) return;
+      menu.open = false;
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    document.addEventListener("keydown", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+      document.removeEventListener("keydown", dismiss);
+    };
+  }, []);
   function change(next: Scenario) {
-    optics.finish();
     setMonitor((old) => selectScenario(next, old));
     if (next !== "stale") setFilters({});
   }
-  function transition(trigger: HTMLElement, update: () => void) {
-    motion.transition(trigger, () => flushSync(update));
-  }
-  function theme(button: HTMLElement) {
+  function theme() {
     config.persist({
       language: en ? "en" : "zh",
       theme: dark ? "light" : "dark",
     });
-    transition(button, () => {
-      document.body.classList.toggle("night", !dark);
-      setDark(!dark);
-    });
+    setDark(!dark);
   }
-  function language(button: HTMLElement) {
+  function language() {
     config.persist({
       language: en ? "zh" : "en",
       theme: dark ? "dark" : "light",
     });
-    transition(button, () => {
-      void i18n.changeLanguage(en ? "zh" : "en");
-      setEn(!en);
-    });
+    void i18n.changeLanguage(en ? "zh" : "en");
+    setEn(!en);
   }
-  function navigate(next: Route, initial: Filters = {}, push = true) {
+  // Commit the selection immediately. The incoming content animates without
+  // asking the browser to capture or retain a bitmap of the entire old page.
+  function switchTab(next: Route) {
+    if (next === page) return;
+    const order = (route: Route) =>
+      sections[next] === section
+        ? tabs.findIndex(([key]) => key === route)
+        : pages.indexOf(sections[route]);
+    navigate(next, {}, true, order(next) < order(page) ? "left" : "right");
+  }
+  function navigate(
+    next: Route,
+    initial: Filters = {},
+    push = true,
+    direction = "",
+  ) {
+    setEntry(direction);
     if (dialog.open) dialog.close();
     if (popovers.isOpen(inspector)) popovers.close(inspector);
     if (push) {
@@ -214,15 +264,13 @@ function Dashboard() {
     } else if (next === "runs") {
       work.select(new URLSearchParams(location.search).get("run") ?? "");
     }
-    window.scrollTo(0, 0);
-    const button = document.querySelectorAll<HTMLButtonElement>(
-      "#workspace nav button",
-    )[pages.indexOf(sections[next])];
-    transition(button, () => {
-      if (next !== "jobs") studio.send({ type: "edit" });
-      setPage(next);
-      setFilters(initial);
-    });
+    const source =
+      document.querySelector<HTMLDetailsElement>(".source-details");
+    if (source) source.open = false;
+    if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+    if (next !== "jobs") studio.send({ type: "edit" });
+    setPage(next);
+    setFilters(initial);
   }
   useEffect(() => {
     const back = () => navigate(locationPage(), history.state ?? {}, false);
@@ -234,11 +282,15 @@ function Dashboard() {
     flushSync(() => setPanel({ detail, stamp: s.sampledAt }));
     popovers.open(dialog, trigger);
   };
-  const choices = scenarios.map((value) => (
-    <option key={value} value={value}>
-      {t(scenariosText[value])}
-    </option>
-  ));
+  const choices = useMemo(
+    () =>
+      scenarios.map((value) => (
+        <option key={value} value={value}>
+          {t(scenariosText[value])}
+        </option>
+      )),
+    [en],
+  );
   const recover =
     live && reading.changed ? (
       <button className="primary" onClick={() => location.reload()}>
@@ -289,36 +341,35 @@ function Dashboard() {
                 ? t("Only local samples are used. No connection to Hadoop.")
                 : t("Live monitoring uses the saved connection.")}
             </p>
-            {live && sourceSwitch}
-            <button className="primary" onClick={() => navigate("overview")}>
-              {t("Open overview")}
-              <ArrowRight size={15} />
-            </button>
+            <div className="cluster-links">
+              <button className="primary" onClick={() => navigate("overview")}>
+                {t("Open overview")}
+                <ArrowRight size={15} />
+              </button>
+              {live && sourceSwitch}
+            </div>
           </section>
-          <section className="panel config" data-glass=".54">
+          <section className="panel config preferences" data-glass=".54">
             <h2>{t("Appearance")}</h2>
             <div className="row">
               {t("Language")}
-              <button
-                disabled={loading}
-                onClick={(e) => language(e.currentTarget)}
-              >
+              <button disabled={loading} onClick={language}>
                 {en ? "English → 中文" : "中文 → English"}
               </button>
             </div>
             <div className="row">
               {t("Theme")}
-              <button
-                disabled={loading}
-                onClick={(e) => theme(e.currentTarget)}
-              >
+              <button disabled={loading} onClick={theme}>
                 {dark ? t("Light mode") : t("Dark mode")}
                 {dark ? <Sun size={17} /> : <Moon size={17} />}
               </button>
             </div>
             <div className="row">
               {t("Liquid Glass")}
-              <button onClick={(e) => toggleGlass(e.currentTarget)}>
+              <button
+                aria-controls="inspector"
+                onClick={(e) => toggleGlass(e.currentTarget)}
+              >
                 {t("Adjust settings")}
                 <SlidersHorizontal size={17} />
               </button>
@@ -428,16 +479,17 @@ function Dashboard() {
       case "queues":
         return <Queues {...props} />;
       default:
-        return <Overview {...props} span={span} setSpan={setSpan} />;
+        return (
+          <Overview {...props} span={span} setSpan={setSpan} dark={dark} />
+        );
     }
   }
   return (
     <>
       <header>
         <div className="brand">{logo}YarnPilot</div>
-        <nav data-glass=".05">
+        <nav data-glass=".05" data-lens="">
           {pages.map((name, i) => {
-            const Icon = icons[i];
             return (
               <button
                 key={i}
@@ -445,28 +497,30 @@ function Dashboard() {
                 onClick={() => {
                   const target =
                     name === "Jobs" && binding ? "jobs" : navTargets[name];
-                  if (page !== target) navigate(target);
+                  switchTab(section === name ? page : target);
                 }}
               >
-                <Icon size={17} />
+                {icons[i]}
                 {t(name)}
               </button>
             );
           })}
         </nav>
-        <div className="actions">
-          <div className="appearance" data-glass=".08">
+        <div className="actions" data-glass=".08" data-lens="">
+          <div className="appearance">
             <button
               aria-label={t("Theme")}
+              title={dark ? t("Light mode") : t("Dark mode")}
               disabled={loading}
-              onClick={(e) => theme(e.currentTarget)}
+              onClick={theme}
             >
-              {dark ? <Sun size={19} /> : <Moon size={19} />}
+              {dark ? sunIcon : moonIcon}
             </button>
             <button
               aria-label={en ? "中文" : "English"}
+              title={en ? "中文" : "English"}
               disabled={loading}
-              onClick={(e) => language(e.currentTarget)}
+              onClick={language}
             >
               {en ? "中" : "EN"}
             </button>
@@ -474,30 +528,18 @@ function Dashboard() {
           <button
             id="tune"
             className="tune"
-            data-glass=".12"
             aria-label={t("Glass")}
+            title={t("Glass")}
+            aria-controls="inspector"
             onClick={(e) => toggleGlass(e.currentTarget)}
           >
-            <SlidersHorizontal size={18} />
-            {t("Glass")}
+            {tuneIcon}
           </button>
         </div>
       </header>
-      <main
-        key={
-          page === "experiments" ? page : [page, dark, en, scenario].join("-")
-        }
-      >
+      <main>
         <div className="heading">
-          <div>
-            <div className="cluster">
-              <Layers size={16} />
-              {page === "settings" || (!live && studioPage)
-                ? "YarnPilot"
-                : clusterName}{" "}
-              <span>/</span> {live ? t("Live data") : t("Mock data")}
-              {page !== "settings" && sourceSwitch}
-            </div>
+          <div className="heading-copy">
             <div className="headline">
               <h1>{title}</h1>
               {live && binding && studioPage && (
@@ -527,7 +569,7 @@ function Dashboard() {
                   </span>
                   {!live && (
                     <>
-                      <ChevronDown size={14} />
+                      {chevronIcon}
                       <select
                         aria-label={t("Mock scenario")}
                         value={scenario}
@@ -540,32 +582,70 @@ function Dashboard() {
                 </label>
               )}
             </div>
-          </div>
-          {page !== "settings" && !studioPage && (
-            <div className="timestamp" data-glass=".18">
-              <Clock size={16} />
-              {s
-                ? t("Last sample") + " " + time(s.sampledAt) + " UTC+8"
-                : t("No sample")}
+            <div className="cluster">
+              {hasDetails ? (
+                <details className="source-details">
+                  <summary title={t("Cluster details")}>
+                    {layersIcon}
+                    {clusterName} · {t("Live data")}
+                    {chevronIcon}
+                  </summary>
+                  <div className="live-meta">
+                    {identity && <code>Cluster ID · {identity}</code>}
+                    {s && !studioPage && (
+                      <span>
+                        {t("Missing or inapplicable values appear as —.")}
+                      </span>
+                    )}
+                    <a
+                      href={profile.url + "/cluster/cluster"}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {t("Open YARN")} <ExternalLink size={14} />
+                    </a>
+                    {page !== "overview" && sourceSwitch}
+                  </div>
+                </details>
+              ) : (
+                <>
+                  {layersIcon}
+                  {page === "settings" || (!live && studioPage)
+                    ? "YarnPilot"
+                    : clusterName}
+                  {" · "}
+                  {live ? t("Live data") : t("Mock data")}
+                </>
+              )}
+              {page !== "settings" &&
+                (!hasDetails || page === "overview") &&
+                sourceSwitch}
+              {tabs.length > 0 && clock}
             </div>
+          </div>
+          {tabs.length > 0 ? (
+            <div
+              className="segments sub-pages"
+              data-glass=".1"
+              data-lens=""
+              role="group"
+              aria-label={title}
+            >
+              {tabs.map(([id, label]) => (
+                <button
+                  key={id}
+                  aria-pressed={page === id}
+                  onClick={() => switchTab(id)}
+                >
+                  {t(label)}
+                </button>
+              ))}
+            </div>
+          ) : (
+            clock
           )}
         </div>
         <Feedback config={config} />
-        {live && page !== "settings" && profile && !reading.changed && (
-          <div className="live-meta">
-            {identity && <code>Cluster ID · {identity}</code>}
-            <a
-              href={profile.url + "/cluster/cluster"}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {t("Open YARN")} ↗
-            </a>
-            {s && !studioPage && (
-              <span>{t("Missing or inapplicable values appear as —.")}</span>
-            )}
-          </div>
-        )}
         {live && page !== "settings" && s && reading.message && (
           <div role="alert" className="warning row">
             <span>
@@ -589,24 +669,11 @@ function Dashboard() {
               {recover}
             </div>
           )}
-        {tabs.length > 0 && (
-          <div className="segments sub-pages" role="group" aria-label={title}>
-            {tabs.map(([id, label]) => (
-              <button
-                key={id}
-                aria-pressed={page === id}
-                onClick={() => {
-                  if (page !== id) navigate(id);
-                }}
-              >
-                {t(label)}
-              </button>
-            ))}
-          </div>
-        )}
-        {content()}
+        <div className="view-content" key={page} data-enter={entry}>
+          {content()}
+        </div>
       </main>
-      {createPortal(<Glass />, inspector)}
+      {glassPanel}
       {createPortal(
         panel && (
           <DetailView

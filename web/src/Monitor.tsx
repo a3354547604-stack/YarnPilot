@@ -286,7 +286,7 @@ function Spark({ values }: { values: (number | null)[] }) {
   );
 }
 export function Overview(
-  props: Props & { span: number; setSpan: (n: number) => void },
+  props: Props & { span: number; setSpan: (n: number) => void; dark: boolean },
 ) {
   const { s, go, open } = props;
   const { queues, used, cores, running, memory, cpu, activeNodes, totalNodes } =
@@ -359,6 +359,7 @@ export function Overview(
       <div className="pair">
         <Trend
           history={s.history}
+          dark={props.dark}
           cpu={cpu}
           memory={memory}
           span={props.span}

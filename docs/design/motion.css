@@ -1,4 +1,3 @@
-/* A short page must not resize the glass canvas halfway through a sweep. */
 html {
   overflow-y: scroll;
   scrollbar-width: thin;
@@ -11,17 +10,6 @@ main {
   display: flow-root;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .arriving {
-    animation: await-glass 1.5s step-end;
-  }
-  @keyframes await-glass {
-    from {
-      opacity: 0;
-    }
-    to {
-      opacity: 1;
-    }
-  }
   .strip i {
     transform-origin: 50% 90%;
   }
@@ -34,11 +22,6 @@ main {
   .controls input[type="range"]:active::-webkit-slider-thumb {
     transform: scale(1.33, 1.19);
   }
-}
-.outgoing {
-  position: fixed;
-  color: var(--ink);
-  pointer-events: none;
 }
 /* Keep a single moving lens beneath the original, focusable labels. */
 :is(nav, .segments, .presets) {
@@ -69,10 +52,11 @@ main {
 nav:has(.lens) button[aria-current="page"] {
   color: #005865;
 }
-.night nav:not(.day *):has(.lens) button[aria-current="page"] {
+.night nav:has(.lens) button[aria-current="page"] {
   color: #9cfff3;
 }
 .lens {
+  --lift: 0;
   --cap: #ffffffed;
   --core: #ffffffa8;
   --foot: #defbffcc;
@@ -86,7 +70,8 @@ nav:has(.lens) button[aria-current="page"] {
   filter: drop-shadow(0 2px 3px #173c5a24)
     drop-shadow(0 calc(4px * var(--lift)) calc(7px * var(--lift)) #0d6b8040);
 }
-.night .lens:not(.day *) {
+.dragging .lens { --lift: 1; }
+.night .lens {
   --cap: #e1fcff4d;
   --core: #b0e9ff21;
   --foot: #6ddbe638;

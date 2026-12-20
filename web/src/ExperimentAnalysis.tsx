@@ -14,6 +14,7 @@ import { stateLabel } from "./LiveJobs";
 import { roundId, LoadTable, loadStatus } from "./ExperimentGroups";
 import { reason } from "./ResourceTrace";
 import "./analysis.css";
+import { shortId } from "./reportExport";
 import { ReportTools } from "./ReportTools";
 
 type Time = { value: number | null; reason: string };
@@ -507,12 +508,10 @@ function EvidenceList({ data, group }: { data: Report; group: number }) {
 export function ExperimentAnalysis({
   item,
   history,
-  copy,
   replay,
 }: {
   item: Experiment;
   history: Experiment[];
-  copy: () => void;
   replay: () => void;
 }) {
   const [data, setData] = useState<Report>();
@@ -554,35 +553,35 @@ export function ExperimentAnalysis({
   const repeats = item.spec.repeats;
   return (
     <div className="analysis">
-      <div className="an-row">
+      <div className="an-row an-title">
         <h2>{item.spec.name}</h2>
+        <small>{shortId(item.id)}</small>
         <div className={comparable ? "an-source" : "an-source exp-late"}>
           {comparable ? <ShieldCheck size={16} /> : <CircleAlert size={16} />}
           {l("真实历史", "Recorded runs")} · {l("已核对", "Verified")}{" "}
           {verified}/{planned}
         </div>
       </div>
-      <ReportTools item={item} data={data} history={history} copy={copy} />
-      <div className="an-row">
+      <ReportTools item={item} data={data} history={history}>
         <small>
           {l("队列", "Queue")} {item.spec.queue} · A ×1 / B ×{item.spec.limit} ·{" "}
           {repeats}
           {l(" 组", repeats === 1 ? " pair" : " pairs")} · {loadStatus(item)}
         </small>
-        {comparable && repeats > 1 && (
-          <div className="analysis-switch">
-            {Array.from({ length: repeats + 1 }, (_, n) => (
-              <button
-                key={n}
-                aria-pressed={n === group + 1}
-                onClick={() => setGroup(n - 1)}
-              >
-                {n ? l("第 " + n + " 组", "Pair " + n) : l("中位数", "Medians")}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+      </ReportTools>
+      {comparable && repeats > 1 && (
+        <div className="analysis-switch">
+          {Array.from({ length: repeats + 1 }, (_, n) => (
+            <button
+              key={n}
+              aria-pressed={n === group + 1}
+              onClick={() => setGroup(n - 1)}
+            >
+              {n ? l("第 " + n + " 组", "Pair " + n) : l("中位数", "Medians")}
+            </button>
+          ))}
+        </div>
+      )}
       {comparable ? (
         <>
           <Overview data={data} item={item} group={group} />

@@ -614,14 +614,12 @@ function Report({
   blocked,
   busy,
   act,
-  edit,
 }: {
   item: Experiment;
   binding: Binding;
   blocked: boolean;
   busy: boolean;
   act: (action: "stop" | "start") => void;
-  edit: (spec: Spec) => void;
 }) {
   const [confirm, setConfirm] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
@@ -735,14 +733,6 @@ function Report({
               <ArrowUpRight size={15} />
             </a>
           )}
-        <button
-          className="soft"
-          disabled={busy}
-          onClick={() => edit(item.spec)}
-        >
-          <Copy size={15} />
-          {l("按此方案新建", "Copy plan")}
-        </button>
         {ready ? (
           <button
             className="primary"
@@ -921,7 +911,11 @@ export function Experiments({ binding }: { binding: Binding }) {
           <b>{t("Experiments")}</b>
         )}
         {!editor && item?.ended && (
-          <div className="analysis-switch exp-views">
+          <div
+            className="analysis-switch exp-views"
+            role="group"
+            aria-label={l("实验视图", "Experiment view")}
+          >
             <button aria-pressed={!analysis} onClick={() => choose(id, false)}>
               {l("实验回放", "Replay")}
             </button>
@@ -935,14 +929,26 @@ export function Experiments({ binding }: { binding: Binding }) {
             {l("取消编辑", "Cancel")}
           </button>
         ) : (
-          <button
-            className="primary"
-            disabled={!history || busy}
-            onClick={() => edit()}
-          >
-            <Plus size={16} />
-            {l("新建实验", "New experiment")}
-          </button>
+          <div className="plan-actions">
+            {item && (
+              <button
+                className="soft copy-plan"
+                disabled={busy}
+                onClick={() => edit(item.spec)}
+              >
+                <Copy size={15} />
+                {l("按此方案新建", "Copy plan")}
+              </button>
+            )}
+            <button
+              className="primary"
+              disabled={!history || busy}
+              onClick={() => edit()}
+            >
+              <Plus size={16} />
+              {l("新建实验", "New experiment")}
+            </button>
+          </div>
         )}
       </div>
       {refreshError && (
@@ -974,7 +980,6 @@ export function Experiments({ binding }: { binding: Binding }) {
           key={item.id}
           item={item}
           history={history ?? []}
-          copy={() => edit(item.spec)}
           replay={() => choose(id, false)}
         />
       ) : item ? (
@@ -985,7 +990,6 @@ export function Experiments({ binding }: { binding: Binding }) {
           busy={busy}
           blocked={!!active}
           act={act}
-          edit={edit}
         />
       ) : history ? (
         id ? (

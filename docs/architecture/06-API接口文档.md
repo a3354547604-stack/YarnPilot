@@ -1,5 +1,11 @@
 # 06 API 接口文档
 
+## v0.4.0-rc.1 本地诊断
+
+浏览器从既有 `GET /api/v1/work/runs` 的选中记录读取 `state`、`issue`、`apps`、`log`、`submitted` 和 `ended`，按[诊断规则](../product/03-功能规格说明书.md#6-ai-与本地诊断r10r11)显示提示。切换记录后按新快照计算。展开证据不发请求，不新增诊断路由、模型调用或写操作。客户端日志详情仍是本机原文。
+
+可选实验脚本独立读取 YARN nodes 与 scheduler、NameNode 的 NameNodeInfo JMX 和 HBase REST 的 `/status/cluster`。参数、适用范围及退出码见[实验说明](../../lab/README.md#多节点实验前的只读检查)。
+
 ## v0.4.0-alpha.2 离线报告
 
 沿用 `GET /api/v1/work/experiments/{id}/report` 的 history / v1 JSON 合同。用户选择「导出与复跑对照」后由浏览器将当前实验快照和报告投影到白名单字段，选对照时多读一份报告。界面检查实验编号、固定位置、输入摘要和版本、应用顺序、运行编号与时间。快照错位、缺少证据位置或对照读取失败时停止导出，不能悄悄变成单份报告。生成文件本身没有远程请求，不改变作业或 HBase 状态。

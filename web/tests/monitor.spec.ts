@@ -74,7 +74,7 @@ test("启用动效时能拖动导航、切换玻璃预设和关闭面板", async
   const buttons = page.locator("#workspace nav button");
   await buttons.first().dragTo(buttons.nth(3));
   await expect(page.locator("#workspace h1")).toHaveText("资源监控");
-  await expect(page.locator(".outgoing")).toHaveCount(0);
+  await expect(page.locator("main")).toHaveCount(1);
   await page.locator("#tune").click();
   await expect(page.locator("#inspector")).not.toHaveAttribute(
     "data-flow",
@@ -161,6 +161,100 @@ test("三个时间窗口、键盘边界与数据表一致", async ({ page }) => 
     for (const value of await rows.first().locator("td").allTextContents())
       expect(readout).toContain(value);
     await page.keyboard.press("Escape");
+  }
+});
+
+test("启用动效时启动、悬停、点按、切页和切换外观均无水波", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  // Record even short-lived page masks before Playwright waits for stable UI.
+  await page.addInitScript(() => {
+    new MutationObserver((changes) => {
+      for (const { target } of changes) {
+        if (
+          target instanceof HTMLElement &&
+          target.matches("#workspace, main") &&
+          target.style.maskImage.includes("radial-gradient")
+        )
+          document.documentElement.dataset.sawRipple = "true";
+      }
+    }).observe(document, { subtree: true, attributeFilter: ["style"] });
+  });
+  await page.reload();
+  const heading = page.locator("h1");
+  await expect(heading).toHaveText("集群概览");
+  await page.locator("main section[data-glass]").first().hover();
+  await heading.click();
+  for (const pointerType of ["touch", "pen"]) {
+    await heading.dispatchEvent("pointerdown", {
+      pointerType,
+      isPrimary: true,
+    });
+    await heading.dispatchEvent("pointerup", { pointerType, isPrimary: true });
+  }
+  const header = page.locator("header");
+  await header.getByRole("button", { name: "设置", exact: true }).click();
+  await expect(heading).toHaveText("设置");
+  await header.getByRole("button", { name: "切换主题" }).click();
+  await expect(page.locator("body")).toHaveClass(/night/);
+  await header.getByRole("button", { name: "English" }).click();
+  await expect(heading).toHaveText("Settings");
+  await expect(page.locator("html")).not.toHaveAttribute("data-saw-ripple");
+  expect(
+    await page.evaluate(() => "flow" in Reflect.get(window, "optics")),
+  ).toBe(false);
+});
+
+test("导航高光只更新局部，主题切换不逐帧重绘 WebGL", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.locator("nav .lens").waitFor();
+  test.skip(!(await page.locator("html.gpu").count()), "需要 WebGL 2");
+  await page.evaluate(async () => {
+    const gl = document
+      .querySelector<HTMLCanvasElement>("#scene")!
+      .getContext("webgl2")!;
+    await document.fonts.ready;
+    const frame = () => new Promise(requestAnimationFrame);
+    await frame();
+    await frame();
+    await frame();
+    const draw = gl.drawArrays;
+    gl.drawArrays = function (...args) {
+      window.performance.mark("scene-draw");
+      return draw.apply(this, args);
+    };
+  });
+  const calls = () =>
+    page.evaluate(() => performance.getEntriesByName("scene-draw").length);
+  const nav = page.locator("nav");
+  const box = (await nav.boundingBox())!;
+  await page.mouse.move(box.x + 20, box.y + 15);
+  await page.mouse.move(box.x + box.width - 15, box.y + 15, { steps: 16 });
+  await expect(nav.locator(".lens-light")).toBeVisible();
+  expect(await calls()).toBe(0);
+  const layers = await page.locator("#workspace [data-glass]").count();
+  await page.getByRole("button", { name: "切换主题" }).click();
+  await expect(page.locator("body")).toHaveClass(/night/);
+  await expect.poll(calls).toBeGreaterThan(0);
+  await expect(page.locator(".scene-fade")).toHaveCount(0);
+  expect(await calls()).toBeLessThanOrEqual(3 * (layers + 1));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await nav.hover();
+  await expect(nav.locator(".lens-light")).toHaveCount(0);
+});
+
+test("反复进出调节面板只保留一个透镜，方向键只移动一次", async ({ page }) => {
+  const panel = page.locator("#inspector");
+  const controls = panel.locator(".presets button");
+  for (const name of ["作业中心", "数据管理", "概览"]) {
+    await page.getByRole("button", { name, exact: true }).click();
+    await page.locator("#tune").click();
+    await expect(panel.locator(".presets .lens")).toHaveCount(1);
+    if (await controls.first().isEnabled()) {
+      await controls.first().press("ArrowRight");
+      await expect(controls.nth(1)).toBeFocused();
+    }
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
   }
 });
 
@@ -257,6 +351,27 @@ test("无后端的 Vite 预览只显示离线入口，不发配置或采集请�
   }
 });
 
+test("连续切换导航只保留最后一次选择，重复点击主导航保留子页", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("作业中心").click();
+  await button("我的作业").click();
+  await expect(page).toHaveURL(/#runs$/);
+  await button("作业中心").click();
+  await expect(button("我的作业")).toHaveAttribute("aria-pressed", "true");
+  await page.locator("nav button").evaluateAll((tabs) => {
+    for (const i of [2, 3, 4]) (tabs[i] as HTMLElement).click();
+  });
+  await expect(page.locator("h1")).toHaveText("设置");
+  await page.locator("#tune").click();
+  await expect(page.locator("#inspector")).toBeVisible();
+  await page.locator("h1").click();
+  await expect(page.locator("#inspector")).toBeHidden();
+});
+
 test("作业名称校验、返回修改、停止、重试与会话历史", async ({ page }) => {
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
@@ -268,6 +383,11 @@ test("作业名称校验、返回修改、停止、重试与会话历史", async
   await name.fill("   ");
   await expect(button("核对作业")).toBeDisabled();
   await name.fill("第一次词频");
+  await button("切换主题").click();
+  await button("English").click();
+  await expect(page.getByLabel("Job name")).toHaveValue("第一次词频");
+  await button("中文").click();
+  await expect(name).toHaveValue("第一次词频");
   await page.locator(".studio select").selectOption("analytics");
   await button("核对作业").click();
   await expect(page.locator(".review")).toContainText("words.txt · v1");

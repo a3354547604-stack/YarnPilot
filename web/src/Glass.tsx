@@ -29,9 +29,18 @@ export function Glass() {
       if (e.key === "Escape" && !document.querySelector("dialog[open]"))
         popovers.close(inspector);
     };
+    const outside = (e: PointerEvent) => {
+      if (
+        e.target instanceof Element &&
+        !e.target.closest('#inspector, [aria-controls="inspector"]')
+      )
+        popovers.close(inspector);
+    };
+    document.addEventListener("pointerdown", outside);
     window.addEventListener("opticsready", refresh);
     window.addEventListener("keydown", esc);
     return () => {
+      document.removeEventListener("pointerdown", outside);
       window.removeEventListener("opticsready", refresh);
       window.removeEventListener("keydown", esc);
     };

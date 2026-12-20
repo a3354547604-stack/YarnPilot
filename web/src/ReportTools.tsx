@@ -1,6 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import {
-  Copy,
+  Check,
   Download,
   FileText,
   Columns2,
@@ -138,12 +138,12 @@ export function ReportTools({
   item,
   data,
   history,
-  copy,
+  children,
 }: {
   item: Experiment;
   data: Report;
   history: Experiment[];
-  copy: () => void;
+  children: ReactNode;
 }) {
   const [opened, setOpened] = useState(false);
   const [refId, setRefId] = useState("");
@@ -151,6 +151,12 @@ export function ReportTools({
   const [failure, setFailure] = useState<Error>();
   const [attempt, retry] = useState(0);
   const [failedDownload, setFailedDownload] = useState(false);
+  const [generated, setGenerated] = useState<{ format: Format }>();
+  useEffect(() => {
+    if (!generated) return;
+    const timer = window.setTimeout(() => setGenerated(undefined), 3200);
+    return () => clearTimeout(timer);
+  }, [generated]);
   const options = history.filter((x) => x.id !== item.id && x.ended);
   const reference = options.find((o) => o.id === refId);
   useEffect(() => {
@@ -172,6 +178,7 @@ export function ReportTools({
     setFailure(undefined);
     setOther(undefined);
     setRefId(id);
+    setGenerated(undefined);
     setFailedDownload(false);
   }
   let bundle: Bundle | undefined;
@@ -191,18 +198,16 @@ export function ReportTools({
     setFailedDownload(false);
     try {
       download(bundle, format);
+      setGenerated({ format });
     } catch {
+      setGenerated(undefined);
       setFailedDownload(true);
     }
   }
   return (
     <div className="rep-tools">
       <div className="rep-actions">
-        <small>{shortId(item.id)}</small>
-        <button className="soft" onClick={copy}>
-          <Copy size={14} />
-          {l("按此方案新建", "Copy plan")}
-        </button>
+        {children}
         <button
           className="rep-open"
           aria-expanded={opened}
@@ -322,6 +327,18 @@ export function ReportTools({
                 </small>
               </>
             )}
+            <div role="status" className="export-status">
+              {generated && bundle && (
+                <>
+                  <Check size={15} />
+                  {generated.format.toUpperCase()} ·{" "}
+                  {l(
+                    "已生成，请查看浏览器下载",
+                    "Generated. Check browser downloads.",
+                  )}
+                </>
+              )}
+            </div>
             {failedDownload && (
               <p role="alert">
                 {l(

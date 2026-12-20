@@ -113,7 +113,11 @@ function ChoiceList({ children }: { children: React.ReactNode }) {
   useLayoutEffect(() => {
     const row = list.current!;
     const selected = row.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (selected && row.scrollWidth > row.clientWidth) {
+    if (
+      selected &&
+      matchMedia("(max-width: 820px)").matches &&
+      row.scrollWidth > row.clientWidth
+    ) {
       const left =
         selected.getBoundingClientRect().left -
         row.getBoundingClientRect().left;

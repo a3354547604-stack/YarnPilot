@@ -106,7 +106,7 @@ function topbar() {
    )
    .join("")}</nav>
  <div class="actions">
- <div data-glass=".08" class="appearance"><button aria-label="${t("切换主题", "Theme")}" onclick="theme(this)">${icon(dark ? "sun" : "moon")}</button><button aria-label="${t("English", "中文")}" onclick="language(this)">${t("EN", "中")}</button></div>
+ <div data-glass=".08" class="appearance"><button aria-label="${t("切换主题", "Theme")}" onclick="theme()">${icon(dark ? "sun" : "moon")}</button><button aria-label="${t("English", "中文")}" onclick="language()">${t("EN", "中")}</button></div>
  <button data-glass=".12" onclick="openPanel(this)" id="tune" class="tune" aria-label="${t("玻璃调节", "Glass")}">${icon("tune", 18)}${t("玻璃调节", "Glass")}</button></div></header>`;
 }
 function title() {
@@ -374,8 +374,8 @@ function content() {
   if (page === 4)
     return `<section class="panel config" data-glass=".54">
  <div class="row">${t("集群", "Cluster")}<b>lab-hadoop · ${t("模拟数据", "Mock data")}</b></div>
- <div class="row">${t("界面语言", "Language")}<button onclick="language(this)">${t("中文 → English", "English → 中文")}</button></div>
- <div class="row">${t("外观", "Appearance")}<button onclick="theme(this)">${dark ? t("切换浅色", "Light mode") : t("切换深色", "Dark mode")}</button></div>
+ <div class="row">${t("界面语言", "Language")}<button onclick="language()">${t("中文 → English", "English → 中文")}</button></div>
+ <div class="row">${t("外观", "Appearance")}<button onclick="theme()">${dark ? t("切换浅色", "Light mode") : t("切换深色", "Dark mode")}</button></div>
  <div class="row">${t("液态玻璃", "Liquid Glass")}<button onclick="openPanel(this)">${t("调节参数", "Adjust settings")} ${icon("tune")}</button></div></section>`;
   if (state === 4)
     return `<div class="skeleton"><div></div><div></div><div></div></div>`;
@@ -431,23 +431,22 @@ function period(n) {
   drawPlot();
   motion.sync();
 }
-function language(trigger) {
+function language() {
   english = !english;
-  motion.transition(trigger, render);
+  render();
   if (!panel.hidden) showControls();
 }
-function theme(trigger) {
+function theme() {
   dark = !dark;
-  motion.transition(trigger, render);
+  render();
 }
 function go(i) {
   if (i === page) return;
   page = i;
   scrollTo(0, 0);
-  motion.transition(root.querySelectorAll("nav button")[i], render);
+  render();
 }
 function render() {
-  optics.finish();
   const refreshHeader = document.documentElement.lang !== t("zh-CN", "en");
   document.body.classList.toggle("night", dark);
   document.documentElement.lang = t("zh-CN", "en");

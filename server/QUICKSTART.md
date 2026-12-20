@@ -1,4 +1,4 @@
-# YarnPilot v0.4.0-alpha.2 使用指南
+# YarnPilot v0.4.0-rc.1 使用指南
 
 本包包含 Web 界面、Java 服务和可选的 WSL 2 实验脚本。请完整解压。运行服务需要 Java 21。Hadoop、Hive、HBase、容器镜像、密钥和个人运行数据需要单独准备。
 
@@ -7,10 +7,10 @@
 本版用于单用户本机演示。若已有 v0.2、v0.3 或 v0.4 试用版，先按文末步骤停服和备份。保留旧包，完整解压到新目录。Windows 可在下载目录用 PowerShell 执行以下命令，将输出与同名 ZIP 的 .sha256 文件或验收记录比对。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\YarnPilot-0.4.0-alpha.2.zip
+Get-FileHash -Algorithm SHA256 -LiteralPath .\YarnPilot-0.4.0-rc.1.zip
 ```
 
-首次启动请核对终端日志中的 YarnPilot 版本为 v0.4.0-alpha.2。若浏览器仍显示旧页面，请重新加载。作业客户端和 HBase 网关均须另行启用。已有实验来自 Windows、WSL 2 Docker、Hadoop 3.3.6 一主两工作节点、Hive 3.1.3 和单机 HBase 2.5.16-hadoop3。未验证 Kerberos、分布式 HBase、VMware 和 Linux 真机。
+首次启动请核对终端日志中的 YarnPilot 版本为 v0.4.0-rc.1。若浏览器仍显示旧页面，请重新加载。作业客户端和 HBase 网关均须另行启用。已有实验来自 Windows、WSL 2 Docker、Hadoop 3.3.6 一主两工作节点、Hive 3.1.3 和 HBase 2.5.16-hadoop3（单机或双 RegionServer）。多容器共用一台宿主机。未验证 Kerberos、高可用、VMware 和 Linux 真机。
 
 ## 打开页面
 
@@ -19,6 +19,12 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\YarnPilot-0.4.0-alpha.2.zip
 - 在[模拟概览](http://127.0.0.1:8080/?source=mock#overview)查看集群、队列和资源。在[模拟作业中心](http://127.0.0.1:8080/?source=mock#jobs)试跑词频。模拟作业在当前页面中执行，刷新后清空。
 - 已配置实验环境的用户可直接打开[我的作业](http://127.0.0.1:8080/?source=live#runs)，搜索 YARN 应用编号，查看日志、运行快照和结果。看到空列表时先核对当前连接。
 - 新建环境请先读 lab 目录中的 README.md。实验脚本需要本地准备 Hadoop 镜像。先在[设置](http://127.0.0.1:8080/#settings)保存 ResourceManager 根地址，再检查并启用客户端。使用 SSH 时需要预先配置专用身份文件和已核对的主机公钥。
+
+## 查看本地诊断
+
+进入「作业中心 → 我的作业」，选择一条失败、待核实或等待调度的真实记录。查看「本地诊断」，展开 E01、E02 等证据，按平台错误码、关联应用顺序或日志尾部行号定位。时间指运行提交或结束时间。日志行号从页面保存的最近 12 KiB 开始计数。原始日志可能含敏感信息，请在本机查看。
+
+诊断在浏览器本地执行，无需模型或 API 密钥。未收到回执时先核对原生应用，避免重复提交。确认已经结束且问题已排除后再点「沿用参数新建作业」，检查输入与队列后手动确认。旧记录保持原样。
 
 ## 现场操作
 

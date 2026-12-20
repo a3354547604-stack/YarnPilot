@@ -1,13 +1,15 @@
 import i18n from "i18next";
 const zh = {
   Jobs: "作业中心",
+  "Cluster details": "集群详情",
   Data: "数据管理",
   Resources: "资源监控",
   "YARN apps": "YARN 应用",
   "My jobs": "我的作业",
   "HBase metrics": "HBase 指标",
   Experiments: "性能实验",
-  "Stop the experiment or wait for it to finish.": "请先停止实验或等待实验结束。",
+  "Stop the experiment or wait for it to finish.":
+    "请先停止实验或等待实验结束。",
   Templates: "作业模板",
   "Browser demo": "浏览器演练",
   "Sample datasets": "样例数据集",
@@ -293,5 +295,16 @@ void i18n.init({
     en: { translation: Object.fromEntries(Object.keys(zh).map((k) => [k, k])) },
   },
 });
-export const t = (key: keyof typeof zh) => i18n.t(key);
+// The bundled labels are static and have no interpolation parameters.
+// Keep one language at a time and invalidate before the next render.
+const labels = new Map<keyof typeof zh, string>();
+i18n.on("languageChanged", () => labels.clear());
+export function t(key: keyof typeof zh) {
+  let label = labels.get(key);
+  if (label === undefined) {
+    label = i18n.t(key);
+    labels.set(key, label);
+  }
+  return label;
+}
 export { i18n };

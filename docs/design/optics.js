@@ -82,9 +82,9 @@ window.optics = (() => {
  in vec2 point;
  out vec4 pixel;
  uniform sampler2D sky;
- uniform vec2 screenSize,textureSizePx,lightPoint;
+ uniform vec2 screenSize,textureSizePx;
  uniform vec4 rect,lens,light;
- uniform float radius,tint,night,solid,fit,direction;
+ uniform float radius,tint,night,solid,fit,direction,control;
  vec2 uv(vec2 pos){
     float scale=max(screenSize.x/textureSizePx.x,screenSize.y/textureSizePx.y);
     return .5+(pos-screenSize*.5)/(textureSizePx*scale);
@@ -105,86 +105,99 @@ window.optics = (() => {
     return color/6.;
  }
  void main(){
-    vec3 raw=textureLod(sky,uv(point),0.).rgb;
-    if(radius<=0.){pixel=vec4(viewColor(raw),1.);return;}
+    if(radius<=0.){pixel=vec4(viewColor(textureLod(sky,uv(point),0.).rgb),1.);return;}
     vec2 halfSize=rect.zw*.5;
     vec2 pos=point-rect.xy-halfSize;
     vec2 corner=abs(pos)-halfSize+radius;
     vec2 outside=max(corner,0.);
     float dist=radius-length(outside)-min(max(corner.x,corner.y),0.);
     if(dist<0.) discard;
+    vec3 paint=mix(vec3(.992,.998,1.),vec3(.037,.084,.14),night);
+    float paper=clamp(.53+solid*.37+tint*.30,.63,.96);
+    float amount=mix(paper,clamp(.09+.57*tint+solid*.38,.08,.82),control);
+    vec2 base=point+pos*(lens.z/(1.-lens.z));
+    float scale=min(textureSizePx.x/screenSize.x,textureSizePx.y/screenSize.y);
+    // The large flat area has no displacement, dispersion or rim lighting.
+    if(control<.5 && dist>=max(10.,lens.x*.58)){
+       float level=log2(max(1.,light.x*1.7*scale));
+       pixel=vec4(mix(viewColor(sampleLens(base,level)),paint,paper),1.);
+       return;
+    }
     vec2 normal=outside/max(length(outside),.001)*sign(pos);
     // Extend the nearest edge normal past the corner radius for wide bevels.
     float side=step(corner.y,corner.x);
     normal+=vec2(side,1.-side)*sign(pos)*(1.-step(.001,length(outside)));
     float span=min(halfSize.x,halfSize.y);
-    float band=min(lens.x,mix(span,span*.5,fit));
+    float band=min(lens.x * mix(.58,1.,control),mix(span,span*.5,fit));
     float strength=mix(lens.y*min(1.,span/max(.01,lens.x)),min(span,lens.y),fit);
     float edge=1.-clamp(dist/max(band,.001),0.,1.);
-    float bend=strength*(1.-sqrt(max(0.,1.-edge*edge)));
-    vec2 base=point+pos*(lens.z/(1.-lens.z));
+    // Only the floating controls get the deep bevel. Keep the data plane calm.
+    float bend=strength*mix(.18,1.58,control)*(1.-sqrt(max(0.,1.-edge*edge)));
     vec2 ray=normal*bend;
-    float sigma=light.x*(1.-edge*.92);
-    float lod=log2(max(1.,sigma*min(textureSizePx.x/screenSize.x,textureSizePx.y/screenSize.y)));
+    float sigma=light.x*mix(1.7,.68,control)*(1.-edge*.94);
+    float lod=log2(max(1.,sigma*scale));
     vec3 glass=sampleLens(base-ray,lod);
     if(abs(lens.w)>.0001&&edge>0.){
        glass.r=sampleLens(base-ray*(1.+lens.w*.5),lod).r;
        glass.b=sampleLens(base-ray*(1.-lens.w*.5),lod).b;
     }
-    glass=viewColor(glass);
-    vec3 paint=mix(vec3(.992,.998,1.),vec3(.037,.084,.14),night);
-    float amount=mix(.16,.89,tint)+solid*(1.-tint);
-    glass=mix(glass,paint,min(.965,amount)*(1.-edge*.50));
-    vec2 lightDir=normalize(vec2(-.55,-.85)+.45*(lightPoint-point)/screenSize);
-    float alignment=dot(lightDir,normal);
-    float line=1.-smoothstep(.3,1.6,dist);
-    float sparkle=abs(alignment*alignment*alignment)*(alignment<0.?.6:1.);
-    float sheen=light.y*(line*(.35+sparkle)+edge*edge*edge*edge*edge*sparkle*.58);
-    glass*=1.-light.w*edge*(.56-.4*alignment)-light.z*line*(1.-direction*alignment*alignment)*.65;
+    glass=mix(viewColor(glass),paint,amount*(1.-edge*mix(.09,.72,control)));
+    float alignment=dot(normalize(vec2(-.6,-.85)),normal);
+    float line=1.-smoothstep(.45,1.8,dist);
+    float rim=exp(-.72*(dist-3.2)*(dist-3.2));
+    float sparkle=pow(abs(alignment),3.)*(alignment<0.?.58:1.);
+    float sheen=light.y*(line*(.32+sparkle)+edge*edge*edge*sparkle*.45);
+    sheen*=mix(.46,1.,control);
+    sheen+=light.y*control*(rim*.18*max(0.,-alignment));
+    glass*=1.-light.w*edge*(.48-.35*alignment)-light.z*line*(1.-direction*alignment*alignment)*.59;
+    glass+=control*edge*edge*vec3(-.068,.012,.063)*alignment;
     glass=mix(glass,vec3(1.),clamp(sheen,0.,1.));
+    vec3 raw=textureLod(sky,uv(point),0.).rgb;
     pixel=vec4(mix(viewColor(raw),glass,smoothstep(0.,.8,dist)),1.);
  }`;
-  // Render the expensive frosted lenses once per layout. A second, lightweight
-  // pass bends the two cached surfaces along a travelling wave front.
-  const waveFragment = `#version 300 es
- precision highp float;
- in vec2 point;
- out vec4 pixel;
- uniform sampler2D afterMap, beforeMap;
- uniform vec2 screenSize;
- uniform vec4 wave;
- uniform float changing;
- void main(){
-    vec2 delta=point-wave.xy;
-    float r=length(delta);
-    vec2 normal=delta/max(1.,r);
-    float z=(r-wave.z)/mix(24.,43.,changing);
-    float reveal=changing*(1.-smoothstep(-1.15,1.15,z))+(1.-changing);
-    float envelope=exp(-.58*z*z);
-    float crest=sin(2.7*z+.55)*envelope*wave.w;
-    float wake=sin(z*4.)*exp(-.48*(z+2.3)*(z+2.3))*wave.w;
-    vec2 bend=normal*(crest+.24*wake)*mix(11.,21.,changing);
-    vec2 tc=vec2(0.,1.)+(point-bend)/screenSize*vec2(1.,-1.);
-    vec3 c=texture(afterMap,tc).rgb;
-    if(reveal<1.) c=mix(texture(beforeMap,tc).rgb,c,reveal);
-    float spec=exp(-11.*(z-.32)*(z-.32))*wave.w;
-    float caustic=max(0.,crest)*.17+max(0.,wake)*.07+spec*.23;
-    c=mix(c,vec3(.84,.98,1.),caustic);
-    c*=1.+.115*min(0.,crest);
-    pixel=vec4(c,1.);
- }`;
-  let program,
-    rippleProgram,
-    pending,
-    wave,
-    surface = 0,
-    dirty = true,
-    hasFrame = false,
-    available = false;
+  let pending = 0;
+  let available = false;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  const buffers = [];
-  const ripple = {};
-  const mouse = [0, 0];
+  let shade, fade, lastScene;
+  function sameLayer(layer, previous) {
+    const { box, radius, control, solid } = layer;
+    return (
+      radius === previous.radius &&
+      solid === previous.solid &&
+      control === previous.control &&
+      box.x === previous.box.x &&
+      box.y === previous.box.y &&
+      box.width === previous.box.width &&
+      box.height === previous.box.height
+    );
+  }
+  function stopFade() {
+    if (!fade) return;
+    fade.effect.target.remove();
+    fade.cancel();
+    fade = undefined;
+  }
+  // WebGL's drawing buffer is transient. Copy the old endpoint in the same
+  // frame, then let the compositor fade it without running the shader again.
+  function fadePrevious() {
+    const copy = document.createElement("canvas");
+    copy.className = "scene-fade";
+    copy.setAttribute("aria-hidden", "true");
+    copy.width = canvas.width;
+    copy.height = canvas.height;
+    const ctx = copy.getContext("2d", { alpha: false });
+    if (!ctx) return;
+    ctx.drawImage(canvas, 0, 0);
+    canvas.after(copy);
+    fade = copy.animate(
+      // DOM text has already switched colors. Keep it legible over both themes.
+      { opacity: [0.4, 0] },
+      { duration: 275, easing: "cubic-bezier(.18,.79,.28,1)" },
+    );
+    fade.onfinish = () => {
+      if (fade?.effect.target === copy) stopFade();
+    };
+  }
   const source = new Image();
   function compile(type, code) {
     const shader = gl.createShader(type);
@@ -195,19 +208,15 @@ window.optics = (() => {
     return shader;
   }
   const uniforms = {};
-  function pipeline(code, target, names) {
+  function init() {
     const p = gl.createProgram();
     gl.attachShader(p, compile(gl.VERTEX_SHADER, vertex));
-    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, code));
+    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fragment));
     gl.bindAttribLocation(p, 0, "uvInput");
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS))
       throw Error(gl.getProgramInfoLog(p));
-    for (const key of names) target[key] = gl.getUniformLocation(p, key);
-    return p;
-  }
-  function init() {
-    program = pipeline(fragment, uniforms, [
+    for (const key of [
       "rect",
       "screenSize",
       "textureSizePx",
@@ -215,42 +224,14 @@ window.optics = (() => {
       "night",
       "lens",
       "light",
-      "lightPoint",
       "tint",
       "fit",
       "solid",
       "direction",
-    ]);
-    rippleProgram = pipeline(waveFragment, ripple, [
-      "wave",
-      "rect",
-      "screenSize",
-      "changing",
-      "beforeMap",
-      "afterMap",
-    ]);
-    gl.useProgram(rippleProgram);
-    gl.uniform1i(ripple.beforeMap, 1);
-    gl.uniform1i(ripple.afterMap, 2);
-    for (let i = 0; i < 2; i++) {
-      const texture = gl.createTexture();
-      const target = gl.createFramebuffer();
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      for (const wrap of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
-        gl.texParameteri(gl.TEXTURE_2D, wrap, gl.CLAMP_TO_EDGE);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-      gl.framebufferTexture2D(
-        gl.FRAMEBUFFER,
-        gl.COLOR_ATTACHMENT0,
-        gl.TEXTURE_2D,
-        texture,
-        0,
-      );
-      buffers[i] = { texture, target };
-    }
-    hasFrame = false;
-    gl.useProgram(program);
+      "control",
+    ])
+      uniforms[key] = gl.getUniformLocation(p, key);
+    gl.useProgram(p);
     const corner = 0;
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(
@@ -271,21 +252,66 @@ window.optics = (() => {
     );
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.uniform2f(uniforms.textureSizePx, source.width, source.height);
+    shade = lastScene = undefined;
     available = true;
     document.documentElement.classList.add("gpu");
     document.body.style.removeProperty("background-image");
     schedule();
     window.dispatchEvent(new Event("opticsready"));
   }
-  function scene(w, h, bare = false) {
-    gl.useProgram(program);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, buffers[surface].target);
+  function draw() {
+    pending = 0;
+    if (!available) return;
+    const w = canvas.clientWidth,
+      h = canvas.clientHeight;
+    if (!w || !h) return;
+    // Bound the number of pixels rendered on high-DPI displays.
+    const ratio = Math.min(devicePixelRatio, 1.6, Math.sqrt(3500000 / (w * h)));
+    const width = Math.round(w * ratio);
+    const height = Math.round(h * ratio);
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    const target = Number(document.body.classList.contains("night"));
+    const blend =
+      shade !== undefined &&
+      shade !== target &&
+      !reduced.matches &&
+      canvas.animate &&
+      !document.hidden;
+    const layers = [];
+    for (const el of panels) {
+      const box = el.getBoundingClientRect();
+      if (!box.width || box.bottom < 0 || box.top > h) continue;
+      layers.push({
+        box,
+        radius: Math.min(
+          parseFloat(getComputedStyle(el).borderRadius),
+          box.height / 2,
+          box.width / 2,
+        ),
+        solid: Number(el.dataset.glass),
+        control: Number(el.matches("[data-lens], nav, .tune, .appearance")),
+      });
+    }
+    // A React commit and its ResizeObservers often describe the exact same
+    // frame. Avoid uploading uniforms and drawing the whole viewport twice.
+    if (
+      lastScene &&
+      target === shade &&
+      lastScene.w === w &&
+      lastScene.h === h &&
+      lastScene.width === width &&
+      lastScene.height === height &&
+      lastScene.layers.length === layers.length &&
+      layers.every((layer, i) => sameLayer(layer, lastScene.layers[i]))
+    )
+      return;
+    lastScene = { w, h, width, height, layers };
+    stopFade();
+    gl.viewport(0, 0, width, height);
     gl.uniform2f(uniforms.screenSize, w, h);
-    gl.uniform1f(
-      uniforms.night,
-      Number(document.body.classList.contains("night")),
-    );
-    gl.uniform2f(uniforms.lightPoint, ...mouse);
     gl.uniform4f(
       uniforms.lens,
       settings.refractionHeight,
@@ -303,165 +329,40 @@ window.optics = (() => {
     gl.uniform1f(uniforms.tint, settings.tintAmount);
     gl.uniform1f(uniforms.direction, settings.contourDirectionality);
     gl.uniform1f(uniforms.fit, Number(settings.refractionFitsShape));
-    gl.uniform1f(uniforms.radius, 0);
-    gl.uniform4f(uniforms.rect, 0, 0, w, h);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    if (bare) return;
-    for (const el of document.querySelectorAll("#workspace [data-glass]")) {
-      const box = el.getBoundingClientRect();
-      if (!box.width || box.bottom < 0 || box.top > h) continue;
-      const r = Math.min(
-        parseFloat(getComputedStyle(el).borderRadius),
-        box.height / 2,
-        box.width / 2,
-      );
-      gl.uniform1f(uniforms.radius, r);
-      gl.uniform1f(uniforms.solid, Number(el.dataset.glass));
-      gl.uniform4f(uniforms.rect, box.x, box.y, box.width, box.height);
+    function paint(night) {
+      gl.uniform1f(uniforms.night, night);
+      gl.uniform1f(uniforms.radius, 0);
+      gl.uniform4f(uniforms.rect, 0, 0, w, h);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    }
-  }
-  function finish() {
-    wave?.onEnd?.();
-    wave = null;
-  }
-  function draw(now) {
-    pending = 0;
-    if (!available) return;
-    const w = canvas.clientWidth,
-      h = canvas.clientHeight;
-    if (!w || !h) return;
-    // Bound the two RGBA frame buffers on high-DPI displays.
-    const ratio = Math.min(devicePixelRatio, 1.6, Math.sqrt(3500000 / (w * h)));
-    if (
-      !hasFrame ||
-      canvas.width !== Math.round(w * ratio) ||
-      canvas.height !== Math.round(h * ratio)
-    ) {
-      if (hasFrame) finish();
-      canvas.width = Math.round(w * ratio);
-      canvas.height = Math.round(h * ratio);
-      gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.activeTexture(gl.TEXTURE1);
-      for (const buffer of buffers) {
-        gl.bindTexture(gl.TEXTURE_2D, buffer.texture);
-        gl.texImage2D(
-          gl.TEXTURE_2D,
-          0,
-          gl.RGBA8,
-          canvas.width,
-          canvas.height,
-          0,
-          gl.RGBA,
-          gl.UNSIGNED_BYTE,
-          null,
-        );
-        gl.bindFramebuffer(gl.FRAMEBUFFER, buffer.target);
-        if (
-          gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE
-        )
-          return fallback();
+      for (const { box, radius, solid, control } of layers) {
+        gl.uniform1f(uniforms.radius, radius);
+        gl.uniform1f(uniforms.solid, solid);
+        gl.uniform1f(uniforms.control, control);
+        gl.uniform4f(uniforms.rect, box.x, box.y, box.width, box.height);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
-      dirty = true;
     }
-    if (dirty) {
-      // Only swap on a presented frame, even if several taps arrive together.
-      if (wave?.swap) {
-        surface = 1 - surface;
-        wave.swap = false;
-      }
-      if (wave?.intro && !hasFrame) {
-        surface = 1 - surface;
-        scene(w, h, true);
-        surface = 1 - surface;
-        wave.start = now;
-      }
-      scene(w, h);
-      dirty = false;
-      hasFrame = true;
+    if (blend) {
+      paint(shade);
+      fadePrevious();
     }
-    const t = wave ? Math.max(0, (now - wave.start) / wave.duration) : 1;
-    if (wave && (t >= 1 || reduced.matches)) finish();
-    if (!wave) {
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, buffers[surface].target);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
-      gl.blitFramebuffer(
-        0,
-        0,
-        canvas.width,
-        canvas.height,
-        0,
-        0,
-        canvas.width,
-        canvas.height,
-        gl.COLOR_BUFFER_BIT,
-        gl.NEAREST,
-      );
-      return;
-    }
-    const { x, y, distance, changing, amplitude, onFrame } = wave;
-    const r = distance * t * (1.65 - 0.65 * t);
-    onFrame?.(r);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.useProgram(rippleProgram);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, buffers[1 - surface].texture);
-    gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, buffers[surface].texture);
-    gl.uniform4f(ripple.rect, 0, 0, w, h);
-    gl.uniform2f(ripple.screenSize, w, h);
-    gl.uniform4f(ripple.wave, x, y, r, amplitude * (1 - t * t));
-    gl.uniform1f(ripple.changing, Number(changing));
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    pending = requestAnimationFrame(draw);
+    shade = target;
+    paint(target);
   }
   function schedule() {
-    dirty = true;
     if (available && !pending) pending = requestAnimationFrame(draw);
   }
-  function flow(
-    x,
-    y,
-    { onFrame, onEnd, amplitude = 1, intro = false, wake = false } = {},
-  ) {
-    const changing = Boolean(onFrame);
-    if ((!changing && wave?.changing) || (wake && wave && !wave.wake)) return;
-    finish();
-    if (!available || (!hasFrame && !intro) || reduced.matches)
-      return onEnd?.();
-    if (changing) dirty = true;
-    const distance = changing
-      ? Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)) +
-        75
-      : wake
-        ? 205
-        : 440;
-    const duration = intro ? 850 : changing ? 570 : wake ? 540 : 720;
-    wave = {
-      x,
-      y,
-      distance,
-      changing,
-      amplitude,
-      onFrame,
-      onEnd,
-      intro,
-      wake,
-      swap: changing && !intro,
-      start: performance.now(),
-      duration,
-    };
-    if (!pending) pending = requestAnimationFrame(draw);
-  }
   function save() {
+    lastScene = undefined;
+    stopFade();
     try {
       localStorage.setItem("yarnpilot.lens.v1", JSON.stringify(settings));
     } catch {}
     schedule();
   }
   const fallback = () => {
+    stopFade();
     available = false;
-    finish();
     document.documentElement.classList.remove("gpu");
     document.body.style.backgroundImage = "url(" + source.src + ")";
     window.dispatchEvent(new Event("opticsready"));
@@ -488,26 +389,44 @@ window.optics = (() => {
     fallback();
   });
   canvas.addEventListener("webglcontextrestored", init);
-  addEventListener("resize", schedule);
-  addEventListener(
-    "scroll",
-    () => {
-      finish();
-      schedule();
-    },
-    { passive: true },
-  );
-  addEventListener("pointermove", (e) => {
-    if (
-      e.pointerType !== "mouse" ||
-      matchMedia("(prefers-reduced-motion: reduce)").matches
-    )
-      return;
-    if (Math.abs(e.clientX - mouse[0]) + Math.abs(e.clientY - mouse[1]) < 16)
-      return;
-    mouse[0] = e.clientX;
-    mouse[1] = e.clientY;
-    if (!wave && e.target.closest("[data-glass]")) schedule();
+  function reposition() {
+    stopFade();
+    schedule();
+  }
+  addEventListener("resize", reposition);
+  addEventListener("scroll", reposition, { passive: true });
+  // Move a clipped highlight only on the control under the mouse.
+  const light = document.createElement("span");
+  const highlight = document.createElement("span");
+  light.className = "lens-light";
+  light.setAttribute("aria-hidden", "true");
+  light.append(highlight);
+  let origin, lastX;
+  function dim() {
+    light.remove();
+    lastX = undefined;
+  }
+  addEventListener("pointermove", (event) => {
+    if (event.pointerType !== "mouse" || reduced.matches) return;
+    const target = event.target.closest?.("[data-lens]");
+    if (light.parentNode !== target) {
+      dim();
+      if (!target) return;
+      origin = target.getBoundingClientRect().left;
+      target.append(light);
+    }
+    if (!target || Math.abs(event.clientX - lastX) < 2) return;
+    lastX = event.clientX;
+    highlight.style.transform =
+      "translate3d(" + (lastX - origin - 94) + "px,0,0)";
+  });
+  document.addEventListener("pointerleave", dim);
+  addEventListener("blur", dim);
+  addEventListener("scroll", dim, { passive: true });
+  addEventListener("resize", dim);
+  reduced.addEventListener("change", () => {
+    dim();
+    stopFade();
   });
   // A preview may grow beside a taller list without resizing the workspace.
   // Watch individual panels too, including panels replaced during navigation.
@@ -528,18 +447,31 @@ window.optics = (() => {
     }
     panels = current;
   }
-  new MutationObserver(syncPanels).observe(workspace, {
-    childList: true,
-    subtree: true,
-  });
+  // Changes to a number, an icon or a tooltip never add a glass layer.
+  function affectsPanels(nodes) {
+    for (const node of nodes) {
+      if (
+        node instanceof HTMLElement &&
+        (node.hasAttribute("data-glass") || node.querySelector("[data-glass]"))
+      )
+        return true;
+    }
+    return false;
+  }
+  new MutationObserver((records) => {
+    if (
+      records.some(
+        (r) => affectsPanels(r.addedNodes) || affectsPanels(r.removedNodes),
+      )
+    )
+      syncPanels();
+  }).observe(workspace, { childList: true, subtree: true });
   syncPanels();
   document.fonts.ready.then(schedule);
   return {
     settings,
     presets,
     schedule,
-    flow,
-    finish,
     save,
     get available() {
       return available;

@@ -22,8 +22,7 @@
 [hidden] {
   display: none !important;
 }
-body,
-.day {
+body {
   --ink: #102a3f;
   --sub: #3d566b;
   --aqua: #008c86;
@@ -36,8 +35,6 @@ body,
   --track: #4b65751d;
   --selected: #ffffffe6;
   color: var(--ink);
-}
-body {
   margin: 0;
   background: #cbe0ef center/cover fixed;
   font:
@@ -64,17 +61,18 @@ body {
   --aqua: #46e5d6;
   --quiet: #7c96b0;
 }
-html:not(.gpu) canvas {
+html:not(.gpu) #scene {
   display: none;
 }
 html:not(.gpu) .night {
   background-blend-mode: multiply;
   background-color: #36536a;
 }
-.night .brand:not(.day *) svg {
+.night .brand svg {
   filter: brightness(1.6);
 }
-#scene {
+#scene,
+.scene-fade {
   width: 100%;
   height: 100%;
   position: fixed;
@@ -270,7 +268,7 @@ h2 {
   background: #ffffff73;
   border-radius: 20px;
 }
-.night .switch:not(.day *) {
+.night .switch {
   background: #152d45b0;
 }
 .switch select {
@@ -329,16 +327,16 @@ h2 {
   --tone: #295db0;
   --dot: #4779ed;
 }
-.night .green:not(.day *) {
+.night .green {
   --tone: #8df0d2;
 }
-.night .amber:not(.day *) {
+.night .amber {
   --tone: #ffc987;
 }
-.night .red:not(.day *) {
+.night .red {
   --tone: #ffa8bc;
 }
-.night .blue:not(.day *) {
+.night .blue {
   --tone: #a4c9ff;
 }
 .metrics,
@@ -444,8 +442,7 @@ b {
   font-weight: 610;
   color: var(--ink);
 }
-#plot,
-.plot {
+#plot {
   height: 187px;
   cursor: crosshair;
   position: relative;

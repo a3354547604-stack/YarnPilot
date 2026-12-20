@@ -203,8 +203,12 @@ export function problem(error: unknown) {
     ],
     NOT_READY: ["检查未通过，请先运行环境检查。", "Run client checks first."],
     INPUT_CHANGED: [
-      "输入校验失败，请重新上传。",
-      "Upload a clean input version.",
+      "输入校验未通过。请核对 HDFS 文件、读取权限和输入版本摘要，再检查执行端。",
+      "Check the HDFS file, read access, input digest and client after validation failure.",
+    ],
+    OUTPUT_EXISTS: [
+      "输出位置已存在。先核实原任务并保留输出，再创建新运行。",
+      "The output path already exists. Verify the original job and keep its output before creating a new run.",
     ],
     IN_USE: [
       "已关联运行的输入受保护。",

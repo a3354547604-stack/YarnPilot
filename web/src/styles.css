@@ -1,5 +1,6 @@
 @import "tailwindcss/theme.css" layer(theme);
-@import "tailwindcss/utilities.css" layer(utilities);
+/* Both a fresh package and a local rebuild should scan the same source tree. */
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "./";
 svg.lucide {
   stroke-width: 1.7;

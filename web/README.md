@@ -1,4 +1,4 @@
-# YarnPilot Web · v0.4.0-alpha.2
+# YarnPilot Web · v0.4.0-rc.1
 
 在性能分析页选择「导出与复跑对照」。所有下载共用 reportExport.ts 的字段白名单，reportDocument.ts 生成中英文离线报告，ReportTools.tsx 管理对照读取与本地下载。浏览器使用已加载的本机快照。选择其他实验时额外读取该报告，不发送用户资料。运行 `npm test` 核对字段与格式，`npm run test:settings` 覆盖浏览器下载。
 
@@ -60,3 +60,10 @@ npm run test:e2e
 构建服务后用 `npm run test:settings` 验证本机服务与页面。将环境变量 `YARNPILOT_BASE_JAR` 指向另行保留的 v0.1.0 JAR 时，额外运行升级、回退、再次升级的联调用例。该用例使用独立临时数据目录和本机模拟 ResourceManager。
 
 真实浏览器验收需先启用隔离环境中的作业客户端。可从空的 HDFS 工作区开始，测试会先上传首份输入，再检查目录。在 PowerShell 中设置 `$env:YARNPILOT_LAB="http://127.0.0.1:8080"` 后执行 `npm run test:live`。该用例会上传一个词频文件并提交一条真实作业，核对下载、ID、输出、日志、CSV 和刷新后恢复。未指定实验服务时该用例跳过。
+
+
+## 动画性能复测
+
+在 web 目录执行 `npm run build` 后运行 `node tests/animation-bench.mjs`。对比两个独立构建时运行 `node tests/animation-bench.mjs path/to/baseline.html dist/index.html`，传入两份完整的单文件构建。默认在同一个 Chrome 进程里交替顺序跑三轮，每次打开独立的模拟概览页，不提交作业。可用环境变量 `ROUNDS` 设置正整数轮数。测试需要 WebGL 2。测量期间避免同时跑其他浏览器测试。
+
+`fps` 和 `p95` 按 requestAnimationFrame 回调间隔统计，后者单位为毫秒。`slow` 为超过 24 毫秒的间隔数。`layout` 和 `cpu` 分别为 Chrome 布局次数和主线程任务累计毫秒数。`draws` 只统计背景 WebGL 的 drawArrays 调用，不包括局部画布和浏览器合成。`ack` 是触发点击到新主导航标记写入 DOM 的时间，不包含显示器呈现延迟。`content` 是新内容容器替换且已有子元素后，在第一个 requestAnimationFrame 中投递的计时任务与点击时间的差，单位为毫秒。它估算新内容的首个渲染机会，不代表动画全部结束、数据接口返回或显示器出光时间。比较各项中位数，不能用布局次数的降幅推算帧率倍数。

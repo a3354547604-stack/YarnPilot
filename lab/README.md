@@ -18,6 +18,22 @@ bash lab/cluster.sh stop
 - job 通过 Hadoop 客户端在独立 HDFS 目录提交 WordCount，打印路径并断言 blue 为 3、red 为 1。baseline 同样提交独立作业，写入两行 blue blue 与 green，断言 blue 为 2、green 为 1。两种命令均打印 HDFS 工作目录和 master 容器内的独立客户端日志名。这两条命令均由实验脚本提交，独立于网页作业记录。
 - stop 保留容器，up 可重新启动。HDFS 文件在容器可写层，删除容器会丢失数据，ResourceManager 重启后集群 ID 及应用历史可能变化。若 Windows 重启或 WSL 停止，先恢复 Docker 并再次执行 up，再启动 YarnPilot。可在 HDFS 中检查原来的输出目录。
 
+## 多节点实验前的只读检查
+
+从仓库根目录用 Node.js 24 运行。以下地址对应本文的默认端口。换环境时传入实际的 ResourceManager、NameNode HTTP 服务、HBase REST 网关根地址及 CapacityScheduler 叶队列完整路径。仅连接受信任的实验服务。
+
+```bash
+node lab/check-topology.mjs --yarn http://127.0.0.1:18088 --hdfs http://127.0.0.1:19870 --hbase http://127.0.0.1:18080 --queue root.default
+```
+
+脚本仅发起四个 GET 请求，分别查看运行中的 NodeManager、队列状态和绝对容量、在役 DataNode 与在线 RegionServer。单个接口超时或缺失不影响其他读数。输出为汇总，不打印地址、节点名和服务原文。当前仅支持无需认证的访问，不跟随重定向。
+
+- 退出码 `0` 表示三种服务各自至少上报两个不同的主机名，目标叶队列正在运行，HDFS 已退出安全模式且没有缺失块。这个门槛仅用于本次多节点实验。
+- 退出码 `1` 表示有未达标或无法确认的项目。下文的单机 HBase 只有一个 RegionServer，预期会得到此结果，仍可用于单机功能测试。
+- 退出码 `2` 表示参数有误。地址中不要携带凭据、查询串或额外路径。
+
+同一宿主机上的多个容器也能有不同主机名。检查通过后仍需核对服务所属集群、HBase 分布式配置和存储位置、具体输入文件的块与实际副本，并用真实作业对照报告和指标。脚本不会启动服务、提交作业或写表。离线测试运行 `node --test lab/check-topology.test.mjs`。
+
 ## v0.2.0 作业环境
 
 适用于 Windows、WSL 2 Docker 和上述实验镜像。先完成 up 并确认两个工作节点正常。本次客户端使用同一镜像内的 OpenSSH Server、Java 8 JDK、Hadoop 3.3.6、Bash、curl 及 GNU coreutils。在仓库根目录的 PowerShell 执行下列命令。
@@ -52,6 +68,24 @@ bash lab/hive.sh /path/to/apache-hive-3.1.3-bin.tar.gz
 ### 复验真实作业
 
 在隔离环境启用 SSH 后，PowerShell 运行 `.\lab\verify-jobs.ps1 -Prepare`。脚本会发布四份小文件并真实提交五个作业，对每个确认请求重复调用一次，核对终态和应用数。然后在设置中切换并保存本地客户端，执行 `.\lab\verify-jobs.ps1 -Mode local`，验证同输入版本的逐行输出。两次须沿用相同 RunSet，第二次不要加 Prepare。默认样本组名 RC1 用于沿用历史测试文件，新验收可以在两次命令中都加 `-RunSet release020`。测试记录和输入会保留。日常浏览历史无需重跑。
+
+## 可选的分布式 HBase 实验
+
+用于上述专用 Docker 实验网。先启动 Hadoop，确认两个 DataNode 在线、NameNode 已退出安全模式。使用下节同一份 Apache HBase 2.5.16-hadoop3 归档。脚本校验 SHA-512，新增独立的主容器（HMaster、ZooKeeper 和 REST）及两个 RegionServer，数据写入该实验网络的 HDFS `/${LAB_NAME}-hbd`，默认 `/yp-lab-hbd`。请使用空闲的实验命名空间，避免在有其他用途的集群运行。单机网关与分布式网关的数据分别保留。
+
+```bash
+bash lab/hbase-distributed.sh up /path/to/hbase-2.5.16-hadoop3-bin.tar.gz
+node lab/check-topology.mjs --yarn http://127.0.0.1:18088 --hdfs http://127.0.0.1:19870 --hbase http://127.0.0.1:18480 --queue root.default
+bash lab/hbase-distributed.sh shell <<'EOF'
+status 'simple'
+list
+exit
+EOF
+```
+
+在「资源监控 → HBase 指标」检查并启用分布式网关。默认只映射到 `http://127.0.0.1:18480`，可在首次创建前指定 `HBASE_DIST_PORT`，后续沿用同一端口和 `LAB_NAME`。按实验回读，核对两张表的行数、应用标识和耗时。用下节的 Shell 示例时把脚本名改成 `hbase-distributed.sh`。
+
+停止时先等待作业和同步结束，再暂停同步，执行 `bash lab/hbase-distributed.sh stop`，最后按需停止 Hadoop。重启顺序相反，Hadoop 就绪后执行 `bash lab/hbase-distributed.sh up`，核实集群和表后再恢复同步。保留容器和 HDFS，特别是 ZooKeeper 所在的主容器。实验使用单个 HMaster 和单个 ZooKeeper，共用一台宿主机，无高可用、Kerberos 或跨主机容错保证。
 
 ## 可选的单机 HBase 实验
 

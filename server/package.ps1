@@ -40,6 +40,7 @@ $files = [ordered]@{
     'server/target/yarnpilot.jar' = 'server/target/yarnpilot.jar'
 }
 foreach ($name in @('README.md', 'client.sh', 'cluster.sh', 'core-site.xml', 'daemons.sh', 'hbase.sh',
+    'hbase-distributed.sh', 'check-topology.mjs', 'check-topology.test.mjs',
     'hdfs-site.xml', 'hive.sh', 'mapred-site.xml', 'setup-client.ps1', 'verify-jobs.ps1',
     'wordcount.sh', 'yarn-site.xml')) {
     $files["lab/$name"] = "lab/$name"

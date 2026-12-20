@@ -414,7 +414,7 @@ export function LiveData({
                 {l("下载原文件", "Download")}
               </a>
               <button
-                className="more"
+                className="more remove"
                 disabled={busy}
                 onClick={() => setConfirm(current.id)}
               >

@@ -228,6 +228,12 @@ test("只读采集、无权限、空集群与模拟切换互相隔离", async ({
     await expect(page.locator(".live-meta")).toContainText("12345678", {
       timeout: 9000,
     });
+    await page.locator(".source-details summary").click();
+    await expect(
+      page.getByRole("link", { name: "打开原生 YARN" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".live-meta")).toBeHidden();
     await expect(page.locator(".metricValue strong")).toHaveText([
       "0",
       "0",
@@ -458,6 +464,32 @@ test("模拟两条运行记录，核对筛选、空结果、失效链接和停�
     await expect(detail.locator("h2")).toHaveText("第二项");
     await page.reload();
     await expect(detail.locator("h2")).toHaveText("第二项");
+    Object.assign(runs[1], {
+      state: "FAILED",
+      ended: "2026-01-01T00:00:12Z",
+      issue: "CLIENT_FAILED",
+      apps: [],
+      log: "token=PRIVATE_SAMPLE\nYP_ERROR INPUT_MISSING",
+    });
+    await page.reload();
+    const diagnosis = detail.getByRole("complementary", { name: "本地诊断" });
+    const failedOnly = page.getByRole("button", { name: /仅失败/ });
+    await failedOnly.click();
+    await expect(list.getByRole("button")).toHaveCount(1);
+    await expect(list).toContainText("第二项");
+    await search.fill("第一项");
+    await expect(detail).toContainText("没有匹配的记录");
+    await detail.getByRole("button", { name: "清空搜索" }).click();
+    await expect(failedOnly).toHaveAttribute("aria-pressed", "false");
+    await expect(list.getByRole("button")).toHaveCount(2);
+    await expect(diagnosis).toContainText("找不到输入文件");
+    await diagnosis.getByText(/第 2 行/).click();
+    await expect(
+      diagnosis.getByText("INPUT_MISSING", { exact: true }),
+    ).toBeVisible();
+    await expect(diagnosis).not.toContainText("PRIVATE_SAMPLE");
+    await list.getByRole("button", { name: /第一项/ }).click();
+    await expect(diagnosis).toHaveCount(0);
     expect(writes).toEqual([]);
   } finally {
     await stop();
@@ -1013,6 +1045,9 @@ test("实验回放与分析按轮查询，资源缺口不插值，证据不全�
         page.getByRole("button", { name: new RegExp(label) }).click(),
       ]);
       expect(file.suggestedFilename()).toBe("YarnPilot-EXP." + extension);
+      await expect(page.locator(".export-status")).toContainText(
+        extension.toUpperCase(),
+      );
       const content = await readFile(await file.path(), "utf8");
       expect(content).toContain("R2-J2");
       expect(content).not.toMatch(
