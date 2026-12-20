@@ -57,7 +57,6 @@
 | 单人开发顺序、Git 习惯和发布条件 | [08 开发计划](docs/project/08-开发计划.md) |
 | 如何验证效果、复算数字和演示 | [09 测试与验收方案](docs/testing/09-测试与验收方案.md) |
 | VMware、WSL 2、Linux 真机怎么选 | [10 部署指南](docs/deployment/10-部署指南.md) |
-| 项目四的要求分别在哪里验收 | [11 课程要求对应表](docs/testing/11-课程要求对应表.md) |
 
 ## 开源交付目标
 
@@ -67,4 +66,4 @@
 
 ## 当前计划
 
-先读 [版本路线图](ROADMAP.md) 和 [v0.4 计划](plans/v0.4/PLAN.md)。v0.3.0 已完成本地交付。v0.4 按阶段推进性能分析、报告导出和课程验收。另见 [协作流程](CONTRIBUTING.md) 和 [产品决策](docs/decisions/001-产品与执行边界.md)。
+[稳定版 v0.3.0](https://github.com/a3354547604-stack/YarnPilot/releases/tag/v0.3.0) 已发布。[v0.4 性能分析与报告](plans/v0.4/PLAN.md) 在 `codex/v0.4-performance-reports` 分支开发，支持对照历史复跑结果、导出脱敏报告，后续将验证多节点环境并完善本地诊断。另见[版本路线图](ROADMAP.md)、[协作流程](CONTRIBUTING.md)和[产品决策](docs/decisions/001-产品与执行边界.md)。

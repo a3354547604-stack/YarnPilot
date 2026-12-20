@@ -27,7 +27,7 @@
 - 独立源码目录执行 npm ci、构建、TypeScript 检查。Node 19 例、Java 60 例、浏览器监控 13 例、设置和工作区 8 例全部通过。共 100 例。ZIP 含 16 个文件，在中文与空格路径全新启动，未配置连接和模拟模式均无真实报告入口。
 - 用复跑前副本完成 alpha.1 → alpha.2 → 旧包及备份 → alpha.2。测试脚本先核对两份备份字节，再启动各版本。除启动时重新探测的 settings.check.checkedAt 外，连接、客户端、107 条作业、9 份实验和报告、7 条同步记录及 289 个采样点逐项一致，两份 SQLite 文件字节未变。复跑后另备份当前库并检查完整性。
 - ZIP 的 SHA-256 为 `358d346e53d5bf2b2d464649404ea53323fe49f0c7264f627809d3d09998ab16`。JAR 的 SHA-256 为 `291a2fc7197aac9ac68b1bf9380b5fc9c2c4e2e1cabeef26417d697a912d523d`。
-- 本轮只验证报告分享和现有环境复跑。未验证跨环境方案导入、完全分布式 HBase、VMware、Linux 真机或 Kerberos。PDF 由浏览器打印生成。课程总结、PPT 与最终答辩材料仍在[后续计划](PLAN.md)内。未推送 GitHub。
+- 本轮只验证报告分享和现有环境复跑。未验证跨环境方案导入、完全分布式 HBase、VMware、Linux 真机或 Kerberos。PDF 由浏览器打印生成。验收后已推送 `v0.4.0-alpha.2` 标签，尚未发布 v0.4.0 正式版。
 
 ## v0.4.0-alpha.1
 
@@ -64,4 +64,4 @@
 
 - 从 Git 暂存区导出独立目录，执行 npm ci、构建、TypeScript 检查、Node 12 例、Java 60 例、浏览器监控 13 例及设置与工作区 8 例，全部通过。包括 v0.1.0 升级回退、时钟异常、输出不符、应用缺失和重复等测试。一次回归运行遇到浏览器拒绝系统随机分配的 5061 端口。仅调整测试启动器，让它在遇到此类端口时重新申请，随后整套重测。
 - 16 个文件的 ZIP 在中文及空格路径解压并启动，核对 Java 和页面版本、模拟页面、未连接状态及无个人数据库。ZIP 的 SHA-256 为 `4298edef7a43cc274d97bfc1aca61df19c076e9af97362800db6c01964ee78fe`。JAR 的 SHA-256 为 `0ca1316a826018e464443d4d081bdb1e15d600cdff1447ff867427202c16d774`。
-- 此轮未验证 VMware、Linux 真机、完全分布式 HBase 或 Kerberos。离线报告、分布式部署和课程材料按[任务清单](TASKS.md)继续推进。未发布 GitHub Release。
+- 此轮未验证 VMware、Linux 真机、完全分布式 HBase 或 Kerberos。离线报告、分布式部署按[任务清单](TASKS.md)继续推进。未发布 GitHub Release。
