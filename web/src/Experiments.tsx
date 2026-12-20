@@ -973,6 +973,8 @@ export function Experiments({ binding }: { binding: Binding }) {
         <ExperimentAnalysis
           key={item.id}
           item={item}
+          history={history ?? []}
+          copy={() => edit(item.spec)}
           replay={() => choose(id, false)}
         />
       ) : item ? (

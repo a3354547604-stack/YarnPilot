@@ -1,4 +1,6 @@
-# YarnPilot 本机服务 · v0.4.0-alpha.1
+# YarnPilot 本机服务 · v0.4.0-alpha.2
+
+本版沿用原有 JSON 分析接口。浏览器负责脱敏与导出，JAR 不保存下载副本。服务返回的原始 JSON 含本机索引和应用标识，请使用[下载入口](QUICKSTART.md#导出与复跑对照)生成分享材料。
 
 已结束实验通过 [report 接口](../docs/architecture/06-API接口文档.md)从当前连接的本机快照重算。此请求不提交作业、不读写远端服务、不依赖已配置的 HBase。既有 HBase 后台同步仍按原设置运行。
 

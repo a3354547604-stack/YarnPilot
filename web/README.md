@@ -1,4 +1,6 @@
-# YarnPilot Web · v0.4.0-alpha.1
+# YarnPilot Web · v0.4.0-alpha.2
+
+在性能分析页选择「导出与复跑对照」。所有下载共用 reportExport.ts 的字段白名单，reportDocument.ts 生成中英文离线报告，ReportTools.tsx 管理对照读取与本地下载。浏览器使用已加载的本机快照。选择其他实验时额外读取该报告，不发送用户资料。运行 `npm test` 核对字段与格式，`npm run test:settings` 覆盖浏览器下载。
 
 「作业中心 → 性能实验」选中已结束实验后，可在回放与分析间切换。复制分析页地址会保留 `experiment`、`view=analysis` 和 `#experiments`。无匹配连接或历史时不能恢复数据。模拟模式保持隔离。分析页提供中英文和明暗主题，测试覆盖回放、刷新、缺少证据与作业跳转。
 

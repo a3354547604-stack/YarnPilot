@@ -869,7 +869,7 @@ test("实验回放与分析按轮查询，资源缺口不插值，证据不全�
           duration: pair(12000),
           delivery: pair(12000),
           observations: starts.map((_, i) => ({
-            ref: "R" + i + "J" + j,
+            ref: "R" + (i + 1) + "-J" + (j + 1),
             issue: "",
             outputRows: 1,
             state: "SUCCEEDED",
@@ -881,6 +881,10 @@ test("实验回放与分析按轮查询，资源缺口不插值，证据不全�
           })),
         }));
         return reply({
+          experiment: exp.id,
+          formula: "v1",
+          source: "history",
+          missingMetrics: ["NO_SAMPLES"],
           validation: {
             comparable: true,
             verified: 4,
@@ -907,11 +911,14 @@ test("实验回放与分析按轮查询，资源缺口不插值，证据不全�
             },
           })),
           perJob,
-          evidenceRefs: perJob.flatMap((job) =>
-            job.observations.map((x) => ({
+          evidenceRefs: perJob.flatMap((job, j) =>
+            job.observations.map((x, i) => ({
               ref: x.ref,
-              runId: x.ref,
-              applications: ["application_123_0001"],
+              round: i,
+              runId: exp.rounds[i].tasks[j].runId,
+              submittedMs: starts[i],
+              endedMs: starts[i] + 12000,
+              applications: [],
             })),
           ),
         });
@@ -993,8 +1000,30 @@ test("实验回放与分析按轮查询，资源缺口不插值，证据不全�
     await page.locator(".an-evidence summary").click();
     await expect(page.locator(".an-evidence a").first()).toHaveAttribute(
       "href",
-      "?source=live&run=R0J0#runs",
+      "?source=live&run=r00#runs",
     );
+    await page.getByRole("button", { name: "导出与复跑对照" }).click();
+    for (const [label, extension] of [
+      ["离线报告", "html"],
+      ["作业明细", "csv"],
+      ["证据快照", "json"],
+    ]) {
+      const [file] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("button", { name: new RegExp(label) }).click(),
+      ]);
+      expect(file.suggestedFilename()).toBe("YarnPilot-EXP." + extension);
+      const content = await readFile(await file.path(), "utf8");
+      expect(content).toContain("R2-J2");
+      expect(content).not.toMatch(
+        /模拟连接|http:\/\/rm\.invalid|实验回放|\/test/,
+      );
+      if (extension === "csv")
+        expect(content.trim().split("\r\n")).toHaveLength(5);
+      if (extension === "json")
+        expect(JSON.parse(content).current.summary.total.savedMs).toBe(0);
+      if (extension === "html") expect(content).toContain("12.000 s");
+    }
     await page.route("**/e/report", (route) =>
       route.fulfill({
         json: {

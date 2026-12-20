@@ -14,6 +14,7 @@ import { stateLabel } from "./LiveJobs";
 import { roundId, LoadTable, loadStatus } from "./ExperimentGroups";
 import { reason } from "./ResourceTrace";
 import "./analysis.css";
+import { ReportTools } from "./ReportTools";
 
 type Time = { value: number | null; reason: string };
 type Metric = "duration" | "waitBeforeSubmit" | "delivery";
@@ -59,8 +60,14 @@ type Evidence = {
   round: number;
   runId: string | null;
   applications: string[];
+  submittedMs: number | null;
+  endedMs: number | null;
 };
-type Report = {
+export type Report = {
+  experiment: string;
+  formula: string;
+  source: string;
+  missingMetrics: string[];
   validation: {
     comparable: boolean;
     verified: number;
@@ -499,9 +506,13 @@ function EvidenceList({ data, group }: { data: Report; group: number }) {
 
 export function ExperimentAnalysis({
   item,
+  history,
+  copy,
   replay,
 }: {
   item: Experiment;
+  history: Experiment[];
+  copy: () => void;
   replay: () => void;
 }) {
   const [data, setData] = useState<Report>();
@@ -551,6 +562,7 @@ export function ExperimentAnalysis({
           {verified}/{planned}
         </div>
       </div>
+      <ReportTools item={item} data={data} history={history} copy={copy} />
       <div className="an-row">
         <small>
           {l("队列", "Queue")} {item.spec.queue} · A ×1 / B ×{item.spec.limit} ·{" "}
