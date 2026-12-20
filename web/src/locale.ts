@@ -37,9 +37,13 @@ const zh = {
   "Browser only. No submission to Hadoop.":
     "仅在浏览器中演练，不提交到 Hadoop。",
   "Runs are cleared on refresh.": "刷新页面后清空演练记录。",
-  "The live connection is read-only. Open the demo to explore sample data and jobs.":
-    "实时连接仅支持只读监控。切换到模拟模式可查看样例数据并演练作业。",
-  "Explore samples": "进入样例演练",
+  "This connection is read-only. To try sample data or jobs, open Data source in Settings.":
+    "当前连接仅支持只读监控。要查看样例数据或演练作业，请前往「设置 → 数据来源」。",
+  "Data source": "数据来源",
+  "Sample data": "样例数据",
+  "Job demo": "作业演练",
+  "Go to settings": "前往设置",
+  "Choose a different mock scenario in Settings.": "请在设置中更换模拟场景。",
   "Word count": "通用词频统计",
   "Search terms": "电商搜索热词",
   "Access logs": "访问日志分析",
@@ -88,7 +92,7 @@ const zh = {
   New: "新建",
   "Open live monitoring": "查看实时监控",
   "Open YARN": "打开原生 YARN",
-  "Switch to mock": "切回模拟",
+  "Switch to mock": "切换到模拟数据",
   "Save a connection in Settings first.": "请先在设置中保存集群连接。",
   "The connection changed. Reload to continue.":
     "连接已变更，请刷新页面重新读取配置。",
@@ -100,7 +104,6 @@ const zh = {
   "Missing or inapplicable values appear as —.":
     "未上报或不适用的指标显示为 —。",
   "No new samples. Retrying every 5 seconds.": "暂无新样本，每 5 秒自动重试。",
-  "Live monitoring uses the saved connection.": "实时监控使用已保存的连接。",
   Reload: "刷新页面",
   Overview: "概览",
   "Cluster overview": "集群概览",

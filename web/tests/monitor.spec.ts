@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 
@@ -7,12 +7,18 @@ test.beforeEach(async ({ page }) => {
   await page.goto(entry);
   await expect(page.locator("h1")).toHaveText("集群概览");
 });
+
+async function showScenario(page: Page, value: string) {
+  await expect(page.getByLabel("模拟场景")).toHaveCount(0);
+  await page.locator("nav").getByRole("button", { name: "设置" }).click();
+  await page.locator(".data-source").getByLabel("模拟场景").selectOption(value);
+  await page.getByRole("button", { name: "前往概览" }).click();
+}
+
 test("按队列定位等待应用，保留筛选与模拟来源", async ({ page }) => {
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
-  await button("设置").click();
-  await page.getByLabel("模拟场景").selectOption("pressure");
-  await button("前往概览").click();
+  await showScenario(page, "pressure");
   const queue = page.locator(".queueList button").first();
   await expect(queue).toContainText("24 / 24 GiB");
   await queue.click();
@@ -42,16 +48,19 @@ test("按队列定位等待应用，保留筛选与模拟来源", async ({ page 
   await expect(page.locator("tbody tr")).toHaveCount(3);
 });
 test("模拟过期与离线、恢复、空闲，键盘和数据表核对", async ({ page }) => {
-  const menu = page.getByLabel("模拟场景");
-  await menu.selectOption("pressure");
+  await showScenario(page, "pressure");
   const stamp = await page.locator(".timestamp").innerText();
-  await menu.selectOption("stale");
+  await showScenario(page, "stale");
   await expect(page.getByRole("alert")).toContainText("连续 3 次");
   await expect(page.locator(".timestamp")).toHaveText(stamp);
   await expect(page.locator(".capacity")).toContainText("32");
-  await menu.selectOption("offline");
+  await showScenario(page, "offline");
   await expect(page.locator(".metrics")).toHaveCount(0);
+  await expect(page.getByText("恢复模拟连接")).toHaveCount(0);
+  await page.getByRole("button", { name: "前往设置" }).click();
   await page.getByText("恢复模拟连接").click();
+  await expect(page.getByLabel("模拟场景")).toHaveValue("online");
+  await page.getByRole("button", { name: "前往概览" }).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
   await page.getByText("5m", { exact: true }).click();
   await page.locator("#plot").focus();
@@ -63,9 +72,9 @@ test("模拟过期与离线、恢复、空闲，键盘和数据表核对", async
   await page.getByRole("button", { name: "数据表" }).click();
   await expect(page.locator("dialog tbody tr")).toHaveCount(6);
   await page.keyboard.press("Escape");
-  await menu.selectOption("stale");
+  await showScenario(page, "stale");
   await expect(page.locator("#plot")).toHaveAttribute("aria-valuemax", "5");
-  await menu.selectOption("idle");
+  await showScenario(page, "idle");
   await expect(page.locator(".empty")).toContainText("当前时段暂无应用");
   await expect(page.locator(".capacity")).toContainText("0 / 40 GiB");
 });
@@ -88,6 +97,85 @@ test("启用动效时能拖动导航、切换玻璃预设和关闭面板", async
   await page.keyboard.press("Escape");
   await expect(page.locator("#inspector")).toBeHidden();
 });
+test("中英混排的子页透镜双向滑动，减少动态效果时直接就位", async ({ page }) => {
+  // Use a local fixture so both live-only tabs are visible without a cluster.
+  await page.route("http://yarnpilot.invalid/**", (route) => {
+    const req = route.request();
+    if (req.resourceType() === "document")
+      return route.fulfill({ path: resolve("dist/index.html") });
+    if (req.url().endsWith("/settings"))
+      return route.fulfill({
+        json: {
+          connection: { id: "test", name: "测试集群", url: "http://rm.invalid" },
+          preferences: { language: "zh", theme: "light" },
+          check: null,
+        },
+      });
+    if (req.url().endsWith("/work/client"))
+      return route.fulfill({
+        json: { profile: "test", target: { mode: "local" }, actor: "test" },
+      });
+    return route.fulfill({ status: 503, json: { code: "UNREACHABLE" } });
+  });
+  const tabs = page.locator(".sub-pages");
+  async function slide(name: string, animated: boolean) {
+    const target = tabs.getByRole("button", { name, exact: true });
+    const result = await target.evaluate(async (button) => {
+      if (!(button instanceof HTMLButtonElement)) throw Error("Missing tab");
+      const track = button.parentElement!;
+      const lens = track.querySelector<HTMLCanvasElement>("canvas.lens")!;
+      const ctx = lens.getContext("2d")!;
+      const width = track.getBoundingClientRect().width;
+      // Read the painted outline. A changed aria-pressed alone misses a snap.
+      function center() {
+        const row = ctx.getImageData(0, lens.height / 2, lens.width, 1).data;
+        let first = 3, last = row.length - 1;
+        while (first < row.length && row[first] < 64) first += 4;
+        while (last > 0 && row[last] < 64) last -= 4;
+        if (first > last) throw Error("Missing lens");
+        return ((first + last) / 8) * (lens.clientWidth / lens.width);
+      }
+      const start = center();
+      const end = button.offsetLeft + button.offsetWidth / 2;
+      button.click();
+      let between = false;
+      const until = performance.now() + 560;
+      do {
+        await new Promise<number>(requestAnimationFrame);
+        const progress = (center() - start) / (end - start);
+        if (progress > 0.08 && progress < 0.92) between = true;
+      } while (performance.now() < until);
+      return {
+        between,
+        error: Math.abs(center() - end),
+        resized: width !== track.getBoundingClientRect().width,
+      };
+    });
+    expect(result.resized).toBe(false);
+    expect(result.between).toBe(animated);
+    expect(result.error).toBeLessThan(2);
+    await expect(target).toHaveAttribute("aria-pressed", "true");
+  }
+  for (const [route, from, to] of [
+    ["experiments", "性能实验", "YARN 应用"],
+    ["queues", "队列监控", "HBase 指标"],
+  ]) {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("http://yarnpilot.invalid/?source=live#" + route);
+    await expect(tabs.getByRole("button", { name: to })).toBeVisible();
+    await expect(tabs.locator("canvas.lens")).toBeVisible();
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise<number>(requestAnimationFrame);
+      await new Promise<number>(requestAnimationFrame);
+    });
+    await slide(to, true);
+    await slide(from, true);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await slide(to, false);
+  }
+});
+
 test("窄屏和桌面双语布局", async ({ page }) => {
   for (const width of [320, 390, 768, 1280, 1440]) {
     await page.setViewportSize({ width, height: 844 });
@@ -109,18 +197,17 @@ test("窄屏和桌面双语布局", async ({ page }) => {
 });
 
 test("加载、空闲、状态与队列组合筛选及返回", async ({ page }) => {
-  const menu = page.getByLabel("模拟场景");
-  await menu.selectOption("loading");
+  await showScenario(page, "loading");
   await expect(page.locator(".skeleton")).toBeVisible();
   await expect(page.locator(".metrics")).toHaveCount(0);
-  await menu.selectOption("idle");
+  await showScenario(page, "idle");
   await expect(page.locator(".metricValue strong")).toHaveText([
     "4",
     "0",
     "0",
     "0",
   ]);
-  await menu.selectOption("online");
+  await showScenario(page, "online");
   await page.locator(".metric").nth(1).locator("button").click();
   await expect(page.locator("main tbody tr")).toHaveCount(6);
   const state = page.locator(".filters select").last();
@@ -314,7 +401,7 @@ test("禁用 WebGL 2 后控件禁用且模拟监控仍可操作", async ({ page 
   await expect(page.locator("#inspector input:disabled")).toHaveCount(11);
   await expect(page.locator(".presets button:disabled")).toHaveCount(4);
   await page.keyboard.press("Escape");
-  await page.getByLabel("模拟场景").selectOption("pressure");
+  await showScenario(page, "pressure");
   await expect(page.locator(".capacity")).toContainText("32 / 40");
 });
 

@@ -135,15 +135,6 @@ function Dashboard() {
   const { scenario, sample: s } = live ? reading : monitor;
   const profile = config.profile;
   const clusterName = live ? (profile?.name ?? "YARN") : "lab-hadoop";
-  const sourceSwitch = !offline && (live || profile) && (
-    <a
-      className="more source-link"
-      href={live ? "?source=mock#overview" : "?source=live#overview"}
-    >
-      {live ? t("Switch to mock") : t("Open live monitoring")}
-      <ArrowRight size={14} />
-    </a>
-  );
   const identity = s?.source === "live" ? s.clusterId : null;
   useEffect(() => {
     if (live) {
@@ -296,28 +287,20 @@ function Dashboard() {
       <button className="primary" onClick={() => location.reload()}>
         {t("Reload")}
       </button>
-    ) : live ? (
-      <button className="primary" onClick={() => navigate("settings")}>
-        {t("Settings")}
-      </button>
     ) : (
-      <button className="primary" onClick={() => change("online")}>
-        {t("Restore simulation")}
+      <button className="primary" onClick={() => navigate("settings")}>
+        {t("Go to settings")}
       </button>
     );
   function content() {
     if (page === "settings")
       return (
         <div className="settings-grid">
-          <Connection config={config}>{!live && sourceSwitch}</Connection>
-          {!offline && profile && (
-            <Client key={profile.id} url={profile.url} onSaved={setBinding} />
-          )}
-          <section className="panel config" data-glass=".54">
-            <h2>{t("Cluster")}</h2>
+          <section className="panel config data-source" data-glass=".54">
+            <h2>{t("Data source")}</h2>
             <div className="row">
               {clusterName}{" "}
-              <span className="badge blue">
+              <span className={live ? "badge green" : "badge blue"}>
                 {live ? t("Live data") : t("Mock data")}
               </span>
             </div>
@@ -336,19 +319,45 @@ function Dashboard() {
               {t("Sample interval")}
               <b>{t("5 seconds")}</b>
             </div>
-            <p className="description">
-              {offline
-                ? t("Only local samples are used. No connection to Hadoop.")
-                : t("Live monitoring uses the saved connection.")}
-            </p>
-            <div className="cluster-links">
-              <button className="primary" onClick={() => navigate("overview")}>
-                {t("Open overview")}
-                <ArrowRight size={15} />
-              </button>
-              {live && sourceSwitch}
-            </div>
+            {live ? (
+              <div className="mock-links" role="group" aria-labelledby="mock-title">
+                <p id="mock-title">{t("Switch to mock")}</p>
+                <div>
+                  <a href="?source=mock#overview">{t("Overview")}</a>
+                  <a href="?source=mock#data">{t("Sample data")}</a>
+                  <a href="?source=mock#jobs">{t("Job demo")}</a>
+                </div>
+              </div>
+            ) : (
+              <>
+                <p className="description">
+                  {t("Only local samples are used. No connection to Hadoop.")}
+                </p>
+                <div className="cluster-links">
+                  <button className="primary" onClick={() => navigate("overview")}>
+                    {t("Open overview")}
+                    <ArrowRight size={15} />
+                  </button>
+                  {scenario !== "online" && (
+                    <button className="more" onClick={() => change("online")}>
+                      {t("Restore simulation")}
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
           </section>
+          <Connection config={config}>
+            {!offline && !live && profile && (
+              <a className="more source-link" href="?source=live#overview">
+                {t("Open live monitoring")}
+                <ArrowRight size={14} />
+              </a>
+            )}
+          </Connection>
+          {!offline && profile && (
+            <Client key={profile.id} url={profile.url} onSaved={setBinding} />
+          )}
           <section className="panel config preferences" data-glass=".54">
             <h2>{t("Appearance")}</h2>
             <div className="row">
@@ -414,20 +423,10 @@ function Dashboard() {
             <h2>{t("Live data")}</h2>
             <p>
               {t(
-                "The live connection is read-only. Open the demo to explore sample data and jobs.",
+                "This connection is read-only. To try sample data or jobs, open Data source in Settings.",
               )}
             </p>
-            <button className="primary" onClick={() => navigate("settings")}>
-              {t("Settings")}
-              <ArrowRight size={15} />
-            </button>{" "}
-            <a
-              className="more"
-              href={page === "data" ? "?source=mock#data" : "?source=mock#jobs"}
-            >
-              {t("Explore samples")}
-              <ArrowRight size={15} />
-            </a>
+            {recover}
           </section>
         );
       if (page === "experiments" || page === "metrics")
@@ -460,9 +459,11 @@ function Dashboard() {
         <section data-glass=".6" className="panel empty" role="alert">
           <h2>{t("Cluster unavailable")}</h2>
           <p>
-            {live && reading.message
-              ? t(reading.message)
-              : t("Check the ResourceManager address and network.")}
+            {!live
+              ? t("Choose a different mock scenario in Settings.")
+              : reading.message
+                ? t(reading.message)
+                : t("Check the ResourceManager address and network.")}
           </p>
           {live && profile && !reading.changed && (
             <p>{t("No new samples. Retrying every 5 seconds.")}</p>
@@ -552,34 +553,20 @@ function Dashboard() {
                 <span className="badge blue">{t("Browser demo")}</span>
               )}
               {page !== "settings" && !studioPage && (
-                <label className={live ? "" : "switch"}>
-                  <span
-                    className={
-                      "badge " +
-                      (scenario === "online"
-                        ? "green"
-                        : scenario === "offline"
-                          ? "red"
-                          : ["pressure", "stale"].includes(scenario)
-                            ? "amber"
-                            : "blue")
-                    }
-                  >
-                    {t(scenariosText[scenario])}
-                  </span>
-                  {!live && (
-                    <>
-                      {chevronIcon}
-                      <select
-                        aria-label={t("Mock scenario")}
-                        value={scenario}
-                        onChange={(e) => change(e.target.value as Scenario)}
-                      >
-                        {choices}
-                      </select>
-                    </>
-                  )}
-                </label>
+                <span
+                  className={
+                    "badge " +
+                    (scenario === "online"
+                      ? "green"
+                      : scenario === "offline"
+                        ? "red"
+                        : ["pressure", "stale"].includes(scenario)
+                          ? "amber"
+                          : "blue")
+                  }
+                >
+                  {t(scenariosText[scenario])}
+                </span>
               )}
             </div>
             <div className="cluster">
@@ -604,7 +591,6 @@ function Dashboard() {
                     >
                       {t("Open YARN")} <ExternalLink size={14} />
                     </a>
-                    {page !== "overview" && sourceSwitch}
                   </div>
                 </details>
               ) : (
@@ -617,9 +603,6 @@ function Dashboard() {
                   {live ? t("Live data") : t("Mock data")}
                 </>
               )}
-              {page !== "settings" &&
-                (!hasDetails || page === "overview") &&
-                sourceSwitch}
               {tabs.length > 0 && clock}
             </div>
           </div>

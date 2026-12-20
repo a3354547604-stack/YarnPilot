@@ -249,7 +249,13 @@ test("只读采集、无权限、空集群与模拟切换互相隔离", async ({
       /NaN|Infinity|production/,
     );
     await page.locator("#plot").press("ArrowLeft");
-    await page.getByRole("link", { name: "切回模拟" }).click();
+    const mockLinks = page.locator('a[href*="source=mock"]');
+    await expect(mockLinks).toHaveCount(0);
+    await page.locator("nav").getByRole("button", { name: "设置" }).click();
+    const mock = page.getByRole("group", { name: "切换到模拟数据" });
+    await expect(mockLinks).toHaveCount(3);
+    await expect(mock.getByRole("link")).toHaveText(["概览", "样例数据", "作业演练"]);
+    await mock.getByRole("link", { name: "概览" }).click();
     await expect(page.locator(".cluster")).toContainText("模拟数据");
     await expect(page.locator("main")).toContainText("production");
     await expect(page.locator(".live-meta")).toHaveCount(0);
@@ -259,9 +265,17 @@ test("只读采集、无权限、空集群与模拟切换互相隔离", async ({
     await page.getByRole("button", { name: "数据管理", exact: true }).click();
     await expect(page.locator("main")).toContainText("只读监控");
     await expect(page.locator(".studio-list")).toHaveCount(0);
+    await expect(mockLinks).toHaveCount(0);
+    await page.getByRole("button", { name: "前往设置" }).click();
+    await mock.getByRole("link", { name: "样例数据" }).click();
+    await expect(page).toHaveURL(/source=mock#data$/);
+    await expect(page.locator(".cluster")).toContainText("模拟数据");
     await page.goto(base + "/?source=live#jobs");
     await expect(page.locator(".studio form")).toHaveCount(0);
-    await page.getByRole("link", { name: "进入样例演练" }).click();
+    await expect(mockLinks).toHaveCount(0);
+    await page.getByRole("button", { name: "前往设置" }).click();
+    await mock.getByRole("link", { name: "作业演练" }).click();
+    await expect(page).toHaveURL(/source=mock#jobs$/);
     await expect(page.locator(".cluster")).toContainText("模拟数据");
     await expect(page.locator(".studio form")).toBeVisible();
     await expect(page.locator(".live-meta")).toHaveCount(0);

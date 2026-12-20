@@ -111,10 +111,7 @@ function topbar() {
 }
 function title() {
   return `<div class="heading"><div><div class="cluster">${icon("queue", 16)} lab-hadoop <span>/</span> ${t("模拟数据", "Mock data")}</div><div class="headline"><h1>${pages()[page]}</h1>
- <label class="switch">${statusBadge(states()[state], ["green", "blue", "amber", "red", "blue"][state])}${icon("down", 14)}
- <select aria-label="${t("模拟集群状态", "Mock cluster state")}" onchange="state=this.selectedIndex;render()">${states()
-   .map((s, i) => `<option ${i === state ? "selected" : ""}>${s}</option>`)
-   .join("")}</select></label></div></div>
+ ${page === 4 ? "" : statusBadge(states()[state], ["green", "blue", "amber", "red", "blue"][state])}</div></div>
  <div class="timestamp" data-glass=".18">${icon("clock", 16)}${state >= 3 ? t("无可用采样", "No sample") : t("最后采样", "Last sample") + " 14:30:00 UTC+8"}</div></div>`;
 }
 function pathFor(data, width, height, max = 100) {
@@ -374,13 +371,18 @@ function content() {
   if (page === 4)
     return `<section class="panel config" data-glass=".54">
  <div class="row">${t("集群", "Cluster")}<b>lab-hadoop · ${t("模拟数据", "Mock data")}</b></div>
+ <div class="row">${t("模拟场景", "Mock scenario")}
+ <label class="switch">${statusBadge(states()[state], ["green", "blue", "amber", "red", "blue"][state])}${icon("down", 14)}
+ <select aria-label="${t("模拟场景", "Mock scenario")}" onchange="state=this.selectedIndex;render()">${states()
+   .map((s, i) => `<option ${i === state ? "selected" : ""}>${s}</option>`)
+   .join("")}</select></label></div>
  <div class="row">${t("界面语言", "Language")}<button onclick="language()">${t("中文 → English", "English → 中文")}</button></div>
  <div class="row">${t("外观", "Appearance")}<button onclick="theme()">${dark ? t("切换浅色", "Light mode") : t("切换深色", "Dark mode")}</button></div>
  <div class="row">${t("液态玻璃", "Liquid Glass")}<button onclick="openPanel(this)">${t("调节参数", "Adjust settings")} ${icon("tune")}</button></div></section>`;
   if (state === 4)
     return `<div class="skeleton"><div></div><div></div><div></div></div>`;
   if (state === 3)
-    return `<section class="panel empty" data-glass=".6"><h2>${t("无法连接集群", "Cluster unavailable")}</h2><p>${t("请检查 ResourceManager 地址及网络连接。", "Check your ResourceManager address and connection.")}</p><button onclick="state=0;render()">${t("恢复模拟连接", "Restore simulation")}</button></section>`;
+    return `<section class="panel empty" data-glass=".6"><h2>${t("无法连接集群", "Cluster unavailable")}</h2><p>${t("请在设置中更换模拟场景。", "Choose a different mock scenario in Settings.")}</p><button onclick="go(4)">${t("前往设置", "Go to settings")}</button></section>`;
   if (page === 0) return metrics() + trends() + applications(true);
   if (page === 1) return applications(false);
   if (page === 2)

@@ -45,7 +45,16 @@
 
 仅在上述单宿主机多容器环境验证。本轮使用本地客户端，未重新验证 SSH 真实提交、跨主机、高可用、Kerberos、VMware、Linux 真机或长期大负载。没有调用外部模型。
 
-### RC1 当前验收包 · 动画性能
+### RC1 当前验收包 · 子页滑动与模拟入口（2026-12-21）
+
+本地验收包位于 `server/target/rc1-tabs/YarnPilot-0.4.0-rc.1.zip`。SHA-256 为 `6bc76daa0c7078a1c6c7384bffcee6a7e77653cde91eee0ce99888af61c484b7`。ZIP 的 19 个条目通过完整性校验。服务返回的首页、包内静态页面和前端构建逐字节一致。
+
+- Chrome 桌面复现「性能实验 / YARN 应用」与「队列监控 / HBase 指标」选中后轨道宽度分别变化约 0.39 和 0.53 CSS 像素，导致尺寸监听器重置透镜。修复后两组轨道各自保持等宽，真实页面往返均有连续中间位置。减少动态效果时直接就位。
+- 模拟入口集中在「设置 → 数据来源」。验证三条链接的目的页、只读连接提示、六种模拟场景和恢复操作。用最终服务验证 320、390、768、940、1024、1440 像素宽度下的实时与模拟设置页，数据来源卡片位于首屏，整页无横向溢出。离线原型复核离线场景与恢复路径。
+- `mvn -o clean package` 通过 60 项，`npm test` 通过 24 项，`npm run test:e2e` 通过 18 项，`npm run test:settings` 含升级回退通过 8 项，`node --test lab/check-topology.test.mjs` 通过 6 项。合计 116 项。子页动画测试另重复两次均通过，两份改动的测试文件通过 TypeScript 严格检查。
+- 本轮只读复核已有集群页面，未向真实环境发送写请求，未提交新作业。未验证手机真机或 Safari。接口与数据格式无变化。下方性能基准对应上一版构建。
+
+### RC1 历史构建 · 动画性能
 
 验收包位于 `server/target/rc1-animation/YarnPilot-0.4.0-rc.1.zip`。SHA-256 为 `02e22d33372768ab92338fa8fe0dfddb31ab4e5591924496f0d88a2127edd482`。同目录的 `animation-benchmark.txt` 保留各轮数据。对照页取自两轮优化之前的 RC1 构建，保存在 `server/target/perf-rc1/baseline.html`。
 

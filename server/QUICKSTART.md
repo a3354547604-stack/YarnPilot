@@ -16,6 +16,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\YarnPilot-0.4.0-rc.1.zip
 
 在 Windows 双击 `start-yarnpilot.cmd`，等到出现 Started YarnPilot。也可在解压目录执行 `java -jar server/target/yarnpilot.jar`。服务默认仅监听本机。端口占用时可设置环境变量 `YARNPILOT_PORT`，并在链接中使用相同端口。
 
+- 使用实时数据时，在「设置 → 数据来源 → 切换到模拟数据」选择「概览」「样例数据」或「作业演练」。模拟模式可在同一张卡片选择场景。返回实时监控时，在「设置 → 连接配置」使用已保存的连接。
 - 在[模拟概览](http://127.0.0.1:8080/?source=mock#overview)查看集群、队列和资源。在[模拟作业中心](http://127.0.0.1:8080/?source=mock#jobs)试跑词频。模拟作业在当前页面中执行，刷新后清空。
 - 已配置实验环境的用户可直接打开[我的作业](http://127.0.0.1:8080/?source=live#runs)，搜索 YARN 应用编号，查看日志、运行快照和结果。看到空列表时先核对当前连接。
 - 新建环境请先读 lab 目录中的 README.md。实验脚本需要本地准备 Hadoop 镜像。先在[设置](http://127.0.0.1:8080/#settings)保存 ResourceManager 根地址，再检查并启用客户端。使用 SSH 时需要预先配置专用身份文件和已核对的主机公钥。

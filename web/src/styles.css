@@ -214,7 +214,7 @@ progress {
   flex-wrap: wrap;
   overflow-wrap: anywhere;
 }
-.cluster .source-link,
+.source-link,
 .live-meta a {
   color: var(--blue);
   font-weight: 600;
