@@ -1,4 +1,4 @@
-# YarnPilot Web · v0.3.0-beta.2
+# YarnPilot Web · v0.3.0-rc.1
 
 在「资源监控」进入[HBase 指标](http://127.0.0.1:8080/?source=live#metrics)。左侧读取本机历史，右侧通过服务查询网关。切换到模拟数据不会发起 HBase 请求。浏览器测试使用隔离的模拟网关响应，真实回读见[验收记录](../plans/v0.3/ACCEPTANCE.md)。
 
