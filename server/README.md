@@ -1,4 +1,4 @@
-# YarnPilot 本机服务 · v0.3.0-rc.1
+# YarnPilot 本机服务 · v0.3.0
 
 通过 HBase 2.x REST 同步应用指标与实验采样，默认关闭。启用后由后台读取本机终态、持久化待同步任务、分批写入并回读。一个数据目录只运行一个服务实例，详见[网关部署](../lab/README.md#可选的单机-hbase-实验)。
 
@@ -8,7 +8,7 @@ Spring Boot 服务同时提供前端页面、偏好设置、SQLite 连接档案�
 
 ## 构建和运行
 
-本轮在 Windows 测试了 Java 21、Maven 3.9.11、Node.js 24 和 npm。构建前确认 `java -version`、`mvn -v` 均使用 Java 21。以下命令从仓库根目录执行，先构建页面，再将最新页面打入 JAR。
+本轮在 Windows 测试了 Java 21、Maven 3.9.11、Node.js 24 和 npm。请在独立源码目录构建。`mvn clean` 会清理 server/target，旧包、验收截图和离线演示页请先另行保存。构建前确认 `java -version`、`mvn -v` 均使用 Java 21。以下命令从仓库根目录执行，先构建页面，再将最新页面打入 JAR。
 
 ```sh
 cd web
@@ -20,7 +20,7 @@ cd ..
 java -jar server/target/yarnpilot.jar
 ```
 
-在仓库根目录用 PowerShell 执行 `./server/package.ps1`，可把构建好的 JAR、Windows 启动脚本、[使用指南](QUICKSTART.md) 和实验脚本打包为 server/target 下的版本化 ZIP。脚本读取 JAR 内的版本号，只收录列出的文件，输出 SHA-256。请将已有同名包另行归档后再打包。运行包不含 Java、集群镜像、密钥或数据库。
+在仓库根目录用 PowerShell 执行 `./server/package.ps1`，可把构建好的 JAR、Windows 启动脚本、[使用指南](QUICKSTART.md) 和实验脚本打包为 server/target 下的版本化 ZIP。脚本核对 JAR、Maven、Web 包、页面版本与指南标题，比较嵌入页面和 web/dist/index.html 的 SHA-256。任何一项不一致时先重新构建。打包只收录列出的文件，并在 ZIP 旁生成同名 .sha256 文件。请将已有同名包另行归档后再打包。运行包不含 Java、集群镜像、密钥或数据库。
 
 构建完成后 Windows 也可双击根目录的 [start-yarnpilot.cmd](../start-yarnpilot.cmd)。脚本优先使用 YARNPILOT_JAVA_HOME，其次读取可选的本机文件 `%LOCALAPPDATA%\YarnPilot\build\java-home.txt` 第一行所写的 JDK 根目录，再尝试 JAVA_HOME 和 PATH。首次构建需要下载依赖，后续启动已构建的 JAR 只需要 Java 21。
 
