@@ -301,36 +301,8 @@ body:has(#inspector:not([hidden])) #tune {
 .an-comparison, .an-evidence { background-color: var(--well); }
 .an-rail i { box-shadow: inset 0 1px #ffffff55; }
 .settings-grid { align-items: start; }
-.data-source { grid-column: 1 / -1; }
-.data-source .badge { flex-shrink: 0; }
-.mock-links p { margin: 16px 0 9px; font-size: 13px; color: var(--sub); }
-.mock-links > div { display: flex; gap: 6px; }
-.mock-links a {
-  flex: 1 1 auto;
-  display: grid;
-  align-items: center;
-  min-height: 40px;
-  padding: 6px;
-  border-radius: 16px;
-  text-align: center;
-  color: var(--key);
-  background: var(--well);
-  box-shadow: var(--glaze);
-  font-size: 13px;
-  font-weight: 600;
-  text-decoration: none;
-}
-.mock-links a:hover, .mock-links a:focus-visible { background: var(--selected); }
-.cluster-links { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 18px; }
 #inspector { box-shadow: var(--glaze), 0 5px 12px #1234521a, 0 22px 60px #112f4d33; }
 .settings-grid .config .row button { background: var(--track); padding: 7px 12px; }
-@media (min-width: 980px) {
-  .settings-grid { grid-template-columns: minmax(0, 1fr) minmax(310px, 30%); }
-  .settings-grid .connection, .settings-grid .work-client { grid-column: 1; }
-  .settings-grid .config { grid-column: 2; grid-row: 2; }
-  .settings-grid .data-source { grid-row: 1; }
-  .settings-grid:not(:has(.work-client)) .connection { grid-row: 1 / 3; }
-}
 @media (max-width: 1150px) {
   #workspace { width: 94vw; }
   header nav button { padding: 11px 13px; }
@@ -413,8 +385,8 @@ body:has(#inspector:not([hidden])) #tune {
 }
 
 /* Give only the newly mounted view a direction. Panels stay on the shader grid. */
-.view-content[data-enter="left"] { --entry-x: -16px; }
-.view-content[data-enter="right"] { --entry-x: 16px; }
+[data-enter="left"] { --entry-x: -16px; }
+[data-enter="right"] { --entry-x: 16px; }
 @keyframes enter-page {
   from { opacity: .45; }
 }
@@ -428,16 +400,16 @@ body:has(#inspector:not([hidden])) #tune {
   from { transform: scaleX(0); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .view-content:not([data-enter=""]) { animation: enter-page .22s var(--rest); }
-  .view-content :is(.metrics > .metric, .studio-grid > .panel, .settings-grid > .panel) > :not(.cover),
-  .view-content :is(.analysis, .exp-toolbar, .exp-timeline, .listing > .row, .job-stats),
-  .view-content .pair > .panel > *, .rep-options:not([hidden]), .export-status:not(:empty),
+  :where(body:not(.tide)) :not([data-page="settings"]) > .view-content:not([data-enter=""]) { animation: enter-page .22s var(--rest); }
+  :where(body:not(.tide)) .view-content :is(.metrics > .metric, .studio-grid > .panel) > :not(.cover),
+  :where(body:not(.tide)) .view-content :is(.analysis, .exp-toolbar, .exp-timeline, .listing > .row, .job-stats),
+  :where(body:not(.tide)) .view-content .pair > .panel > *, .rep-options:not([hidden]), .export-status:not(:empty),
   .source-details[open] .live-meta, .run-diagnosis details[open] code {
     animation: settle-content 410ms var(--rest) backwards;
     animation-delay: var(--delay, 0ms);
   }
   /* Moving a form invalidates native input layout on each frame in Blink. */
-  .view-content :is(.settings-grid, .studio-grid) .panel > :is(form, .studio-controls, :has(input,select,textarea)) {
+  :where(body:not(.tide)) .view-content .studio-grid .panel > :is(form, .studio-controls, :has(input,select,textarea)) {
     animation-name: enter-page;
   }
   .metrics .metric:nth-child(2), .studio-grid > .panel:nth-child(2),

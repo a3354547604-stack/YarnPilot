@@ -234,3 +234,18 @@
     max-height: none;
   }
 }
+
+.input-generator {
+  margin-top: 20px;
+}
+.input-generator > summary {
+  width: fit-content;
+  padding-block: 8px;
+  color: var(--key);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.input-generator[open] > summary {
+  color: var(--ink);
+}

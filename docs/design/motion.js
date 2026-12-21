@@ -270,10 +270,17 @@ window.motion = (() => {
     });
     function release(e) {
       if (!grip || (e.pointerId != null && grip.id !== e.pointerId)) return;
-      const { moving, x } = grip;
+      const { moving } = grip;
       grip = null;
       track.classList.remove("dragging");
       if (moving && e.type === "pointerup") {
+        const box = track.getBoundingClientRect();
+        if (e.clientX < box.left || e.clientX > box.right ||
+            e.clientY < box.top || e.clientY > box.bottom) {
+          animate();
+          return;
+        }
+        const x = e.clientX - box.left + track.scrollLeft;
         const closest = centers.reduce((a, b) =>
           Math.abs(a - x) < Math.abs(b - x) ? a : b,
         );
@@ -286,6 +293,9 @@ window.motion = (() => {
     listen(window, "pointerup", release);
     listen(window, "pointercancel", release);
     listen(window, "blur", release);
+    listen(track, "lostpointercapture", (e) => {
+      if (e.target === track) release(e);
+    });
     listen(track, "keydown", (e) => {
       const i = buttons.indexOf(e.target);
       if (i < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -299,7 +309,10 @@ window.motion = (() => {
       e.preventDefault();
       buttons[(next + buttons.length) % buttons.length].focus();
     });
-    const observer = new ResizeObserver(() => measure(true));
+    const observer = new ResizeObserver(() => {
+      if (grip?.moving) release({ type: "resize" });
+      measure(true);
+    });
     observer.observe(track);
     measure(true);
     return {
@@ -331,7 +344,7 @@ window.motion = (() => {
     }
     document
       .querySelectorAll(
-        "#workspace nav,#workspace .segments,#inspector:not([hidden]) .presets",
+        "#workspace nav:not([data-travel]),#workspace .segments,#inspector:not([hidden]) .presets",
       )
       .forEach((element) => {
         if (tracks.has(element)) tracks.get(element).measure();

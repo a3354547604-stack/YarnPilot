@@ -2,23 +2,28 @@ import { test, expect, type Page } from "@playwright/test";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 
-const entry = pathToFileURL(resolve("dist/index.html")).href;
+import { entry, reading, serveMonitor } from "./monitor-fixture";
+
 test.beforeEach(async ({ page }) => {
+  await serveMonitor(page, resolve("dist/index.html"));
   await page.goto(entry);
-  await expect(page.locator("h1")).toHaveText("集群概览");
+  await expect(page.locator(".metrics")).toBeVisible();
 });
 
-async function showScenario(page: Page, value: string) {
-  await expect(page.getByLabel("模拟场景")).toHaveCount(0);
+async function chooseWorkspace(page: Page, name: "潮汐" | "山湖") {
   await page.locator("nav").getByRole("button", { name: "设置" }).click();
-  await page.locator(".data-source").getByLabel("模拟场景").selectOption(value);
-  await page.getByRole("button", { name: "前往概览" }).click();
+  const chooser = page.getByRole("group", { name: "主题" });
+  await chooser.getByRole("button", { name }).click();
+  await page
+    .locator("nav")
+    .getByRole("button", { name: "概览", exact: true })
+    .click();
+  await expect(page.locator("h1")).toHaveText("集群概览");
 }
 
-test("按队列定位等待应用，保留筛选与模拟来源", async ({ page }) => {
+test("按队列定位等待应用，保留筛选与连接来源", async ({ page }) => {
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
-  await showScenario(page, "pressure");
   const queue = page.locator(".queueList button").first();
   await expect(queue).toContainText("24 / 24 GiB");
   await queue.click();
@@ -32,7 +37,7 @@ test("按队列定位等待应用，保留筛选与模拟来源", async ({ page 
   await expect(page.locator("dialog")).toContainText("0 GiB · 0 vCore");
   await page.keyboard.press("Escape");
   await expect(button("SkuSummary")).toBeFocused();
-  await button("切换主题").click();
+  await button("切换外观模式").click();
   await button("English").click();
   await expect(page.getByRole("searchbox")).toHaveValue("sku");
   await button("Clear filters").click();
@@ -44,40 +49,19 @@ test("按队列定位等待应用，保留筛选与模拟来源", async ({ page 
   );
   await page.keyboard.press("Escape");
   await button("Queues").click();
-  await expect(page.locator(".cluster")).toContainText("Mock data");
+  await expect(page.locator(".cluster")).toContainText("Live data");
   await expect(page.locator("tbody tr")).toHaveCount(3);
 });
-test("模拟过期与离线、恢复、空闲，键盘和数据表核对", async ({ page }) => {
-  await showScenario(page, "pressure");
-  const stamp = await page.locator(".timestamp").innerText();
-  await showScenario(page, "stale");
-  await expect(page.getByRole("alert")).toContainText("连续 3 次");
-  await expect(page.locator(".timestamp")).toHaveText(stamp);
-  await expect(page.locator(".capacity")).toContainText("32");
-  await showScenario(page, "offline");
-  await expect(page.locator(".metrics")).toHaveCount(0);
-  await expect(page.getByText("恢复模拟连接")).toHaveCount(0);
-  await page.getByRole("button", { name: "前往设置" }).click();
-  await page.getByText("恢复模拟连接").click();
-  await expect(page.getByLabel("模拟场景")).toHaveValue("online");
-  await page.getByRole("button", { name: "前往概览" }).click();
-  await expect(page.getByRole("alert")).toHaveCount(0);
-  await page.getByText("5m", { exact: true }).click();
-  await page.locator("#plot").focus();
-  await page.keyboard.press("ArrowLeft");
-  await expect(page.locator("#plot")).toHaveAttribute(
-    "aria-valuetext",
-    /14:29:00/,
+test("拒绝错误来源，不能把非实时响应当成集群读数", async ({ page }) => {
+  await page.route("**/clusters/test/overview", (route) =>
+    route.fulfill({ json: { ...reading(), source: "mock" } }),
   );
-  await page.getByRole("button", { name: "数据表" }).click();
-  await expect(page.locator("dialog tbody tr")).toHaveCount(6);
-  await page.keyboard.press("Escape");
-  await showScenario(page, "stale");
-  await expect(page.locator("#plot")).toHaveAttribute("aria-valuemax", "5");
-  await showScenario(page, "idle");
-  await expect(page.locator(".empty")).toContainText("当前时段暂无应用");
-  await expect(page.locator(".capacity")).toContainText("0 / 40 GiB");
+  await page.reload();
+  await expect(page.getByRole("alert")).toContainText("连接已变更");
+  await expect(page.locator(".metrics, .queueList, #plot")).toHaveCount(0);
+  await expect(page.locator("main")).not.toContainText("production");
 });
+
 test("启用动效时能拖动导航、切换玻璃预设和关闭面板", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const buttons = page.locator("#workspace nav button");
@@ -106,7 +90,11 @@ test("中英混排的子页透镜双向滑动，减少动态效果时直接就�
     if (req.url().endsWith("/settings"))
       return route.fulfill({
         json: {
-          connection: { id: "test", name: "测试集群", url: "http://rm.invalid" },
+          connection: {
+            id: "test",
+            name: "测试集群",
+            url: "http://rm.invalid",
+          },
           preferences: { language: "zh", theme: "light" },
           check: null,
         },
@@ -129,7 +117,8 @@ test("中英混排的子页透镜双向滑动，减少动态效果时直接就�
       // Read the painted outline. A changed aria-pressed alone misses a snap.
       function center() {
         const row = ctx.getImageData(0, lens.height / 2, lens.width, 1).data;
-        let first = 3, last = row.length - 1;
+        let first = 3,
+          last = row.length - 1;
         while (first < row.length && row[first] < 64) first += 4;
         while (last > 0 && row[last] < 64) last -= 4;
         if (first > last) throw Error("Missing lens");
@@ -189,7 +178,7 @@ test("窄屏和桌面双语布局", async ({ page }) => {
           width + " " + lang + " " + i,
         ).toBeTruthy();
         await expect(page.locator(".cluster")).toContainText(
-          lang === "en" ? "Mock data" : "模拟数据",
+          lang === "en" ? "Live data" : "实时数据",
         );
       }
     }
@@ -197,17 +186,27 @@ test("窄屏和桌面双语布局", async ({ page }) => {
 });
 
 test("加载、空闲、状态与队列组合筛选及返回", async ({ page }) => {
-  await showScenario(page, "loading");
+  let release!: () => void;
+  const paused = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    "**/clusters/test/overview",
+    async (route) => {
+      await paused;
+      await route.fulfill({ json: reading(true) });
+    },
+    { times: 1 },
+  );
+  await page.reload();
   await expect(page.locator(".skeleton")).toBeVisible();
   await expect(page.locator(".metrics")).toHaveCount(0);
-  await showScenario(page, "idle");
+  release();
   await expect(page.locator(".metricValue strong")).toHaveText([
     "4",
     "0",
     "0",
     "0",
   ]);
-  await showScenario(page, "online");
+  await page.reload();
   await page.locator(".metric").nth(1).locator("button").click();
   await expect(page.locator("main tbody tr")).toHaveCount(6);
   const state = page.locator(".filters select").last();
@@ -217,7 +216,8 @@ test("加载、空闲、状态与队列组合筛选及返回", async ({ page }) 
   await expect(page.locator("main tbody")).toHaveCount(0);
   await state.selectOption("FAILED");
   await page.locator("main tbody .app").click();
-  await expect(page.locator("dialog")).toContainText("输入路径不存在");
+  await expect(page.locator("dialog")).toContainText("失败");
+  await expect(page.locator("dialog")).not.toContainText("输入路径不存在");
   await page.locator("dialog button").first().click();
   await state.selectOption("SUCCEEDED");
   await queue.selectOption("production");
@@ -228,23 +228,38 @@ test("加载、空闲、状态与队列组合筛选及返回", async ({ page }) 
   await expect(page.locator("h1")).toHaveText("作业中心");
 });
 
-test("三个时间窗口、键盘边界与数据表一致", async ({ page }) => {
+test("三个时间窗口只显示已采集的读数，键盘和数据表一致", async ({ page }) => {
+  await page.clock.install();
+  const first = reading();
+  const start = Date.parse(first.sampledAt);
+  let step = 0;
+  await page.route("**/clusters/test/overview", (route) =>
+    route.fulfill({
+      json: {
+        ...first,
+        sampledAt: new Date(start + step++ * 5000).toISOString(),
+      },
+    }),
+  );
+  await page.reload();
+  const plot = page.locator("#plot");
+  await expect(plot).toHaveAttribute("aria-valuemax", "0");
+  await page.clock.fastForward(5000);
+  await expect(plot).toHaveAttribute("aria-valuemax", "1");
   for (const minutes of [5, 15, 30]) {
     await page
       .getByRole("button", { name: minutes + "m", exact: true })
       .click();
-    const plot = page.locator("#plot");
     await plot.focus();
     await plot.press("ArrowRight");
-    await expect(plot).toHaveAttribute("aria-valuenow", String(minutes));
-    await expect(plot).toHaveAttribute("aria-valuetext", /14:30:00/);
-    for (let i = 0; i <= minutes; i++) await plot.press("ArrowLeft");
+    await expect(plot).toHaveAttribute("aria-valuenow", "1");
+    await plot.press("ArrowLeft");
     await expect(plot).toHaveAttribute("aria-valuenow", "0");
     const readout = await plot.getAttribute("aria-valuetext");
     await plot.press("Escape");
     await page.locator(".legend button").click();
     const rows = page.locator("dialog tbody tr");
-    await expect(rows).toHaveCount(minutes + 1);
+    await expect(rows).toHaveCount(2);
     for (const value of await rows.first().locator("td").allTextContents())
       expect(readout).toContain(value);
     await page.keyboard.press("Escape");
@@ -281,7 +296,7 @@ test("启用动效时启动、悬停、点按、切页和切换外观均无水�
   const header = page.locator("header");
   await header.getByRole("button", { name: "设置", exact: true }).click();
   await expect(heading).toHaveText("设置");
-  await header.getByRole("button", { name: "切换主题" }).click();
+  await header.getByRole("button", { name: "切换外观模式" }).click();
   await expect(page.locator("body")).toHaveClass(/night/);
   await header.getByRole("button", { name: "English" }).click();
   await expect(heading).toHaveText("Settings");
@@ -291,7 +306,8 @@ test("启用动效时启动、悬停、点按、切页和切换外观均无水�
   ).toBe(false);
 });
 
-test("导航高光只更新局部，主题切换不逐帧重绘 WebGL", async ({ page }) => {
+test("山湖导航高光只更新局部，明暗切换不逐帧重绘 WebGL", async ({ page }) => {
+  await chooseWorkspace(page, "山湖");
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.locator("nav .lens").waitFor();
   test.skip(!(await page.locator("html.gpu").count()), "需要 WebGL 2");
@@ -319,7 +335,7 @@ test("导航高光只更新局部，主题切换不逐帧重绘 WebGL", async ({
   await expect(nav.locator(".lens-light")).toBeVisible();
   expect(await calls()).toBe(0);
   const layers = await page.locator("#workspace [data-glass]").count();
-  await page.getByRole("button", { name: "切换主题" }).click();
+  await page.getByRole("button", { name: "切换外观模式" }).click();
   await expect(page.locator("body")).toHaveClass(/night/);
   await expect.poll(calls).toBeGreaterThan(0);
   await expect(page.locator(".scene-fade")).toHaveCount(0);
@@ -383,7 +399,7 @@ test("玻璃四套预设、全部参数、刷新保留与默认值", async ({ pa
   await expect(panel).toBeHidden();
 });
 
-test("禁用 WebGL 2 后控件禁用且模拟监控仍可操作", async ({ page }) => {
+test("禁用 WebGL 2 后控件禁用且监控仍可操作", async ({ page }) => {
   await page.addInitScript(() => {
     const proto = HTMLCanvasElement.prototype;
     const original = proto.getContext;
@@ -401,11 +417,19 @@ test("禁用 WebGL 2 后控件禁用且模拟监控仍可操作", async ({ page 
   await expect(page.locator("#inspector input:disabled")).toHaveCount(11);
   await expect(page.locator(".presets button:disabled")).toHaveCount(4);
   await page.keyboard.press("Escape");
-  await showScenario(page, "pressure");
-  await expect(page.locator(".capacity")).toContainText("32 / 40");
+  const tabs = page.locator("nav button");
+  const target = (await tabs.last().boundingBox())!;
+  await tabs.first().hover();
+  await page.mouse.down();
+  await page.mouse.move(target.x + 15, target.y + 15, { steps: 5 });
+  await page.mouse.move(target.x + 15, target.y + target.height + 65);
+  await page.mouse.up();
+  await expect(tabs.first()).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("nav")).not.toHaveClass(/dragging/);
+  await expect(page.locator(".capacity")).toContainText("28 / 40");
 });
 
-test("无后端的 Vite 预览只显示离线入口，不发配置或采集请求", async ({
+test("无后端的 Vite 预览只提示启动本机服务，不发配置或采集请求", async ({
   page,
 }) => {
   const { preview } = await import("vite");
@@ -425,9 +449,11 @@ test("无后端的 Vite 预览只显示离线入口，不发配置或采集请�
         throw Error("Test listener unavailable");
       for (const route of ["/#settings", "/index.html?source=live#settings"]) {
         await page.goto("http://127.0.0.1:" + addr.port + route);
-        await expect(page.locator(".connection .badge")).toHaveText("离线预览");
+        await expect(page.locator(".connection .badge")).toHaveText(
+          "本机服务不可用",
+        );
         await expect(page.getByRole("alert")).toHaveCount(0);
-        await expect(page.locator(".cluster")).toContainText("模拟数据");
+        await expect(page.locator(".cluster")).toContainText("本机服务不可用");
       }
       expect(calls).toEqual([]);
     } finally {
@@ -459,91 +485,108 @@ test("连续切换导航只保留最后一次选择，重复点击主导航保�
   await expect(page.locator("#inspector")).toBeHidden();
 });
 
-test("作业名称校验、返回修改、停止、重试与会话历史", async ({ page }) => {
-  const button = (name: string) =>
-    page.getByRole("button", { name, exact: true });
-  await button("作业中心").click();
-  await button("我的作业").click();
-  await expect(page.locator("main")).toContainText("暂无演练记录");
-  await button("选择模板").click();
-  const name = page.getByLabel("作业名称");
-  await name.fill("   ");
-  await expect(button("核对作业")).toBeDisabled();
-  await name.fill("第一次词频");
-  await button("切换主题").click();
-  await button("English").click();
-  await expect(page.getByLabel("Job name")).toHaveValue("第一次词频");
-  await button("中文").click();
-  await expect(name).toHaveValue("第一次词频");
-  await page.locator(".studio select").selectOption("analytics");
-  await button("核对作业").click();
-  await expect(page.locator(".review")).toContainText("words.txt · v1");
-  await button("返回编辑").click();
-  await expect(name).toHaveValue("第一次词频");
-  await name.fill("蓝色和绿色");
-  await button("核对作业").click();
-  await expect(page.locator(".review")).toContainText("analytics");
-  await button("开始演练").click();
-  await button("停止演练").click();
-  await expect(page.locator(".studio .badge")).toHaveText("已取消");
-  await expect(page.locator(".studio table")).toHaveCount(0);
-  await button("重新演练").click();
-  await expect(name).toHaveValue("蓝色和绿色");
-  await expect(page.locator(".studio select")).toHaveValue("analytics");
-  await button("核对作业").click();
-  await button("开始演练").click();
-  await button("English").click();
-  await expect(page.locator(".stage")).toHaveText("Sample verified", {
-    timeout: 8500,
+test("没有保存连接时，旧入口和全部业务页面只引导配置连接", async ({ page }) => {
+  const requested: string[] = [];
+  await page.route("**/api/v1/**", (route) => {
+    requested.push(new URL(route.request().url()).pathname);
+    return route.fulfill({
+      json: {
+        connection: null,
+        preferences: { language: "zh", theme: "light" },
+        check: null,
+      },
+    });
   });
-  await expect(page.locator(".studio tbody td")).toHaveText([
-    "blue",
-    "2",
-    "green",
-    "1",
-  ]);
-  await expect(page.locator(".studio-list button")).toHaveCount(2);
-  await page.locator(".studio-list button").last().click();
-  await expect(page.locator(".studio .badge")).toHaveText("Cancelled");
-  await page.reload();
-  await expect(page.locator(".studio-list")).toHaveCount(0);
-  await expect(page.locator(".studio.empty")).toBeVisible();
+  for (const query of ["", "?source=mock", "?source=live"]) {
+    await page.goto(entry + "index.html" + query + "#overview");
+    await expect(page).toHaveURL(entry + "index.html#overview");
+    await expect(page.locator(".cluster")).toContainText("未连接集群");
+    for (const hash of [
+      "overview",
+      "data",
+      "runs",
+      "jobs",
+      "experiments",
+      "nodes",
+      "queues",
+      "metrics",
+      "applications",
+    ]) {
+      await page.goto(entry + "index.html#" + hash);
+      await expect(page.locator(".connection-start")).toBeVisible();
+      await expect(page.locator("main")).not.toContainText(
+        /模拟|演练|样例|lab-hadoop|实时数据/,
+      );
+      await expect(
+        page.locator(".metrics, #plot, .studio-list, table"),
+      ).toHaveCount(0);
+    }
+    await page.getByRole("button", { name: "配置连接" }).click();
+    await expect(page.locator("input[name=name]")).toBeEnabled();
+    await expect(page.locator("main")).not.toContainText(
+      /模拟|演练|样例|切换到|数据来源/,
+    );
+    await expect(page.locator("a[href*='source=']")).toHaveCount(0);
+  }
+  expect(new Set(requested)).toEqual(new Set(["/api/v1/settings"]));
 });
 
-test("窄屏数据预览、订单模板关联、金额校验与 CSV 下载", async ({ page }) => {
-  const { readFile } = await import("node:fs/promises");
-  await page.setViewportSize({ width: 320, height: 810 });
-  const button = (name: string) =>
-    page.getByRole("button", { name, exact: true });
-  await button("切换主题").click();
-  await button("数据管理").click();
-  await page.getByRole("button", { name: /orders.csv/ }).click();
-  await expect(page.locator("pre")).toContainText("A105");
-  await expect(page.locator(".file-actions button")).toHaveCount(2);
-  await button("每日订单汇总").click();
-  await expect(
-    page.locator('.studio-list [aria-pressed="true"]'),
-  ).toBeInViewport({ ratio: 0.9 });
-  await expect(page.locator(".file-preview")).toContainText("orders.csv");
-  await button("查看输入").click();
-  await expect(page.locator("pre")).toContainText("A105");
-  await page.goBack();
-  await button("核对作业").click();
-  await button("开始演练").click();
-  await expect(page.locator("tbody td")).toHaveText(
-    ["2026-01-08", "2", "388.00", "2026-01-09", "3", "214.00"],
-    { timeout: 8500 },
-  );
-  const saved = page.waitForEvent("download");
-  await page.getByRole("link", { name: "下载 CSV" }).click();
-  const file = await saved;
-  expect(file.suggestedFilename()).toBe("daily-demo.csv");
-  expect(await readFile(await file.path(), "utf8")).toContain(
-    "2026-01-08,2,388.00\r\n2026-01-09,3,214.00",
-  );
-  expect(
-    await page.evaluate(() => document.body.scrollWidth <= innerWidth),
-  ).toBeTruthy();
+test("数据页默认只上传本地文件，展开实验输入后须主动提交才写入", async ({
+  page,
+}) => {
+  const posts: { path: string; body: Record<string, unknown> }[] = [];
+  await page.route("**/api/v1/work/data**", (route) => {
+    const req = route.request();
+    if (req.method() === "GET") return route.fulfill({ json: [] });
+    posts.push({ path: new URL(req.url()).pathname, body: req.postDataJSON() });
+    return route.fulfill({ status: 409, json: { code: "SOURCE_CHANGED" } });
+  });
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(entry + "?source=mock#data");
+  await expect(page).toHaveURL(entry + "#data");
+  const upload = page.getByRole("button", { name: "上传至 HDFS" });
+  await expect(upload).toBeDisabled();
+  await expect(page.locator("main")).not.toContainText(/样例|演练/);
+  const generate = page.getByRole("button", { name: "生成并写入 HDFS" });
+  await expect(generate).toBeHidden();
+  await page.getByText("生成实验输入", { exact: true }).click();
+  await expect(generate).toBeVisible();
+  await page.getByLabel("生成格式").selectOption("search");
+  await page.getByLabel("生成行数").fill("0");
+  await generate.click();
+  expect(posts).toEqual([]);
+  await page.getByLabel("生成行数").fill("5");
+  await page.getByLabel("随机种子").fill("12");
+  await generate.click();
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0]).toEqual({
+    path: "/api/v1/work/data/generate",
+    body: { kind: "search", rows: 5, seed: 12 },
+  });
+  await page.getByText("生成实验输入", { exact: true }).click();
+  const file = page.locator("input[type=file]");
+  await file.setInputFiles({
+    name: "empty.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.alloc(0),
+  });
+  await expect(upload).toBeDisabled();
+  const input = Buffer.from("hello yarn\n");
+  await file.setInputFiles({
+    name: "input.txt",
+    mimeType: "text/plain",
+    buffer: input,
+  });
+  await upload.click();
+  await expect.poll(() => posts.length).toBe(2);
+  expect(posts[1]).toEqual({
+    path: "/api/v1/work/data",
+    body: {
+      kind: "words",
+      name: "input.txt",
+      content: input.toString("base64"),
+    },
+  });
 });
 
 test("旧监控深链接与资源页面导航", async ({ page }) => {
@@ -564,7 +607,8 @@ test("旧监控深链接与资源页面导航", async ({ page }) => {
   await expect(page.locator("main tbody tr")).toHaveCount(3);
 });
 
-test("异步预览独立伸缩时玻璃底板跟随面板", async ({ page }) => {
+test("山湖异步预览独立伸缩时玻璃底板跟随面板", async ({ page }) => {
+  await chooseWorkspace(page, "山湖");
   await page.getByRole("button", { name: "数据管理", exact: true }).click();
   const panels = page.locator(".studio-grid > [data-glass]");
   await expect(panels).toHaveCount(2);
@@ -621,4 +665,612 @@ test("异步预览独立伸缩时玻璃底板跟随面板", async ({ page }) => 
     );
     expect(await workspace.boundingBox()).toEqual(size);
   }
+});
+
+test("缩窄窗口时，屏幕下方的玻璃画布不会撑宽顶栏或页面", async ({ page }) => {
+  await page.setViewportSize({ width: 920, height: 815 });
+  const panel = page.locator(".panel.allocation");
+  await panel.scrollIntoViewIfNeeded();
+  if (await page.locator("html.gpu").count()) {
+    await expect(panel.locator(".tide-skin[data-glass-ready]")).toHaveCount(1);
+    await expect
+      .poll(async () => (await panel.locator("canvas").boundingBox())!.width)
+      .toBeGreaterThan(800);
+  }
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect(panel).not.toBeInViewport();
+  await page.setViewportSize({ width: 768, height: 815 });
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBe(768);
+  await panel.scrollIntoViewIfNeeded();
+  await expect(page.locator("nav")).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    768,
+  );
+});
+
+test("潮汐顶栏滚动时保持可见，读数和搜索入口与应用页相连", async ({ page }) => {
+  const nav = page.locator("nav");
+  await expect(page.locator("body")).toHaveClass(/tide/);
+  // YARN provides no denominator for the running count.
+  await expect(page.locator(".tide-meter")).toHaveCount(3);
+  await expect(
+    page.locator(".metric").nth(1).locator(".tide-meter"),
+  ).toHaveCount(0);
+  await expect(page.locator(".queue-track")).toHaveCount(3);
+  await expect(page.locator(".metricValue strong")).toHaveText([
+    "4",
+    "6",
+    "10",
+    "28",
+  ]);
+  const box = (await nav.boundingBox())!;
+  const logo = (await page.locator("header .brand").boundingBox())!;
+  const tools = (await page.locator("header .actions").boundingBox())!;
+  expect(box.y).toBeLessThan(40);
+  expect(box.x).toBeGreaterThan(logo.x + logo.width);
+  expect(box.x + box.width).toBeLessThan(tools.x);
+  expect(box.y + box.height).toBeLessThan(
+    (await page.locator("h1").boundingBox())!.y,
+  );
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(50);
+  const pinned = (await nav.boundingBox())!;
+  expect(pinned.y).toBeGreaterThanOrEqual(0);
+  expect(pinned.y).toBeLessThanOrEqual(box.y);
+  const below = (await page.locator(".listing").boundingBox())!;
+  expect(below.y).toBeGreaterThan(pinned.y + pinned.height);
+  expect(below.y + below.height).toBeLessThanOrEqual(
+    page.viewportSize()!.height,
+  );
+  await expect(page.locator("main tbody tr").last()).toBeInViewport();
+  await page.getByRole("button", { name: "搜索 YARN 应用" }).click();
+  const input = page.locator(".find input");
+  await expect(input).toBeFocused();
+  await input.fill("SalesByCategory");
+  await expect(page.locator("main tbody tr")).toHaveCount(1);
+  await expect(page.locator("main tbody")).toContainText("SalesByCategory");
+  await expect(page.locator(".cluster")).toContainText("实时数据");
+});
+
+test("潮汐透镜在标签下方移动，停止后恢复选中态，减少动态效果时不位移", async ({
+  page,
+}) => {
+  test.skip(!(await page.locator("html.gpu").count()), "需要 WebGL 2");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const nav = page.locator("nav");
+  await expect(nav.locator(".tide-skin[data-glass-ready]")).toHaveCount(1);
+  await expect(
+    page.locator(".metrics .tide-skin[data-glass-ready]"),
+  ).toHaveCount(4);
+  await expect(page.locator("#scene")).toBeHidden();
+  const first = nav.locator("button").first();
+  await first.hover();
+  await page.mouse.down();
+  try {
+    await expect(nav).toHaveAttribute("data-glass-moving", "");
+    const lens = nav.locator(":scope > canvas");
+    await expect(lens).toBeVisible();
+    const layer = (el: Element) => Number(getComputedStyle(el).zIndex);
+    expect(await lens.evaluate(layer)).toBeLessThan(
+      await first.evaluate(layer),
+    );
+  } finally {
+    await page.mouse.up();
+  }
+  await expect(nav).not.toHaveAttribute("data-glass-moving");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await first.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(nav.locator("button").nth(1)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(nav.locator('[aria-current="page"]')).toHaveText("作业中心");
+  await expect(nav).not.toHaveAttribute("data-glass-moving");
+});
+test("导航拖出、失焦和取消均复位，松手只切换一次并同步焦点", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const nav = page.locator("nav");
+  const home = nav.locator("button").first();
+  const settings = nav.locator("button").last();
+  const box = (await settings.boundingBox())!;
+  const length = await page.evaluate(() => history.length);
+  for (const action of ["outside", "blur", "cancel", "drop"]) {
+    await home.hover();
+    await page.mouse.down();
+    try {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, {
+        steps: 6,
+      });
+      await expect(home).toHaveAttribute("aria-current", "page");
+      if (action === "cancel")
+        await nav.dispatchEvent("pointercancel", {
+          pointerId: 1,
+          pointerType: "mouse",
+        });
+      if (action === "blur")
+        await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+      if (action === "outside")
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height + 90);
+    } finally {
+      await page.mouse.up();
+    }
+    await expect(nav).not.toHaveAttribute("data-glass-moving");
+    const selected = action === "drop" ? settings : home;
+    await expect(selected).toHaveAttribute("aria-current", "page");
+    await expect(selected).toBeFocused();
+    expect(await page.evaluate(() => history.length)).toBe(
+      length + (action === "drop" ? 1 : 0),
+    );
+  }
+  await expect(page.getByRole("group", { name: "主题" })).toBeVisible();
+  await page.goBack();
+  await expect(home).toHaveAttribute("aria-current", "page");
+});
+
+test("快速点按后改变窗口宽度，顶栏不溢出且下一次按压仍对齐", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const nav = page.locator("nav");
+  const tabs = nav.locator("button");
+  for (const i of [4, 1, 2, 0, 4]) await tabs.nth(i).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(tabs.last()).toHaveAttribute("aria-current", "page");
+  await expect(nav).not.toHaveAttribute("data-glass-moving");
+  await expect(page.locator("h1")).toHaveText("设置");
+  if (await page.locator("nav[data-travel]").count()) {
+    await tabs.last().hover();
+    await page.mouse.down();
+    try {
+      await expect(nav).toHaveAttribute("data-glass-moving", "");
+      // The nontransparent part of the lens should cover the current button
+      // even after switching to the two-row header mid-transition.
+      await expect
+        .poll(() =>
+          nav.evaluate((el) => {
+            const canvas =
+              el.querySelector<HTMLCanvasElement>(":scope > canvas")!;
+            const bounds = canvas.getBoundingClientRect();
+            const tab = el
+              .querySelector('[aria-current="page"]')!
+              .getBoundingClientRect();
+            const ctx = canvas.getContext("2d")!;
+            const x =
+              ((tab.x + tab.width / 2 - bounds.x) * canvas.width) /
+              bounds.width;
+            const y =
+              ((tab.y + tab.height / 2 - bounds.y) * canvas.height) /
+              bounds.height;
+            return ctx.getImageData(x, y, 1, 1).data[3];
+          }),
+        )
+        .toBeGreaterThan(0);
+    } finally {
+      await page.mouse.up();
+    }
+  }
+  await page
+    .getByRole("button", { name: "English", exact: true })
+    .first()
+    .click();
+  await expect(tabs.last()).toHaveText("Settings");
+  for (const width of [320, 390, 585, 586, 768, 921, 980, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect
+      .poll(() =>
+        nav.evaluate((el) => {
+          const track = el.getBoundingClientRect();
+          return (
+            document.documentElement.scrollWidth <= innerWidth &&
+            [...el.querySelectorAll("button")].every((button) => {
+              const b = button.getBoundingClientRect();
+              const text = button.lastElementChild!.getBoundingClientRect();
+              return (
+                b.left >= track.left &&
+                b.right <= track.right &&
+                text.left >= b.left &&
+                text.right <= b.right
+              );
+            })
+          );
+        }),
+      )
+      .toBe(true);
+  }
+});
+
+test("触屏横划选择新模块，纵向滑动不误切", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const client = await page.context().newCDPSession(page);
+  await client.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  const tabs = page.locator("nav button");
+  await page.evaluate(() => document.fonts.ready);
+  await tabs.first().scrollIntoViewIfNeeded();
+  const start = (await tabs.first().boundingBox())!;
+  const length = await page.evaluate(() => history.length);
+  const touch = async (
+    type: "touchStart" | "touchMove" | "touchEnd",
+    x = 0,
+    y = 0,
+  ) =>
+    client.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: type === "touchEnd" ? [] : [{ x, y }],
+    });
+  const x = start.x + start.width / 2,
+    y = start.y + start.height / 2;
+  await touch("touchStart", x, y);
+  await touch("touchMove", x + 1, y - 45);
+  await touch("touchEnd");
+  await expect(tabs.first()).toHaveAttribute("aria-current", "page");
+  // The next gesture starts after the compositor has finished the vertical pan.
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        scrollTo({ top: 0, behavior: "instant" });
+        for (let frame = 0; frame < 3; frame++)
+          await new Promise(requestAnimationFrame);
+        return scrollY;
+      }),
+    )
+    .toBe(0);
+  const from = (await tabs.first().boundingBox())!;
+  const end = (await tabs.last().boundingBox())!;
+  const left = from.x + from.width / 2;
+  const right = end.x + end.width / 2;
+  await touch("touchStart", left, from.y + from.height / 2);
+  for (let i = 1; i <= 6; i++)
+    await touch(
+      "touchMove",
+      left + ((right - left) * i) / 6,
+      from.y + from.height / 2,
+    );
+  await touch("touchEnd");
+  await expect(tabs.last()).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("h1")).toHaveText("设置");
+  expect(await page.evaluate(() => history.length)).toBe(length + 1);
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  const pinned = (await page.locator("nav").boundingBox())!;
+  expect(pinned.y).toBeGreaterThanOrEqual(0);
+  expect(pinned.y).toBeLessThan(24);
+  await expect(page.locator(".preferences")).toBeInViewport();
+});
+
+test("潮汐运行中失去 WebGL 上下文时面板和顶栏一起回退", async ({ page }) => {
+  test.skip(!(await page.locator("html.gpu").count()), "需要 WebGL 2");
+  await page.addInitScript(() => {
+    const proto = WebGL2RenderingContext.prototype;
+    const draw = proto.drawArrays;
+    proto.drawArrays = function (...args) {
+      proto.drawArrays = draw;
+      const ext = this.getExtension("WEBGL_lose_context");
+      if (ext)
+        window.addEventListener("lose-context", () => ext.loseContext(), {
+          once: true,
+        });
+      return draw.apply(this, args);
+    };
+  });
+  await page.reload();
+  await expect(page.locator("nav .tide-skin[data-glass-ready]")).toHaveCount(1);
+  await page.evaluate(() => window.dispatchEvent(new Event("lose-context")));
+  await expect(page.locator("nav[data-travel]")).toHaveCount(0);
+  await expect(page.locator(".tide-skin canvas")).toHaveCount(0);
+  await page.locator("#tune").click();
+  await expect(page.locator("#inspector small")).toContainText("磨砂回退");
+  await expect(page.locator("#inspector input:disabled")).toHaveCount(11);
+  await page.keyboard.press("Escape");
+  await page.locator("nav button").last().click();
+  await expect(page.locator("h1")).toHaveText("设置");
+});
+
+test("单文件启动只显示服务启动说明，不创建读数或发出数据请求", async ({
+  page,
+}) => {
+  const calls: string[] = [];
+  page.on("request", (req) => {
+    if (req.url().includes("/api/")) calls.push(req.url());
+  });
+  await page.goto(pathToFileURL(resolve("dist/index.html")).href);
+  await expect(page.locator("main")).toContainText("请先启动 YarnPilot 服务");
+  await expect(page.locator("main")).not.toContainText(
+    /模拟数据|lab-hadoop|队列积压/,
+  );
+  await expect(page.locator(".metrics, #plot")).toHaveCount(0);
+  expect(calls).toEqual([]);
+});
+
+test("主题滑块和壁纸连续过渡，反向点按保留设置布局和输入", async ({ page }) => {
+  await page.route("http://yarnpilot.invalid/**", (route) =>
+    route.request().resourceType() === "document"
+      ? route.fulfill({ path: resolve("dist/index.html") })
+      : route.fulfill({
+          json: {
+            preferences: { language: "zh", theme: "light" },
+            connection: null,
+            check: null,
+          },
+        }),
+  );
+  await page.goto("http://yarnpilot.invalid/?source=mock#settings");
+  await page.evaluate(() => document.fonts.ready);
+  const field = page.locator('input[name="name"]');
+  await field.fill("保留草稿");
+  const themes = page.getByRole("group", { name: "主题", exact: true });
+  const tide = themes.getByRole("button", { name: "潮汐" });
+  const alpine = themes.getByRole("button", { name: "山湖" });
+  const layout = () =>
+    page
+      .locator(".settings-grid > section, .workspace-switch, header nav")
+      .evaluateAll((items) =>
+        items.map((el) => el.getBoundingClientRect().toJSON()),
+      );
+  const start = await layout();
+  await expect(
+    page.locator(".preferences").getByText("外观模式"),
+  ).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await alpine.click();
+  const moving = await themes.evaluate(async (el) => {
+    const art = document.querySelector("#alpine-world")!;
+    const width = el.querySelector("button")!.offsetWidth;
+    const frame = () => new Promise(requestAnimationFrame);
+    let sliding = false;
+    for (let i = 0; i < 100; i++) {
+      await frame();
+      const thumb = getComputedStyle(el, "::before");
+      const x = new DOMMatrixReadOnly(thumb.transform).m41;
+      const opacity = Number(getComputedStyle(art).opacity);
+      if (x > 0 && x < width - 1) sliding = true;
+      if (opacity > 0.3 && opacity < 0.9) {
+        // Reverse the in-flight transition before the renderer changes.
+        el.querySelector("button")!.click();
+        await frame();
+        return { sliding, resumed: Number(getComputedStyle(art).opacity) > 0 };
+      }
+    }
+    return { sliding, resumed: false };
+  });
+  expect(moving).toEqual({ sliding: true, resumed: true });
+  await expect(tide).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#alpine-world")).toHaveCSS("opacity", "0");
+  expect(await layout()).toEqual(start);
+  await alpine.click();
+  await expect(page.locator("#alpine-world")).toHaveCSS("opacity", "1");
+  await expect(page.locator("body")).not.toHaveClass(/theme-blend/);
+  expect(await layout()).toEqual(start);
+  await expect(field).toHaveValue("保留草稿");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await tide.click();
+  await expect(page.locator("#alpine-world")).toHaveCSS("opacity", "0");
+  expect(await themes.evaluate((el) => el.getAnimations().length)).toBe(0);
+  expect(await layout()).toEqual(start);
+});
+
+test("没有 WebGL 时两套主题仍能切换，减少动态效果会结束正在播放的过渡", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
+      type: string,
+      ...args: unknown[]
+    ) {
+      return type === "webgl2"
+        ? null
+        : Reflect.apply(getContext, this, [type, ...args]);
+    } as typeof getContext;
+  });
+  // Changing only the hash keeps the WebGL context created in beforeEach.
+  await page.goto(entry + "?source=mock#settings");
+  await expect(page.locator("h1")).toHaveText("设置");
+  await expect(page.locator("html.gpu")).toHaveCount(0);
+  const world = page.locator("#alpine-world");
+  const themes = page.getByRole("group", { name: "主题", exact: true });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await themes.getByRole("button", { name: "山湖" }).click();
+  await expect(page.locator("body")).toHaveClass(/theme-blend/);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(world).toHaveCSS("opacity", "1");
+  expect(
+    await world.evaluate((el) =>
+      getComputedStyle(el).backgroundImage.startsWith("url("),
+    ),
+  ).toBe(true);
+  await expect(page.locator("body")).not.toHaveClass(/theme-blend/);
+  await themes.getByRole("button", { name: "潮汐" }).click();
+  await expect(world).toHaveCSS("opacity", "0");
+  await expect(page.locator("#tide-art")).toBeVisible();
+  await expect(page.locator("#scene")).toBeHidden();
+  await expect(page.getByRole("combobox", { name: "模拟场景" })).toHaveCount(0);
+});
+
+test("切换主题保留外观模式与数据来源，刷新保留主题", async ({ page }) => {
+  for (const label of ["山湖", "潮汐"] as const) {
+    await page.getByRole("button", { name: "切换外观模式" }).click();
+    await chooseWorkspace(page, label);
+    await expect(page.locator("body")).toHaveClass(/night/);
+    await page.reload();
+    await expect(page.locator("#tide-art")).toHaveCount(
+      label === "潮汐" ? 1 : 0,
+    );
+    await expect(page.locator(".cluster")).toContainText("实时数据");
+    await expect(page.locator("nav button")).toHaveCount(5);
+  }
+});
+
+test("顶栏快点、慢点和按住轻微晃动都从原选项滑向新选项", async ({ page }) => {
+  test.skip(!(await page.locator("html.gpu").count()), "需要 WebGL 2");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const nav = page.locator("nav");
+  const buttons = nav.locator("button");
+  await expect(nav.locator(".tide-skin[data-glass-ready]")).toHaveCount(1);
+  // Native clicks on both sides of the old 100 ms timer. element.click()
+  // bypasses pointerdown and would never reproduce the missing slide.
+  for (const [index, hold, jitter] of [
+    [4, 30, 0],
+    [0, 180, 0],
+    [2, 245, 10],
+    [1, 130, 0],
+    [3, 0, 0],
+  ]) {
+    const from = (await nav.locator('[aria-current="page"]').boundingBox())!;
+    const dest = (await buttons.nth(index).boundingBox())!;
+    const start = from.x + from.width / 2;
+    const end = dest.x + dest.width / 2;
+    const y = dest.y + dest.height / 2;
+    await page.mouse.move(end, y);
+    await page.mouse.down();
+    try {
+      if (jitter) await page.mouse.move(end + jitter, y);
+      if (hold) await page.waitForTimeout(hold);
+      expect(await nav.getAttribute("data-glass-moving")).toBeNull();
+    } finally {
+      await page.mouse.up();
+    }
+    await expect(buttons.nth(index)).toHaveAttribute("aria-current", "page");
+    const midway = await nav.evaluate(async (root) => {
+      const lens = root.querySelector<HTMLCanvasElement>(":scope > canvas")!;
+      const pill = root.querySelector<HTMLElement>("[data-glass-highlight]")!;
+      const center = (el: Element) => {
+        const box = el.getBoundingClientRect();
+        return box.x + box.width / 2;
+      };
+      for (let i = 0; i < 12; i++) {
+        await new Promise(requestAnimationFrame);
+        const slide = lens.getAnimations()[0];
+        if (!slide) continue;
+        const effects = [slide, ...pill.getAnimations()];
+        for (const anim of effects) {
+          anim.pause();
+          anim.currentTime = 65;
+        }
+        const point = {
+          x: center(lens),
+          pillX: center(pill),
+          opacity: Number(getComputedStyle(lens).opacity),
+        };
+        effects.forEach((a) => a.finish());
+        return point;
+      }
+      throw Error("点击后没有滑行动画");
+    });
+    const progress = (midway.x - start) / (end - start);
+    expect(progress).toBeGreaterThan(0.1);
+    expect(progress).toBeLessThan(0.9);
+    expect(midway.opacity).toBeGreaterThan(0.5);
+    expect(Math.abs(midway.pillX - midway.x)).toBeLessThan(2);
+    await expect(nav).not.toHaveAttribute("data-glass-moving");
+  }
+});
+
+test("潮汐顶栏拖动直接跟手，反向切页从当前透镜位置继续", async ({ page }) => {
+  test.skip(!(await page.locator("html.gpu").count()), "需要 WebGL 2");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const nav = page.locator("nav");
+  await expect(nav.locator(".tide-skin[data-glass-ready]")).toHaveCount(1);
+  const buttons = nav.locator("button");
+  const first = await buttons.first().boundingBox();
+  const last = await buttons.last().boundingBox();
+  const lens = nav.locator(":scope > canvas");
+  const center = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    return r.left + r.width / 2;
+  };
+  const y = first!.y + first!.height / 2;
+  await page.mouse.move(first!.x + first!.width / 2, y);
+  await page.mouse.down();
+  try {
+    await expect(nav).toHaveAttribute("data-glass-moving", "");
+    for (const i of [3, 1, 2]) {
+      const x = await buttons.nth(i).evaluate(center);
+      await page.mouse.move(x, y);
+      const delta = await lens.evaluate(async (el, goal) => {
+        await new Promise(requestAnimationFrame);
+        const r = el.getBoundingClientRect();
+        return Math.abs(r.left + r.width / 2 - goal);
+      }, x);
+      expect(delta).toBeLessThan(2);
+    }
+  } finally {
+    await page.mouse.up();
+  }
+  await expect(nav).not.toHaveAttribute("data-glass-moving");
+  await expect(buttons.nth(2)).toHaveAttribute("aria-current", "page");
+  // Pause the compositor partway through a long slide to make the reversal
+  // deterministic even on a busy test runner.
+  const x0 = await buttons.nth(2).evaluate(center);
+  const x1 = last!.x + last!.width / 2;
+  const positions = await nav.evaluate(async (root) => {
+    const buttons = root.querySelectorAll("button");
+    const canvas = root.querySelector<HTMLCanvasElement>(":scope > canvas")!;
+    const pause = async (time: number) => {
+      for (let i = 0; i < 20; i++) {
+        await new Promise(requestAnimationFrame);
+        const [flight] = canvas.getAnimations();
+        if (!flight) continue;
+        flight.pause();
+        flight.currentTime = time;
+        const box = canvas.getBoundingClientRect();
+        return box.left + box.width / 2;
+      }
+      throw Error("没有启动透镜滑行动画");
+    };
+    buttons[4].click();
+    const halfway = await pause(60);
+    buttons[0].click();
+    const restart = await pause(0);
+    canvas.getAnimations()[0].play();
+    return { halfway, restart };
+  });
+  expect(positions.halfway).toBeGreaterThan(x0 + 2);
+  expect(positions.halfway).toBeLessThan(x1 - 2);
+  expect(Math.abs(positions.halfway - positions.restart)).toBeLessThan(2);
+  await expect(buttons.first()).toHaveAttribute("aria-current", "page");
+  await expect(nav).not.toHaveAttribute("data-glass-moving");
+  await expect(page.locator("h1")).toHaveText("集群概览");
+});
+
+test("潮汐滚动后更新折射，临时图层回收，减弱动态效果时立即切换", async ({
+  page,
+}) => {
+  test.skip(!(await page.locator("html.gpu").count()), "需要 WebGL 2");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const art = page.locator(".pair .chart .tide-skin[data-glass-ready]");
+  const pixels = () =>
+    art
+      .locator("canvas")
+      .first()
+      .evaluate((el: HTMLCanvasElement) => {
+        const ctx = el.getContext("2d")!;
+        const values: number[] = [];
+        for (const f of [0.25, 0.5, 0.75])
+          values.push(
+            ...ctx.getImageData(el.width * f, el.height * 0.5, 1, 1).data,
+          );
+        return values;
+      });
+  const start = await pixels();
+  await page.evaluate(() => scrollTo(0, 200));
+  await expect.poll(pixels).not.toEqual(start);
+  await expect(art.locator("canvas")).toHaveCount(1);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect.poll(pixels).toEqual(start);
+  await expect(art.locator("canvas")).toHaveCount(1);
+  await expect(page.locator("#plot canvas")).toHaveCount(2);
+  await page.locator(".chart .segments button").first().click();
+  await expect(page.locator("#plot")).toHaveAttribute("aria-valuemax", /^\d+$/);
+  await expect
+    .poll(() =>
+      page
+        .locator("#plot")
+        .evaluate((el) => el.getAnimations({ subtree: true }).length),
+    )
+    .toBe(0);
 });

@@ -7,7 +7,7 @@ import {
   Star,
 } from "lucide-react";
 import type { Experiment } from "./Experiments";
-import { templates, type Template } from "./demo";
+import { templates, type Template } from "./templates";
 import { t } from "./locale";
 import { api, problem, say as l } from "./work";
 import { stateLabel } from "./LiveJobs";
@@ -393,7 +393,7 @@ function Resources({
     <section className="an-resources">
       <div className="an-row">
         <h3>{l("资源观测峰值", "Observed peaks")}</h3>
-        <a href={"?source=live&archive=" + item.id + "#metrics"}>
+        <a href={"?archive=" + item.id + "#metrics"}>
           {l("核对 HBase 指标", "Check HBase")}
           <ArrowUpRight size={14} />
         </a>
@@ -476,7 +476,7 @@ function EvidenceList({ data, group }: { data: Report; group: number }) {
                 </b>
                 <div>
                   {ref.runId ? (
-                    <a href={"?source=live&run=" + ref.runId + "#runs"}>
+                    <a href={"?run=" + ref.runId + "#runs"}>
                       {l("查看作业", "Open run")}
                       <ArrowUpRight size={13} />
                     </a>

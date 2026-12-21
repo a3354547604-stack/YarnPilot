@@ -1,5 +1,11 @@
 import { FolderOpen, ChevronLeft } from "lucide-react";
-import { templates, templateIds, type Template } from "./demo";
+import {
+  inputKinds,
+  templates,
+  templateIds,
+  type Dataset,
+  type Template,
+} from "./templates";
 import { t } from "./locale";
 import { useEffect, useState } from "react";
 import {
@@ -11,7 +17,6 @@ import {
   FileText,
 } from "lucide-react";
 import { useVisibleChoice, api, say as l, problem, type Binding } from "./work";
-import { type Dataset, datasets, sampleIds } from "./demo";
 import "./live-work.css";
 export type InputFile = {
   id: string;
@@ -37,19 +42,28 @@ type Preview = {
 };
 export function useBinding(profile?: string) {
   const [saved, setSaved] = useState<Binding | null>(null);
+  const [checkedProfile, setCheckedProfile] = useState<string>();
   useEffect(() => {
     let active = true;
+    setSaved(null);
+    setCheckedProfile(undefined);
     if (profile)
       api<Binding | null>("/client")
         .then((b) => {
           if (active) setSaved(b);
         })
-        .catch(() => setSaved(null));
+        .catch(() => {
+          if (active) setSaved(null);
+        })
+        .finally(() => {
+          if (active) setCheckedProfile(profile);
+        });
     return () => {
       active = false;
     };
   }, [profile]);
   return {
+    checking: !!profile && checkedProfile !== profile,
     binding: saved && saved.profile === profile ? saved : null,
     setBinding: setSaved,
   };
@@ -58,16 +72,18 @@ export function FilePicker({
   label,
   kind,
   setKind,
+  kinds = inputKinds,
 }: {
   label: string;
   kind: Dataset;
   setKind: (k: Dataset) => void;
+  kinds?: readonly Dataset[];
 }) {
   return (
     <label>
       {label}
       <select value={kind} onChange={(e) => setKind(e.target.value as Dataset)}>
-        {sampleIds.map((k) => (
+        {kinds.map((k) => (
           <option value={k} key={k}>
             {k === "words"
               ? l("通用词频", "Word count")
@@ -185,8 +201,7 @@ export function LiveData({
   const [error, fail] = useState("");
   const [busy, setBusy] = useState(true);
   const [kind, setKind] = useState<Dataset>("words");
-  const [rows, setRows] = useState(120);
-  const [seed, setSeed] = useState(42);
+  const [generatorKind, setGeneratorKind] = useState<Dataset>("orders");
   const [file, setFile] = useState<File>();
   const [confirm, setConfirm] = useState("");
   const listRef = useVisibleChoice(picked);
@@ -217,9 +232,8 @@ export function LiveData({
     void perform(refresh);
   }, []);
   async function upload() {
-    const bytes = file
-      ? new Uint8Array(await file.arrayBuffer())
-      : new TextEncoder().encode(datasets[kind].rows.join("\n") + "\n");
+    if (!file || file.size === 0 || file.size > 2097152) return;
+    const bytes = new Uint8Array(await file.arrayBuffer());
     let content = "";
     for (let i = 0; i < bytes.length; i += 8192)
       content += String.fromCharCode(...bytes.subarray(i, i + 8192));
@@ -228,8 +242,21 @@ export function LiveData({
       "POST",
       {
         kind,
-        name: file?.name ?? datasets[kind].file,
+        name: file.name,
         content: btoa(content),
+      },
+      binding,
+    );
+    await refresh(saved.id);
+  }
+  async function generate(form: FormData) {
+    const saved = await api<InputFile>(
+      "/data/generate",
+      "POST",
+      {
+        kind: generatorKind,
+        rows: Number(form.get("rows")),
+        seed: Number(form.get("seed")),
       },
       binding,
     );
@@ -295,55 +322,73 @@ export function LiveData({
         </div>
         <button
           className="primary"
-          disabled={busy || (!!file && file.size > 2097152)}
+          disabled={busy || !file || file.size === 0 || file.size > 2097152}
           onClick={() => perform(upload)}
         >
           <Upload size={16} />
-          {file
-            ? l("上传至 HDFS", "Upload to HDFS")
-            : l("写入样例", "Save sample") + " · " + datasets[kind].file}
+          {l("上传至 HDFS", "Upload to HDFS")}
         </button>
-        {kind !== "words" && (
-          <>
+        {file && (!file.size || file.size > 2097152) && (
+          <p role="alert">
+            {l(
+              "请选择非空、大小不超过 2 MiB 的文件。",
+              "Choose a non-empty file up to 2 MiB.",
+            )}
+          </p>
+        )}
+        <details className="input-generator">
+          <summary>{l("生成实验输入", "Generate experiment input")}</summary>
+          <p>
+            {l(
+              "在当前 HDFS 工作区写入独立的输入版本，不会启动作业。",
+              "Create an input version in this HDFS workspace without starting a job.",
+            )}
+          </p>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (busy) return;
+              const data = new FormData(event.currentTarget);
+              void perform(() => generate(data));
+            }}
+          >
+            <div className="studio-controls vertical">
+              <FilePicker
+                label={l("生成格式", "Input format")}
+                kind={generatorKind}
+                setKind={setGeneratorKind}
+                kinds={inputKinds.filter((k) => k !== "words")}
+              />
+            </div>
             <div className="studio-controls">
               <label>
                 {l("生成行数", "Rows")}
                 <input
+                  name="rows"
                   type="number"
-                  value={rows}
-                  min="1"
-                  max="40000"
-                  onChange={(e) => setRows(Number(e.target.value))}
+                  defaultValue={120}
+                  min={1}
+                  max={40000}
+                  required
                 />
               </label>
               <label>
                 {l("随机种子", "Seed")}
                 <input
+                  name="seed"
                   type="number"
-                  value={seed}
-                  onChange={(e) => setSeed(Number(e.target.value))}
+                  defaultValue={42}
+                  min={-2147483647}
+                  max={2147483647}
+                  required
                 />
               </label>
             </div>
-            <button
-              className="soft"
-              disabled={busy || rows < 1 || rows > 40000 || !!file}
-              onClick={() =>
-                perform(async () => {
-                  const saved = await api<InputFile>(
-                    "/data/generate",
-                    "POST",
-                    { rows, kind, seed },
-                    binding,
-                  );
-                  await refresh(saved.id);
-                })
-              }
-            >
+            <button type="submit" className="soft" disabled={busy}>
               {l("生成并写入 HDFS", "Generate in HDFS")}
             </button>
-          </>
-        )}
+          </form>
+        </details>
         {error && <p role="alert">{error}</p>}
       </section>
       <section className="panel studio" data-glass=".61">

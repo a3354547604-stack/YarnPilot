@@ -1,0 +1,843 @@
+/* Tide uses the upstream WebGL glass only on the controls and overview.
+   The long work and report pages use translucent reading surfaces. */
+body.tide {
+  --ink: #062f4d;
+  --sub: #254d68;
+  --aqua: #00756e;
+  --blue: #075da7;
+  --paper: #effaff;
+  --quiet: #356d8b;
+  --rule: #1350762b;
+  --track: #08567c1a;
+  --key: #045f9e;
+  --key-ink: white;
+  --selected: #f2fcffdc;
+  --glaze:
+    inset 0 1.5px 1.5px #fff, inset 1px 0 1.5px #ffffff8a,
+    inset -1px -1.5px 1.5px #edffffa3;
+  --base-shadow: 0 4px 9px #0458860a, 0 18px 33px -10px #01548126;
+  --tide-wash: linear-gradient(
+    135deg,
+    #ffffff48,
+    transparent 46%,
+    #deffff12 80%,
+    #ffffff30
+  );
+  --deck-tint: #def5ff78;
+  background-color: #c5e9fc;
+}
+body.tide.night {
+  --ink: #ecfaff;
+  --sub: #c3e5fa;
+  --aqua: #5cf4dc;
+  --blue: #86cfff;
+  --key: #8aeaff;
+  --key-ink: #002945;
+  --paper: #0b233a;
+  --track: #96d5f424;
+  --rule: #ade9ff30;
+  --selected: #92d8ff27;
+  --glaze:
+    inset 0 1px 1.5px #ecffff93, inset 1px 0 1px #cef7ff50,
+    inset -1px -1.5px 2px #d5eeff42;
+  --base-shadow: 0 4px 15px #001f3940, 0 16px 42px -15px #00091461;
+  --deck-tint: #011f3c9e;
+  --tide-wash: linear-gradient(
+    140deg,
+    #b4f8ff18,
+    transparent 49%,
+    #66e5ff07 77%,
+    #aaffff12
+  );
+  background-color: #072344;
+}
+html:has(body.tide-shell) {
+  scroll-padding-top: calc(94px + env(safe-area-inset-top, 0px));
+}
+.tide:not(.theme-blend) #scene,
+.tide .scene-fade {
+  display: none;
+}
+#tide-world,
+#alpine-world {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+#tide-world {
+  z-index: -2;
+}
+#alpine-world {
+  z-index: -1;
+  background: #cbe0ef center / cover no-repeat;
+}
+.night #alpine-world {
+  background-blend-mode: multiply;
+  background-color: #36536a;
+}
+#alpine-world[data-covered] {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .theme-blend #alpine-world {
+    transition: opacity 480ms cubic-bezier(0.37, 0.02, 0.18, 1);
+  }
+  /* Rasterize the SVG behind the opaque lake before the first switch. */
+  .tide-shell:not(.tide) #tide-world {
+    will-change: opacity;
+  }
+}
+#tide-art,
+.tide-light {
+  pointer-events: none;
+  user-select: none;
+  position: fixed;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  z-index: -2;
+  object-fit: cover;
+}
+.tide-light {
+  z-index: -1;
+  overflow: clip;
+}
+.tide-light:before,
+.tide-light:after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: -15% -14%;
+  background:
+    radial-gradient(ellipse 32% 6% at 75% 74%, #b4ffff87, transparent),
+    radial-gradient(ellipse 31% 5% at 48% 51%, #f5ffff9e, transparent);
+  transform: rotate(-27deg);
+}
+.tide-light:after {
+  transform: rotate(17deg);
+  opacity: 0.57;
+  background: radial-gradient(
+    ellipse 45% 6% at 25% 57%,
+    #55efff94,
+    transparent
+  );
+}
+.night .tide-light {
+  opacity: 0.22;
+}
+.tide-shell #workspace {
+  width: min(1200px, 90vw);
+  padding: 10px 0 calc(44px + env(safe-area-inset-bottom, 0px));
+}
+.tide-shell #workspace > header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 0 12px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.tide-shell #workspace > main {
+  isolation: isolate;
+}
+/* Keep scrolled text out of the gaps between the header controls. */
+.tide-shell #workspace > header::before {
+  content: "";
+  position: absolute;
+  --fade: min(32px, 2.4vw);
+  inset: 0 calc(-1 * var(--fade)) -12px;
+  z-index: -1;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--paper) 48%, transparent);
+  backdrop-filter: blur(20px) saturate(1.24);
+  mask-image:
+    linear-gradient(black calc(100% - 21px), transparent),
+    linear-gradient(
+      to right,
+      transparent,
+      black var(--fade),
+      black calc(100% - var(--fade)),
+      transparent
+    );
+  mask-composite: intersect;
+}
+@supports (animation-timeline: scroll()) {
+  .tide-shell #workspace > header::before {
+    animation: tide-veil linear both;
+    animation-timeline: scroll(root block);
+    animation-range: 0px 45px;
+  }
+  @keyframes tide-veil {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
+.tide-shell .brand {
+  color: var(--ink);
+  font-size: 24px;
+  font-weight: 710;
+  letter-spacing: -1.2px;
+}
+.tide-shell .brand svg {
+  color: #075889;
+  filter: none;
+}
+.tide.night .brand svg {
+  color: #8ce4ff;
+}
+.tide-shell .actions {
+  gap: 3px;
+}
+.tide-shell .actions button {
+  border-radius: 50%;
+  height: 38px;
+  width: 38px;
+}
+.tide-shell .quick-search:hover {
+  background: var(--selected);
+}
+.tide-shell .heading {
+  margin: 18px 0 26px;
+  align-items: center;
+}
+.tide [data-page="overview"] .heading {
+  margin: clamp(14px, 3vh, 40px) 0 clamp(20px, 3vh, 32px);
+}
+.tide-shell h1 {
+  font-size: clamp(30px, 2.95vw, 42px);
+  font-weight: 590;
+  letter-spacing: -0.043em;
+}
+.tide [data-page="overview"] h1 {
+  font-size: clamp(37px, 3.8vw, 54px);
+  font-weight: 555;
+  letter-spacing: -0.05em;
+}
+.tide .headline .badge {
+  letter-spacing: 0.02em;
+}
+.tide-shell .cluster {
+  font-size: 14px;
+  gap: 9px;
+  color: var(--sub);
+  margin-top: 9px;
+}
+.tide .cluster,
+.tide-shell .heading h1,
+.tide .timestamp {
+  text-shadow: 0 1px 10px color-mix(in srgb, var(--paper) 28%, transparent);
+}
+.tide-shell .heading > .timestamp:has(time) {
+  display: grid;
+  box-shadow: none;
+  background: none;
+  backdrop-filter: none;
+  text-align: right;
+  padding: 0;
+  gap: 4px;
+  font-weight: 400;
+}
+.tide .timestamp time {
+  font-size: clamp(31px, 2.72vw, 40px);
+  font-weight: 405;
+  line-height: 1.15;
+  letter-spacing: -0.044em;
+}
+.tide .timestamp small {
+  font-size: 12px;
+  color: var(--sub);
+  letter-spacing: 0.02em;
+}
+.tide .view-content [data-glass] {
+  --panel-radius: 30px;
+  background:
+    linear-gradient(140deg, #ffffff15, transparent),
+    color-mix(in srgb, var(--paper) 80%, transparent);
+  backdrop-filter: blur(22px) saturate(1.12);
+  box-shadow: var(--glaze), var(--base-shadow);
+}
+.tide .view-content .metric,
+.tide .view-content .pair > .panel,
+.tide header .actions,
+.tide .heading .segments.sub-pages {
+  position: relative;
+  isolation: isolate;
+  box-shadow: var(--glaze), var(--base-shadow);
+  background: var(--tide-wash);
+  backdrop-filter: none;
+}
+.tide .view-content .tide-skin,
+.tide .tide-skin {
+  position: absolute;
+  inset: 0;
+  /* Offscreen surfaces keep the last canvas size until they re-enter view. */
+  overflow: clip;
+  overflow-clip-margin: 2px;
+  pointer-events: none;
+  z-index: -1;
+  border-radius: inherit;
+  animation: none;
+  background: color-mix(in srgb, var(--paper) 53%, transparent);
+  backdrop-filter: blur(15px) saturate(1.36);
+}
+.tide .tide-skin > canvas {
+  display: block;
+}
+.tide :is(.metric, .pair > .panel) .lens-light {
+  opacity: 0.88;
+}
+.tide :is(.metric, .pair > .panel) .lens-light > span {
+  --shine: #ffffff12;
+  background:
+    radial-gradient(ellipse 91px 3px at 50% 0%, white, transparent),
+    radial-gradient(ellipse 90px 3px at 60% 100%, #f4ffffd4, transparent),
+    radial-gradient(ellipse 93px 95px at 50% 5%, var(--shine), transparent);
+}
+.tide .view-content .metric {
+  --panel-radius: 32px;
+  padding: clamp(20px, 1.8vw, 28px);
+}
+.tide .metricName {
+  gap: 9px;
+  font-size: 14px;
+  letter-spacing: -0.012em;
+  color: var(--ink);
+}
+.tide .metric .symbol {
+  box-shadow: none;
+  background: none;
+  color: inherit;
+  border-radius: 0;
+  width: auto;
+  height: auto;
+}
+.tide .metric:nth-child(odd) {
+  --accent: var(--aqua) !important;
+}
+.tide .metric:nth-child(even) {
+  --accent: var(--blue) !important;
+}
+.tide .metricValue {
+  margin-top: 15px;
+  gap: 6px;
+  font-weight: 500;
+  letter-spacing: -0.045em;
+  flex-wrap: wrap;
+}
+.tide .metricValue strong {
+  font-size: clamp(33px, 2.68vw, 40px);
+  font-weight: 545;
+  letter-spacing: -0.055em;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.tide .metricValue .tide-meter {
+  margin-left: auto;
+  align-self: center;
+  width: clamp(37px, 3.3vw, 48px);
+  rotate: -90deg;
+  filter: drop-shadow(0 1px 2px #0d83b127);
+}
+.tide .metric .cover:hover {
+  background: #e8ffff18;
+}
+.tide .view-content .pair > .panel {
+  --panel-radius: 33px;
+  padding: clamp(20px, 1.9vw, 28px);
+}
+.tide .pair {
+  grid-template-columns: minmax(0, 1.88fr) minmax(330px, 1fr);
+}
+.tide .pair h2 {
+  font-size: 18px;
+  font-weight: 640;
+  letter-spacing: -0.025em;
+}
+.tide #plot {
+  height: clamp(176px, 21.6vh, 238px);
+  margin-top: 12px;
+  --aqua: #006b67;
+  --blue: #0758a9;
+  --rule: #0b4b742b;
+}
+.tide.night #plot {
+  --aqua: #53f5d6;
+  --blue: #87cdff;
+  --rule: #e9faff2b;
+}
+.tide .legend {
+  margin: 15px 0 8px;
+}
+.tide .chart .segments {
+  border-radius: 30px;
+  box-shadow: inset 0 1px 2px #00477915;
+}
+.tide .chart .segments button {
+  font-size: 13px;
+  font-weight: 545;
+  padding: 5px 12px;
+}
+.tide .capacity {
+  margin: 16px 0 0;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.tide .capacity strong {
+  font-size: 25px;
+  font-weight: 590;
+  letter-spacing: -0.05em;
+}
+.tide .capacity small {
+  font-size: 14px;
+}
+.tide .queueList {
+  margin-top: 10px;
+  max-height: clamp(186px, 22vh, 242px);
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+}
+.tide .queueList button.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 3px;
+  font-size: 13px;
+  border-radius: 10px;
+}
+.tide .queueName {
+  font-weight: 590;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.tide .queueName:before {
+  display: none;
+}
+.tide .qty {
+  font-size: 13px;
+  gap: 4px;
+}
+.tide .queueList .wait {
+  font-size: 11px;
+  padding: 2px 6px;
+}
+.queue-track,
+.queue-track span {
+  height: 8px;
+  display: block;
+  border-radius: 8px;
+}
+.queue-track {
+  width: 100%;
+  background: var(--track);
+  box-shadow: inset 0 1px 2px #003f7418;
+  overflow: hidden;
+}
+.queue-track span {
+  transform-origin: left;
+  background: linear-gradient(90deg, #007ad3, #00b9c6);
+  box-shadow: inset 0 1px 1px #ffffff50;
+}
+.night .queue-track span {
+  background: linear-gradient(90deg, #4b99ff, #50eadf);
+}
+.tide-shell #workspace header nav {
+  grid-area: 1 / 2;
+  justify-self: center;
+  width: clamp(536px, 44vw, 588px);
+  overflow: clip;
+  overflow-clip-margin: min(9px, 2.5vw);
+  border-radius: 100px;
+  padding: 5px;
+  gap: 2px;
+  display: flex;
+  isolation: isolate;
+  background:
+    var(--tide-wash, linear-gradient(#ffffff15, transparent)),
+    var(--deck-tint, var(--track));
+  backdrop-filter: blur(22px) saturate(1.45);
+  box-shadow:
+    var(--glaze),
+    inset 0 -3px 9px #3183b523,
+    0 2px 8px #0053881f,
+    0 12px 26px -9px #03487342;
+}
+.tide header nav .tide-skin {
+  opacity: 0.78;
+}
+.tide-shell #workspace header nav button {
+  position: relative;
+  height: 42px;
+  gap: 7px;
+  padding: 0 8px;
+  min-width: 0;
+  flex: 1 0 auto;
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 570;
+  border-radius: 50px;
+}
+.tide-shell #workspace header nav button svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.8;
+}
+.tide #workspace nav[data-travel] button {
+  z-index: 1;
+  background: none;
+  box-shadow: none;
+}
+/* The selected pill can cross another button without covering its label
+   or intercepting the next click. */
+.tide #workspace nav[data-travel] button[aria-current="false"] {
+  z-index: 2;
+}
+.tide-shell #workspace header nav button:enabled:active {
+  transform: none;
+}
+.tide-shell #workspace header nav button:focus-visible {
+  outline-offset: -2px;
+}
+.tide header nav button[aria-current="page"] {
+  color: var(--key);
+}
+.tide header nav [data-glass-highlight] {
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  border-radius: inherit;
+  background-color: #ffffffde;
+  background-image: linear-gradient(120deg, #fff9, transparent 57%, #cfefff55);
+  box-shadow:
+    inset 1px 2px 1px white,
+    inset 0 -2px 4px #a2deec6e,
+    0 3px 10px #0b548827;
+  z-index: -1;
+}
+.tide header nav button > svg,
+.tide header nav button > span:last-child {
+  position: relative;
+}
+.tide header nav[data-glass-traveling] [data-glass-highlight] {
+  opacity: 0;
+}
+.tide header nav[data-glass-traveling] button {
+  color: var(--ink);
+}
+.tide.night header nav [data-glass-highlight] {
+  background-color: #245379c9;
+  background-image: linear-gradient(140deg, #e6ffff3b, transparent 69%);
+  box-shadow:
+    var(--glaze),
+    0 3px 8px #00152757;
+}
+.tide .queueList button:hover {
+  background: #d9f8ff27;
+}
+.glass-credit {
+  font-size: 12px;
+  margin-top: 14px;
+  color: var(--sub);
+}
+.glass-credit summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.glass-credit pre {
+  white-space: pre-wrap;
+  font: inherit;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .tide #workspace header nav:not([data-glass-moving], .dragging) button:hover {
+    color: var(--key);
+  }
+  .tide #workspace header nav[data-glass-moving] button svg {
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Keep the glass and native inputs stationary. Reveal each group once,
+     with directional motion on the heading instead of every label. */
+  .tide-shell .heading-copy {
+    animation: tide-heading 340ms cubic-bezier(0.19, 0.8, 0.24, 1) backwards;
+  }
+  @keyframes tide-heading {
+    from {
+      opacity: 0.4;
+      transform: translate3d(var(--entry-x, 0px), 5px, 0);
+    }
+  }
+  .tide .view-content > :not(.metrics, .pair, .studio-grid, .settings-grid),
+  .tide
+    .view-content
+    :is(.metrics, .pair, .studio-grid)
+    > :is(.panel, .metric) {
+    animation: enter-page 280ms min(var(--delay, 0ms), 90ms) var(--rest)
+      backwards;
+  }
+  .tide .view-content > .pair + .listing {
+    --delay: 90ms;
+  }
+  .tide header nav[data-glass-moving] > canvas {
+    will-change: transform, opacity;
+  }
+  .tide header nav[data-travel] button > :is(svg, span:last-child) {
+    transition:
+      scale 230ms var(--bounce),
+      translate 230ms var(--rest);
+  }
+  .tide header nav[data-travel] button:active > :is(svg, span:last-child) {
+    translate: 0 1px;
+    scale: 0.96;
+    transition-duration: 75ms;
+  }
+  .tide .tide-light:before {
+    animation: current 14s ease-in-out infinite alternate;
+  }
+  .tide .tide-light:after {
+    animation: current 18s ease-in-out infinite alternate-reverse;
+  }
+  @keyframes current {
+    to {
+      translate: 8% -6%;
+      opacity: 0.32;
+    }
+  }
+  .tide-meter circle:last-child {
+    animation: meterIn 0.95s var(--delay, 0ms) var(--rest) backwards;
+    transition: stroke-dashoffset 0.7s var(--rest);
+  }
+  @keyframes meterIn {
+    from {
+      stroke-dashoffset: 100;
+    }
+  }
+  .queue-track span {
+    animation: settle-bar 0.78s 0.16s var(--rest) backwards;
+    transition: transform 0.48s var(--rest);
+  }
+  .tide .metric {
+    transition:
+      translate 0.4s var(--bounce),
+      box-shadow 0.4s,
+      scale 0.32s var(--bounce);
+  }
+  .tide .metric:has(.cover:active) {
+    scale: 0.981;
+  }
+  .tide .metric:has(.cover:hover) {
+    translate: 0 -3px;
+    box-shadow:
+      var(--glaze),
+      0 21px 50px -9px #01528133;
+  }
+}
+@media (max-height: 825px) and (min-width: 921px) {
+  .tide-shell #workspace {
+    padding-top: 2px;
+  }
+  .tide [data-page="overview"] .heading {
+    margin: 9px 0 20px;
+  }
+  .tide [data-page="overview"] h1 {
+    font-size: 39px;
+  }
+  .tide .view-content .metric {
+    padding: 18px 22px;
+    --panel-radius: 28px;
+  }
+  .tide .metricValue {
+    margin-top: 11px;
+  }
+  .tide .view-content .pair > .panel {
+    padding: 19px 22px;
+    --panel-radius: 29px;
+  }
+  .tide #plot {
+    height: 167px;
+  }
+}
+@media (max-width: 1100px) {
+  .tide-shell #workspace {
+    width: 94vw;
+  }
+  .tide .metricValue {
+    gap: 5px;
+    font-size: 13px;
+  }
+  .tide .metricValue strong {
+    font-size: 31px;
+  }
+  .tide .metricValue .tide-meter {
+    width: 34px;
+  }
+}
+@media (max-width: 979px) {
+  .tide-shell #workspace > header {
+    grid-template-columns: 1fr auto;
+    top: -60px;
+  }
+  .tide-shell #workspace header nav {
+    grid-area: 2 / 1 / 3 / -1;
+    width: min(100%, 610px);
+  }
+  .tide-shell #workspace > header:has(.actions :focus-visible) {
+    top: 0;
+  }
+}
+@media (max-width: 920px) {
+  .tide .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tide-shell #workspace {
+    width: 92vw;
+    padding-top: 3px;
+  }
+  .tide .view-content .pair > .panel,
+  .tide .view-content .metric {
+    --panel-radius: 26px;
+    padding: 20px;
+  }
+  .tide .queueList {
+    max-height: 208px;
+  }
+  .tide-shell .heading {
+    gap: 13px;
+  }
+}
+@media (max-width: 700px) {
+  .tide-shell #workspace > header {
+    top: -55px;
+  }
+  .tide-shell .heading,
+  .tide [data-page="overview"] .heading {
+    margin: 12px 0 18px;
+  }
+  .tide [data-page="overview"] h1 {
+    font-size: 30px;
+  }
+  .tide-shell .cluster {
+    font-size: 12px;
+    gap: 6px;
+  }
+  .tide-shell .brand {
+    font-size: 20px;
+    gap: 4px;
+  }
+  .tide-shell .brand svg {
+    width: 27px;
+  }
+  .tide .timestamp time {
+    font-size: 23px;
+  }
+  .tide .timestamp small {
+    font-size: 10px;
+  }
+  .tide .view-content .metric,
+  .tide .view-content .pair > .panel {
+    border-radius: 23px;
+    padding: 16px;
+  }
+  .tide .metricName {
+    font-size: 12px;
+    gap: 5px;
+  }
+  .tide .metricName svg {
+    width: 15px;
+  }
+  .tide .metricValue {
+    margin-top: 12px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .tide .metricValue strong {
+    font-size: 27px;
+  }
+  .tide .metricValue .tide-meter {
+    width: 30px;
+  }
+  .tide-shell .actions button {
+    width: 33px;
+    height: 33px;
+  }
+  .tide .chart .segments button {
+    padding: 5px 9px;
+    font-size: 12px;
+  }
+  .tide .pair h2 {
+    font-size: 16px;
+  }
+  .tide #plot {
+    height: 170px;
+  }
+}
+@media (max-width: 585px) {
+  .tide-shell #workspace header nav {
+    padding: 5px;
+    gap: 0;
+    border-radius: 28px;
+  }
+  .tide-shell #workspace header nav button {
+    font-size: clamp(10px, 2.85vw, 12px);
+    padding: 0;
+    height: 50px;
+    gap: 3px;
+    flex: 1;
+    flex-direction: column;
+  }
+}
+@media (max-width: 390px) {
+  .tide-shell #workspace > header {
+    top: -52px;
+  }
+  .tide-shell .heading .timestamp:has(time) {
+    display: flex;
+    gap: 9px;
+    align-items: center;
+  }
+  .tide .timestamp time {
+    font-size: 17px;
+    font-weight: 540;
+  }
+  .tide .view-content .metric {
+    padding: 14px 12px;
+  }
+  .tide .metricValue strong {
+    font-size: 25px;
+  }
+  .tide .metricValue .tide-meter {
+    width: 25px;
+  }
+  .tide .metricValue {
+    font-size: 11px;
+    gap: 2px;
+  }
+  .tide-shell .actions button {
+    width: 30px;
+    height: 30px;
+  }
+  .tide .pair .legend {
+    gap: 10px;
+  }
+}
+
+/* Give tall tables and editing panels the same silhouette without a WebGL
+   buffer the height of an entire document. */
+.tide .studio-list button[aria-pressed="true"] .studio-icon:not(.failed) svg {
+  color: var(--key-ink);
+}
+.tide .queueList button .queue-track {
+  flex-basis: 100%;
+}
+.tide-shell header .appearance {
+  gap: 1px;
+}
+.tide .view-content .pair .queueList {
+  padding-inline-end: 2px;
+}

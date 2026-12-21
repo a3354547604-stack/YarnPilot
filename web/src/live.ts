@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import {
   acceptSample,
   sampleFailed,
-  selectScenario,
+  waiting,
   type Monitor,
   type Snapshot,
 } from "./model";
@@ -15,16 +15,18 @@ const errors = {
 type Result = Monitor & { key: string; error?: keyof typeof errors };
 const initial = (key: string): Result => ({
   key,
-  ...selectScenario("loading"),
+  ...waiting,
 });
 
-export function useLive(enabled: boolean, config: Config) {
-  const profile = enabled ? config.profile : null;
+export function useLive(config: Config, paused: boolean) {
+  const profile = config.profile;
   const key = JSON.stringify(profile);
   const [result, set] = useState(() => initial(key));
   useEffect(() => {
-    set(initial(key));
-    if (!profile) return;
+    // Configuration checks are explicit. Preserve the last reading on return
+    // only when the saved profile is still the same.
+    set((old) => (old.key === key ? old : initial(key)));
+    if (!profile || paused) return;
     const controller = new AbortController();
     let pending = false;
     async function poll() {
@@ -76,11 +78,12 @@ export function useLive(enabled: boolean, config: Config) {
       controller.abort();
       window.clearInterval(timer);
     };
-  }, [profile, key]);
+  }, [profile, key, paused]);
   const current = result.key === key ? result : initial(key);
   if (!profile && !config.loading)
     return {
-      ...selectScenario("offline"),
+      ...waiting,
+      status: "offline" as const,
       changed: false,
       message: "Save a connection in Settings first." as const,
     };

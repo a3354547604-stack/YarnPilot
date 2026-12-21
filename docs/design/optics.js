@@ -1,7 +1,9 @@
 // Only the background is refracted. All labels and controls stay in the DOM.
 window.optics = (() => {
   const canvas = document.getElementById("scene");
-  const gl = canvas.getContext("webgl2", {
+  const backdrop = document.getElementById("alpine-world") || document.body;
+  let gl, external = null;
+  const context = () => canvas.getContext("webgl2", {
     antialias: false,
     alpha: false,
     depth: false,
@@ -157,6 +159,7 @@ window.optics = (() => {
  }`;
   let pending = 0;
   let available = false;
+  let preview = false;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   let shade, fade, lastScene;
   function sameLayer(layer, previous) {
@@ -199,6 +202,12 @@ window.optics = (() => {
     };
   }
   const source = new Image();
+  function preloadWallpaper() {
+    if (source.src) return;
+    source.src = window.alpineTexture;
+    // Decode only the built-in image. No Alpine GPU context is needed here.
+    source.decode().catch(() => {});
+  }
   function compile(type, code) {
     const shader = gl.createShader(type);
     gl.shaderSource(shader, code);
@@ -254,14 +263,15 @@ window.optics = (() => {
     gl.uniform2f(uniforms.textureSizePx, source.width, source.height);
     shade = lastScene = undefined;
     available = true;
+    // Keep the preview visible until the canvas has real pixels.
+    if (backdrop.style.backgroundImage) canvas.style.visibility = "hidden";
     document.documentElement.classList.add("gpu");
-    document.body.style.removeProperty("background-image");
     schedule();
     window.dispatchEvent(new Event("opticsready"));
   }
   function draw() {
     pending = 0;
-    if (!available) return;
+    if (external !== null || !available) return;
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     if (!w || !h) return;
@@ -348,9 +358,13 @@ window.optics = (() => {
     }
     shade = target;
     paint(target);
+    if (canvas.style.visibility === "hidden") {
+      canvas.style.removeProperty("visibility");
+      backdrop.style.removeProperty("background-image");
+    }
   }
   function schedule() {
-    if (available && !pending) pending = requestAnimationFrame(draw);
+    if (external === null && available && !pending) pending = requestAnimationFrame(draw);
   }
   function save() {
     lastScene = undefined;
@@ -364,10 +378,18 @@ window.optics = (() => {
     stopFade();
     available = false;
     document.documentElement.classList.remove("gpu");
-    document.body.style.backgroundImage = "url(" + source.src + ")";
+    backdrop.style.backgroundImage = "url(" + source.src + ")";
     window.dispatchEvent(new Event("opticsready"));
   };
+  source.onerror = () => {
+    if (external === null) fallback();
+  };
   source.onload = () => {
+    if (external !== null) return;
+    // The first WebGL context and texture upload can block the entire
+    // transition. The decoded wallpaper is enough until the fade settles.
+    if (preview || !source.naturalWidth) return fallback();
+    gl = context();
     if (!gl) return fallback();
     try {
       init();
@@ -376,19 +398,35 @@ window.optics = (() => {
       console.warn(error);
     }
   };
-  // The inline texture may decode before the remaining deferred scripts load.
-  addEventListener(
-    "DOMContentLoaded",
-    () => {
-      source.src = window.alpineTexture;
-    },
-    { once: true },
-  );
+  // The app can use another renderer while keeping the same inspector and
+  // preferences. Do not allocate the Alpine context or draw both scenes.
+  function useExternalRenderer(ready, defer = false) {
+    external = ready;
+    preview = defer && !available;
+    stopFade();
+    if (external !== null || defer) lastScene = undefined;
+    if (ready === null) {
+      document.documentElement.classList.toggle("gpu", available);
+      if (!source.src) source.src = window.alpineTexture;
+      else if (gl && !gl.isContextLost() && available) {
+        schedule();
+        window.dispatchEvent(new Event("opticsready"));
+      }
+      else if (source.complete) source.onload();
+      return;
+    }
+    document.documentElement.classList.toggle("gpu", ready);
+    backdrop.style.removeProperty("background-image");
+    window.dispatchEvent(new Event("opticsready"));
+  }
+  if (!canvas.hasAttribute("data-defer-alpine"))
+    addEventListener("DOMContentLoaded", () => useExternalRenderer(null), { once: true });
   canvas.addEventListener("webglcontextlost", (e) => {
     e.preventDefault();
-    fallback();
+    available = false;
+    if (external === null) fallback();
   });
-  canvas.addEventListener("webglcontextrestored", init);
+  canvas.addEventListener("webglcontextrestored", () => { if (external === null) init(); });
   function reposition() {
     stopFade();
     schedule();
@@ -408,7 +446,7 @@ window.optics = (() => {
   }
   addEventListener("pointermove", (event) => {
     if (event.pointerType !== "mouse" || reduced.matches) return;
-    const target = event.target.closest?.("[data-lens]");
+    const target = event.target.closest?.("[data-lens], .tide .metric, .tide .pair > .panel");
     if (light.parentNode !== target) {
       dim();
       if (!target) return;
@@ -435,7 +473,9 @@ window.optics = (() => {
   observer.observe(workspace);
   let panels = new Set();
   function syncPanels() {
-    const current = new Set(workspace.querySelectorAll("[data-glass]"));
+    // CSS reading surfaces already frost the live wallpaper. Painting a
+    // second, opaque panel underneath makes them flash white at handover.
+    const current = new Set(workspace.querySelectorAll("[data-glass]:not([data-css-glass] *)"));
     for (const el of panels) {
       if (!current.has(el)) {
         observer.unobserve(el);
@@ -471,10 +511,12 @@ window.optics = (() => {
   return {
     settings,
     presets,
+    preloadWallpaper,
     schedule,
     save,
+    useExternalRenderer,
     get available() {
-      return available;
+      return external ?? available;
     },
   };
 })();

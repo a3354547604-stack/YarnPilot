@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 if not exist "server\target\yarnpilot.jar" (
-    echo Build YarnPilot first. See server\README.md.
+    echo YarnPilot JAR not found. Check the extracted files or build the service. See README.md.
     pause
     exit /b 1
 )
@@ -16,7 +16,7 @@ echo YarnPilot http://127.0.0.1:%YARNPILOT_PORT%/#settings
 echo Press Ctrl+C to stop YarnPilot.
 "%RUNTIME%" -jar "server\target\yarnpilot.jar"
 if errorlevel 1 (
-    echo Check Java 21 and the local port. See server\README.md.
+    echo Check Java 21 and the local port. See README.md.
     pause
     exit /b 1
 )

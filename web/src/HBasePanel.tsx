@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { api, problem, say as l, type Binding } from "./work";
 import { roundId } from "./ExperimentGroups";
-import { templates, type Template } from "./demo";
+import { templates, type Template } from "./templates";
 import { t } from "./locale";
 import "./hbase.css";
 
@@ -343,7 +343,7 @@ export function HBasePanel({ binding }: { binding: Binding }) {
                       <a
                         className="more"
                         href={
-                          "?source=live&experiment=" +
+                          "?experiment=" +
                           source.id +
                           "#experiments"
                         }

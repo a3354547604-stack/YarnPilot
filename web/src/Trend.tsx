@@ -1,3 +1,4 @@
+import { TideSurface } from "./Tide";
 import { useLayoutEffect, useRef } from "react";
 import { init, use } from "echarts/core";
 import { LineChart } from "echarts/charts";
@@ -27,9 +28,8 @@ export function Trend({
 }) {
   const element = useRef<HTMLDivElement>(null);
   const api = useRef<ReturnType<typeof init> | null>(null);
-  const plotted = useRef<{ history: Sample["history"]; span: number } | null>(
-    null,
-  );
+  const plottedSpan = useRef<number | null>(null);
+  const reveal = useRef<Animation | null>(null);
   const selected = useRef(span);
   const selectedAt = useRef<string | null>(null);
   const cutoff = Date.parse(history.at(-1)!.at) - span * 60000;
@@ -69,11 +69,19 @@ export function Trend({
         view.resize();
     });
     observer.observe(target);
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+    const finish = () => {
+      if (reduce.matches) reveal.current?.cancel();
+    };
+    reduce.addEventListener("change", finish);
     return () => {
       observer.disconnect();
+      reduce.removeEventListener("change", finish);
+      reveal.current?.cancel();
+      reveal.current = null;
       api.current?.dispose();
       api.current = null;
-      plotted.current = null;
+      plottedSpan.current = null;
     };
   }, []);
   useLayoutEffect(() => motion.sync(), [span]);
@@ -96,16 +104,11 @@ export function Trend({
         fontSize: 11,
         hideOverlap: true,
       };
-      // Changing a label or a palette does not change the sampled values.
-      const dataChanged =
-        plotted.current?.history !== history || plotted.current.span !== span;
+      const previous = plottedSpan.current;
       api.current.setOption({
-        animation:
-          dataChanged &&
-          !matchMedia("(prefers-reduced-motion: reduce)").matches,
-        animationDuration: 600,
-        animationDurationUpdate: 420,
-        animationEasingUpdate: "cubicOut",
+        // The grid and the curves live on separate canvas layers. Reveal the
+        // already rendered curves without replaying every path each frame.
+        animation: false,
         grid: { left: 40, top: 10, bottom: 28, right: 21 },
         tooltip: {
           trigger: "axis",
@@ -121,7 +124,17 @@ export function Trend({
           data: rows.map((p) => (p.gap ? t("Sampling gap") : time(p.at))),
           axisTick: { show: false },
           axisLine: { show: false },
-          axisLabel: { ...axisLabel, showMaxLabel: true },
+          axisLabel: {
+            ...axisLabel,
+            // ECharts re-evaluates the interval on resize, even when the
+            // sample is unchanged while awaiting the next reading.
+            interval: (i: number) => {
+              const narrow = (api.current?.getWidth() ?? 0) < 520;
+              const step = Math.max(1, Math.ceil(end / (narrow ? 3 : 5)));
+              return i === end || (i % step === 0 && end - i >= step / 2);
+            },
+            showMaxLabel: true,
+          },
         },
         yAxis: {
           type: "value",
@@ -134,6 +147,7 @@ export function Trend({
         series: (["cpu", "memory"] as const).map((key, i) => ({
           id: key,
           type: "line",
+          zlevel: 1,
           name: i ? t("Memory") : "vCore",
           smooth: 0.28,
           showSymbol: rows.length === 1,
@@ -143,7 +157,23 @@ export function Trend({
           areaStyle: { opacity: 0.085 },
         })),
       });
-      plotted.current = { history, span };
+      if (previous !== span) {
+        const lines = target.querySelectorAll("canvas")[1];
+        if (lines && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          reveal.current?.cancel();
+          const first = previous === null;
+          reveal.current = lines.animate(
+            first
+              ? { clipPath: ["inset(0 100% 0 0)", "inset(0)"] }
+              : { opacity: [0.45, 1] },
+            {
+              duration: first ? 570 : 190,
+              easing: "cubic-bezier(.2,.72,.2,1)",
+            },
+          );
+        }
+      }
+      plottedSpan.current = span;
       if (selectedAt.current && document.activeElement === element.current) {
         const index = rows.findIndex((row) => row.at === selectedAt.current);
         cursor(index < 0 ? 0 : index);
@@ -167,6 +197,7 @@ export function Trend({
         t(total === 0 ? "Zero capacity" : "No capacity reported");
   return (
     <section className="chart panel" data-glass=".50">
+      <TideSurface kind="panel" />
       <div className="row">
         <h2>{t("Resource allocation")}</h2>
         <div className="segments">

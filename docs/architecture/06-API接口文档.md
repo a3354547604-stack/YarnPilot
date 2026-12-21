@@ -142,9 +142,9 @@ source 包括 id、name、experiment、ended、rounds，后者是按轮分组的
 
 业务冲突返回 HTTP 409 与 code。典型情况有 HOST_IDENTITY、SOURCE_CHANGED、INPUT_CHANGED、IN_USE、REVIEW_EXPIRED。采集失败由监控接口的错误处理返回。服务端不接收自定义命令、私钥正文或自由 SQL。
 
-## v0.2.0-alpha.1 演练边界
+## v0.4.0-rc.1 数据来源
 
-样例浏览、作业核对、演练、停止、重试与导出均由浏览器处理，不新增 API。DEMO 编号仅在当前页面会话内有效，不能用作 YARN Application ID。实时来源下仅可读集群监控数据。真实作业接口的计划见 [v0.2 计划](../../plans/v0.2/PLAN.md)。
+页面地址不再需要 `source` 参数，旧书签保留其余查询参数和路由。概览只接受当前连接的 `source=live` 响应。历史报告继续使用 `source=history`。未配置连接时不请求集群或作业接口。上传文件须明确选择非空文件。实验输入生成器默认折叠，只有主动提交后才调用 `POST /api/v1/work/data/generate`。数据与作业接口的请求和响应格式不变。
 
 本文定义计划中的平台接口，供前后端实现与验收对照。统一前缀为 /api/v1。路径中的花括号表示资源标识。对外使用 JSON，时间按 ISO 8601 UTC 传递，时长字段以 Ms 结尾。列表使用 cursor、limit 和 nextCursor，默认每页 20 项。
 

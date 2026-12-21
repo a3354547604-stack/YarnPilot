@@ -11,7 +11,7 @@ import {
   stats,
 } from "./resourceHistory";
 import type { Experiment, Round } from "./Experiments";
-import { templates } from "./demo";
+import { templates } from "./templates";
 import { t } from "./locale";
 import "./resource-trace.css";
 

@@ -185,8 +185,8 @@ export function Client({
             ))}
           </div>
           {saved && (
-            <a className="more" href="?source=live#data">
-              {l("打开真实数据管理 →", "Open live data →")}
+            <a className="more" href="#data">
+              {l("打开数据管理 →", "Open data →")}
             </a>
           )}
         </div>

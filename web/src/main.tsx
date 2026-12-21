@@ -3,16 +3,20 @@ import { createPortal, flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
   ArrowRight,
+  Cable,
   ExternalLink,
   ChevronDown,
   Clock,
   Layers,
   FolderOpen,
   LayoutDashboard,
+  Search,
   List,
   Server,
   Settings,
   SlidersHorizontal,
+  MountainSnow,
+  Waves,
   Moon,
   Sun,
 } from "lucide-react";
@@ -24,8 +28,8 @@ import "../../docs/design/alpine.css";
 import "../../docs/design/motion.css";
 import "../../docs/design/popovers.css";
 import "./styles.css";
-import { scenarios, selectScenario, tick, time, type Scenario } from "./model";
-import { pages, t, i18n, scenariosText } from "./locale";
+import { time } from "./model";
+import { pages, t, i18n, statusText } from "./locale";
 import { Glass, inspector, toggleGlass } from "./Glass";
 import { LiveSetup, LiveRuns, useJobs } from "./LiveJobs";
 import { HBasePanel } from "./HBasePanel";
@@ -33,7 +37,7 @@ import { Experiments } from "./Experiments";
 import { LiveData, useBinding } from "./LiveData";
 import { Client } from "./Client";
 import { Connection, Feedback } from "./Connection";
-import { useStudio, DataStudio, Setup, Runs } from "./Studio";
+import "./studio.css";
 import { useLive } from "./live";
 import { offline, useSettings } from "./settings";
 import {
@@ -47,10 +51,26 @@ import {
   type Filters,
 } from "./Monitor";
 
+import {
+  TideBackdrop,
+  TideContext,
+  TideSurface,
+  useTide,
+  navKeys,
+  paintNavGlass,
+  GlassCredit,
+} from "./Tide";
+import { GlassLens } from "./vendor/liquid-glass/glass-lens";
 import "./surface.css";
+import "./tide.css";
+import "./settings.css";
 
-const live =
-  !offline && new URLSearchParams(location.search).get("source") === "live";
+// Old bookmarks may still carry a source selector. Keep the route and record IDs.
+const initialUrl = new URL(location.href);
+if (initialUrl.protocol !== "file:" && initialUrl.searchParams.has("source")) {
+  initialUrl.searchParams.delete("source");
+  history.replaceState(history.state, "", initialUrl);
+}
 const dialog = document.querySelector("dialog")!;
 const icons = [LayoutDashboard, List, FolderOpen, Server, Settings].map(
   (Icon) => <Icon key={Icon.displayName} size={17} />,
@@ -75,7 +95,7 @@ const sections = {
 type Route = keyof typeof sections;
 const navTargets: Record<(typeof pages)[number], Route> = {
   Overview: "overview",
-  Jobs: live ? "applications" : "jobs",
+  Jobs: "applications",
   Data: "data",
   Resources: "nodes",
   Settings: "settings",
@@ -115,9 +135,21 @@ function Dashboard() {
   const [page, setPage] = useState(locationPage);
   const [entry, setEntry] = useState("");
   const [dark, setDark] = useState(false);
+  const tide = useTide(page === "settings");
+  const tideShell = tide.enabled || page === "settings";
+  useEffect(() => {
+    if (page === "settings" && tide.enabled) optics.preloadWallpaper();
+  }, [page, tide.enabled]);
+  const appearance = useMemo(
+    () => ({ enabled: tide.enabled, native: tide.native, dark }),
+    [tide.enabled, tide.native, dark],
+  );
   const [en, setEn] = useState(false);
   // Sampling and navigation do not change the inspector's eleven controls.
-  const glassPanel = useMemo(() => createPortal(<Glass />, inspector), [en]);
+  const glassPanel = useMemo(
+    () => createPortal(<Glass tide={tide.enabled} />, inspector),
+    [en, tide.enabled],
+  );
   const config = useSettings(({ language, theme }) => {
     void i18n.changeLanguage(language);
     setEn(language === "en");
@@ -130,24 +162,19 @@ function Dashboard() {
   const [panel, setPanel] = useState<{ detail: Detail; stamp: string } | null>(
     null,
   );
-  const [monitor, setMonitor] = useState(() => selectScenario("online"));
-  const reading = useLive(live, config);
-  const { scenario, sample: s } = live ? reading : monitor;
+  const reading = useLive(config, page === "settings");
+  const { status, sample: s } = reading;
   const profile = config.profile;
-  const clusterName = live ? (profile?.name ?? "YARN") : "lab-hadoop";
-  const identity = s?.source === "live" ? s.clusterId : null;
+  const identity = s?.clusterId ?? null;
   useEffect(() => {
-    if (live) {
-      setFilters({});
-      setPanel(null);
-      if (dialog.open) dialog.close();
-    }
-  }, [identity]);
-  const studio = useStudio();
-  const { binding, setBinding } = useBinding(live ? profile?.id : undefined);
+    setFilters({});
+    setPanel(null);
+    if (dialog.open) dialog.close();
+  }, [identity, profile?.id]);
+  const { binding, setBinding, checking } = useBinding(profile?.id);
   const work = useJobs();
   const section = sections[page];
-  const studioPage =
+  const workPage =
     page === "jobs" ||
     page === "data" ||
     page === "runs" ||
@@ -155,34 +182,37 @@ function Dashboard() {
     page === "experiments";
   const tabs =
     section === "Resources"
-      ? resourceTabs.filter(([id]) => id !== "metrics" || (live && binding))
-      : section === "Jobs" && (!live || binding)
-        ? live
-          ? jobTabs
-          : jobTabs.filter(([id]) => id !== "experiments")
+      ? resourceTabs.filter(([id]) => id !== "metrics" || binding)
+      : section === "Jobs" && binding
+        ? jobTabs
         : [];
   const title = t(section === "Overview" ? "Cluster overview" : section);
-  const hasDetails = live && page !== "settings" && profile && !reading.changed;
-  const clock = page !== "settings" && !studioPage && (
+  const hasDetails = page !== "settings" && profile && !reading.changed;
+  const clock = profile && page !== "settings" && !workPage && (
     <div className="timestamp">
-      <Clock size={15} />
-      {s
-        ? t("Last sample") + " " + time(s.sampledAt) + " UTC+8"
-        : t("No sample")}
+      {s && tide.enabled && page === "overview" ? (
+        <>
+          <time dateTime={s.sampledAt}>{time(s.sampledAt)}</time>{" "}
+          <small>{t("Last sample")} · UTC+8</small>
+        </>
+      ) : (
+        <>
+          <Clock size={15} />
+          {s
+            ? t("Last sample") + " " + time(s.sampledAt) + " UTC+8"
+            : t("No sample")}
+        </>
+      )}
     </div>
   );
-  useEffect(() => {
-    if (live) return;
-    const id = window.setInterval(() => setMonitor(tick), 5000);
-    return () => window.clearInterval(id);
-  }, [scenario]);
   useLayoutEffect(() => {
+    document.body.classList.toggle("tide-shell", tideShell);
     document.title = "YarnPilot · " + title;
     document.documentElement.lang = en ? "en" : "zh-CN";
     document.body.classList.toggle("night", dark);
     motion.sync();
     optics.schedule();
-  }, [title, page, scenario, dark, en, binding]);
+  }, [title, page, status, dark, en, binding, tide.native, tide.enabled]);
   useEffect(() => {
     const dismiss = (e: Event) => {
       const menu = document.querySelector<HTMLDetailsElement>(
@@ -204,11 +234,7 @@ function Dashboard() {
       document.removeEventListener("keydown", dismiss);
     };
   }, []);
-  function change(next: Scenario) {
-    setMonitor((old) => selectScenario(next, old));
-    if (next !== "stale") setFilters({});
-  }
-  function theme() {
+  function toggleAppearanceMode() {
     config.persist({
       language: en ? "en" : "zh",
       theme: dark ? "light" : "dark",
@@ -259,7 +285,6 @@ function Dashboard() {
       document.querySelector<HTMLDetailsElement>(".source-details");
     if (source) source.open = false;
     if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
-    if (next !== "jobs") studio.send({ type: "edit" });
     setPage(next);
     setFilters(initial);
   }
@@ -273,104 +298,66 @@ function Dashboard() {
     flushSync(() => setPanel({ detail, stamp: s.sampledAt }));
     popovers.open(dialog, trigger);
   };
-  const choices = useMemo(
-    () =>
-      scenarios.map((value) => (
-        <option key={value} value={value}>
-          {t(scenariosText[value])}
-        </option>
-      )),
-    [en],
+  const recover = reading.changed ? (
+    <button className="primary" onClick={() => location.reload()}>
+      {t("Reload")}
+    </button>
+  ) : (
+    <button className="primary" onClick={() => navigate("settings")}>
+      {t("Go to settings")}
+    </button>
   );
-  const recover =
-    live && reading.changed ? (
-      <button className="primary" onClick={() => location.reload()}>
-        {t("Reload")}
-      </button>
-    ) : (
-      <button className="primary" onClick={() => navigate("settings")}>
-        {t("Go to settings")}
-      </button>
-    );
   function content() {
     if (page === "settings")
       return (
-        <div className="settings-grid">
-          <section className="panel config data-source" data-glass=".54">
-            <h2>{t("Data source")}</h2>
-            <div className="row">
-              {clusterName}{" "}
-              <span className={live ? "badge green" : "badge blue"}>
-                {live ? t("Live data") : t("Mock data")}
-              </span>
-            </div>
-            {!live && (
-              <label className="row">
-                {t("Mock scenario")}
-                <select
-                  value={scenario}
-                  onChange={(e) => change(e.target.value as Scenario)}
-                >
-                  {choices}
-                </select>
-              </label>
-            )}
-            <div className="row">
-              {t("Sample interval")}
-              <b>{t("5 seconds")}</b>
-            </div>
-            {live ? (
-              <div className="mock-links" role="group" aria-labelledby="mock-title">
-                <p id="mock-title">{t("Switch to mock")}</p>
-                <div>
-                  <a href="?source=mock#overview">{t("Overview")}</a>
-                  <a href="?source=mock#data">{t("Sample data")}</a>
-                  <a href="?source=mock#jobs">{t("Job demo")}</a>
-                </div>
-              </div>
-            ) : (
-              <>
-                <p className="description">
-                  {t("Only local samples are used. No connection to Hadoop.")}
-                </p>
-                <div className="cluster-links">
-                  <button className="primary" onClick={() => navigate("overview")}>
-                    {t("Open overview")}
-                    <ArrowRight size={15} />
-                  </button>
-                  {scenario !== "online" && (
-                    <button className="more" onClick={() => change("online")}>
-                      {t("Restore simulation")}
-                    </button>
-                  )}
-                </div>
-              </>
-            )}
-          </section>
+        <div className="settings-grid" data-css-glass="">
           <Connection config={config}>
-            {!offline && !live && profile && (
-              <a className="more source-link" href="?source=live#overview">
+            {profile && (
+              <a className="more source-link" href="#overview">
                 {t("Open live monitoring")}
                 <ArrowRight size={14} />
               </a>
             )}
           </Connection>
-          {!offline && profile && (
+          {profile && (
             <Client key={profile.id} url={profile.url} onSaved={setBinding} />
           )}
           <section className="panel config preferences" data-glass=".54">
             <h2>{t("Appearance")}</h2>
             <div className="row">
-              {t("Language")}
-              <button disabled={loading} onClick={language}>
-                {en ? "English → 中文" : "中文 → English"}
+              {t("Theme")}
+              <div
+                className="workspace-switch"
+                role="group"
+                aria-label={t("Theme")}
+              >
+                <button
+                  aria-pressed={tide.selected}
+                  onClick={() => tide.choose(true)}
+                >
+                  <Waves size={16} aria-hidden="true" />
+                  {t("Tide")}
+                </button>
+                <button
+                  aria-pressed={!tide.selected}
+                  onClick={() => tide.choose(false)}
+                >
+                  <MountainSnow size={16} aria-hidden="true" />
+                  {t("Alpine")}
+                </button>
+              </div>
+            </div>
+            <div className="row">
+              {t("Appearance mode")}
+              <button disabled={loading} onClick={toggleAppearanceMode}>
+                {dark ? t("Light mode") : t("Dark mode")}
+                {dark ? <Sun size={17} /> : <Moon size={17} />}
               </button>
             </div>
             <div className="row">
-              {t("Theme")}
-              <button disabled={loading} onClick={theme}>
-                {dark ? t("Light mode") : t("Dark mode")}
-                {dark ? <Sun size={17} /> : <Moon size={17} />}
+              {t("Language")}
+              <button disabled={loading} onClick={language}>
+                {en ? "English → 中文" : "中文 → English"}
               </button>
             </div>
             <div className="row">
@@ -383,6 +370,7 @@ function Dashboard() {
                 <SlidersHorizontal size={17} />
               </button>
             </div>
+            <GlassCredit />
             {!offline && (
               <p className="description" role="status">
                 {config.loading
@@ -397,8 +385,40 @@ function Dashboard() {
           </section>
         </div>
       );
-    if (studioPage) {
-      if (live && binding) {
+    if (config.loadFailed) return null;
+    if (config.loading || (workPage ? checking : status === "loading"))
+      return (
+        <div className="skeleton" role="status" aria-label={t("Loading")}>
+          <div />
+          <div />
+          <div />
+        </div>
+      );
+    if (!profile)
+      return (
+        <section className="panel connection-start" data-glass=".56">
+          <span className="connect-mark">
+            <Cable size={26} />
+          </span>
+          <h2>{offline ? t("Start YarnPilot") : t("Connect a cluster")}</h2>
+          <p>
+            {offline
+              ? t(
+                  "Start the local service and open the address shown in the terminal.",
+                )
+              : t(
+                  "Save the ResourceManager URL in Settings to monitor your cluster.",
+                )}
+          </p>
+          {!offline && (
+            <button className="primary" onClick={() => navigate("settings")}>
+              {t("Configure connection")} <ArrowRight size={16} />
+            </button>
+          )}
+        </section>
+      );
+    if (workPage) {
+      if (binding) {
         const props = { binding, work, go: navigate };
         if (page === "data")
           return (
@@ -417,55 +437,29 @@ function Dashboard() {
           return <Experiments key={binding.checked} binding={binding} />;
         return <LiveRuns {...props} />;
       }
-      if (live)
-        return (
-          <section className="panel studio empty" data-glass=".56">
-            <h2>{t("Live data")}</h2>
-            <p>
-              {t(
-                "This connection is read-only. To try sample data or jobs, open Data source in Settings.",
-              )}
-            </p>
-            {recover}
-          </section>
-        );
-      if (page === "experiments" || page === "metrics")
-        return (
-          <section className="panel studio empty" data-glass=".56">
-            <h2>{t(page === "metrics" ? "HBase metrics" : "Experiments")}</h2>
-            <a className="more" href={"?source=live#" + page}>
-              {t("Live data")} <ArrowRight size={15} />
-            </a>
-          </section>
-        );
-      const actions = { studio, go: navigate };
-      if (page === "jobs") return <Setup {...actions} />;
-      if (page === "data") return <DataStudio {...actions} />;
-      return <Runs {...actions} />;
+      return (
+        <section className="panel studio empty" data-glass=".56">
+          <h2>{t("Job client required")}</h2>
+          <p>
+            {t(
+              "This connection is read-only. Enable the job client in Settings.",
+            )}
+          </p>
+          {recover}
+        </section>
+      );
     }
-    if (live && config.loadFailed) return null;
     if (!s)
-      return scenario === "loading" ? (
-        <div
-          className="skeleton"
-          role="status"
-          aria-label={live ? t("Loading") : t("Loading simulation")}
-        >
-          <div />
-          <div />
-          <div />
-        </div>
-      ) : (
+      return (
         <section data-glass=".6" className="panel empty" role="alert">
           <h2>{t("Cluster unavailable")}</h2>
           <p>
-            {!live
-              ? t("Choose a different mock scenario in Settings.")
-              : reading.message
-                ? t(reading.message)
-                : t("Check the ResourceManager address and network.")}
+            {t(
+              reading.message ??
+                "Check the ResourceManager address and network.",
+            )}
           </p>
-          {live && profile && !reading.changed && (
+          {!reading.changed && (
             <p>{t("No new samples. Retrying every 5 seconds.")}</p>
           )}
           {recover}
@@ -486,10 +480,42 @@ function Dashboard() {
     }
   }
   return (
-    <>
+    <TideContext.Provider value={appearance}>
+      {tide.backdrop && <TideBackdrop dark={dark} />}
       <header>
-        <div className="brand">{logo}YarnPilot</div>
-        <nav data-glass=".05" data-lens="">
+        <div className="brand">
+          {tideShell ? (
+            <svg
+              viewBox="0 0 36 36"
+              fill="currentColor"
+              width="35"
+              height="35"
+              aria-hidden="true"
+            >
+              <path d="M1 4h8q2 0 3 2l6 10-5 9z" />
+              <path d="M15 31 27 6q1-2 3-2h6L21 32q-1 1-2 1h-5z" />
+              <path opacity=".55" d="M15 4h9l-4.5 9z" />
+            </svg>
+          ) : (
+            logo
+          )}
+          YarnPilot
+        </div>
+        <nav
+          key={tide.native ? "travel" : "spring"}
+          data-travel={tide.native ? "" : undefined}
+          data-glass=".05"
+          data-lens=""
+          onKeyDown={tide.native ? navKeys : undefined}
+        >
+          {tide.native && (
+            <GlassLens
+              value={section}
+              orientation="horizontal"
+              paintTrack={paintNavGlass}
+            />
+          )}
+          <TideSurface kind="navigation" />
           {pages.map((name, i) => {
             return (
               <button
@@ -501,19 +527,40 @@ function Dashboard() {
                   switchTab(section === name ? page : target);
                 }}
               >
+                {tide.native && section === name && (
+                  <span aria-hidden="true" data-glass-highlight="" />
+                )}
                 {icons[i]}
-                {t(name)}
+                <span>{t(name)}</span>
               </button>
             );
           })}
         </nav>
         <div className="actions" data-glass=".08" data-lens="">
+          <TideSurface kind="tool" />
+          {tideShell && s && (
+            <button
+              className="quick-search"
+              title={t("Search YARN applications")}
+              aria-label={t("Search YARN applications")}
+              onClick={() => {
+                navigate("applications");
+                requestAnimationFrame(() =>
+                  document
+                    .querySelector<HTMLInputElement>(".find input")
+                    ?.focus(),
+                );
+              }}
+            >
+              <Search size={18} />
+            </button>
+          )}
           <div className="appearance">
             <button
-              aria-label={t("Theme")}
+              aria-label={t("Switch appearance mode")}
               title={dark ? t("Light mode") : t("Dark mode")}
               disabled={loading}
-              onClick={theme}
+              onClick={toggleAppearanceMode}
             >
               {dark ? sunIcon : moonIcon}
             </button>
@@ -538,34 +585,31 @@ function Dashboard() {
           </button>
         </div>
       </header>
-      <main>
+      <main data-page={page}>
         <div className="heading">
-          <div className="heading-copy">
+          <div className="heading-copy" key={page} data-enter={entry}>
             <div className="headline">
               <h1>{title}</h1>
-              {live && binding && studioPage && (
+              {binding && workPage && (
                 <span className="badge green">
                   {en ? "Client" : "当前客户端"} ·{" "}
                   {binding.target.mode.toUpperCase()} · {binding.actor}
                 </span>
               )}
-              {!live && studioPage && (
-                <span className="badge blue">{t("Browser demo")}</span>
-              )}
-              {page !== "settings" && !studioPage && (
+              {profile && page !== "settings" && !workPage && (
                 <span
                   className={
                     "badge " +
-                    (scenario === "online"
+                    (status === "online"
                       ? "green"
-                      : scenario === "offline"
+                      : status === "offline"
                         ? "red"
-                        : ["pressure", "stale"].includes(scenario)
+                        : status === "stale"
                           ? "amber"
                           : "blue")
                   }
                 >
-                  {t(scenariosText[scenario])}
+                  {t(statusText[status])}
                 </span>
               )}
             </div>
@@ -574,12 +618,12 @@ function Dashboard() {
                 <details className="source-details">
                   <summary title={t("Cluster details")}>
                     {layersIcon}
-                    {clusterName} · {t("Live data")}
+                    {profile.name} · {t("Live data")}
                     {chevronIcon}
                   </summary>
                   <div className="live-meta">
                     {identity && <code>Cluster ID · {identity}</code>}
-                    {s && !studioPage && (
+                    {s && !workPage && (
                       <span>
                         {t("Missing or inapplicable values appear as —.")}
                       </span>
@@ -596,11 +640,15 @@ function Dashboard() {
               ) : (
                 <>
                   {layersIcon}
-                  {page === "settings" || (!live && studioPage)
-                    ? "YarnPilot"
-                    : clusterName}
-                  {" · "}
-                  {live ? t("Live data") : t("Mock data")}
+                  {profile && !reading.changed
+                    ? profile.name + " · " + t("Live data")
+                    : config.loading
+                      ? t("Reading settings…")
+                      : offline || config.loadFailed
+                        ? t("Service unavailable")
+                        : reading.changed
+                          ? t("Reload")
+                          : t("Not connected")}
                 </>
               )}
               {tabs.length > 0 && clock}
@@ -614,6 +662,7 @@ function Dashboard() {
               role="group"
               aria-label={title}
             >
+              <TideSurface kind="tool" />
               {tabs.map(([id, label]) => (
                 <button
                   key={id}
@@ -629,10 +678,10 @@ function Dashboard() {
           )}
         </div>
         <Feedback config={config} />
-        {live && page !== "settings" && s && reading.message && (
+        {page !== "settings" && s && reading.message && (
           <div role="alert" className="warning row">
             <span>
-              {scenario === "stale"
+              {status === "stale"
                 ? t("Three missed samples. Showing the last valid snapshot.")
                 : t("Sampling interrupted") +
                   " · " +
@@ -643,15 +692,6 @@ function Dashboard() {
             {recover}
           </div>
         )}
-        {!live &&
-          !studioPage &&
-          scenario === "stale" &&
-          page !== "settings" && (
-            <div role="alert" className="warning row">
-              {t("Three missed samples. Showing the last valid snapshot.")}
-              {recover}
-            </div>
-          )}
         <div className="view-content" key={page} data-enter={entry}>
           {content()}
         </div>
@@ -668,7 +708,7 @@ function Dashboard() {
         ),
         dialog,
       )}
-    </>
+    </TideContext.Provider>
   );
 }
 flushSync(() =>

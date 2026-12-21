@@ -13,7 +13,7 @@ test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({
   page.on("pageerror", (error) => errors.push(error.message));
   const side = page.locator(".live-work section").last();
   const button = (name: RegExp) => page.getByRole("button", { name });
-  await page.goto(url.origin + "/?source=live#data");
+  await page.goto(url.origin + "/#data");
   await expect(button(/刷新文件|Refresh files/)).toBeEnabled({
     timeout: 30000,
   });

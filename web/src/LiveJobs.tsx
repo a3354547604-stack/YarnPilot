@@ -12,7 +12,7 @@ import {
   CircleAlert,
   FolderOpen,
 } from "lucide-react";
-import { templates, templateIds, type Template } from "./demo";
+import { templates, templateIds, type Template } from "./templates";
 import type { InputFile } from "./LiveData";
 import { useVisibleChoice, api, problem, say as l, type Binding } from "./work";
 import { t } from "./locale";

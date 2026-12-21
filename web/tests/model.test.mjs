@@ -1,97 +1,95 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  acceptSample,
-  selectScenario,
-  summarize,
-  sampleFailed,
-  tick,
-  time,
-} from "../src/model.ts";
+import { acceptSample, sampleFailed, waiting, time } from "../src/model.ts";
+import { templates, inputKinds } from "../src/templates.ts";
 
-for (const mode of ["online", "pressure", "idle"]) {
-  test(mode + " 的应用、队列、节点、趋势口径一致", () => {
-    const sample = selectScenario(mode).sample;
-    const { queues, used, cores, running, memory, cpu } = summarize(sample);
-    assert.equal(running, mode === "idle" ? 0 : 6);
-    assert.equal(used, { online: 28, pressure: 32, idle: 0 }[mode]);
-    assert.equal(
-      used * 1024,
-      sample.nodes.reduce((n, x) => n + x.memoryMiB, 0),
-    );
-    assert.equal(
-      cores,
-      sample.applications.reduce((n, x) => n + x.cores, 0),
-    );
-    assert.equal(sample.history.at(-1).memory, (100 * used) / memory);
-    assert.equal(sample.history.at(-1).cpu, (100 * cores) / cpu);
-    assert.equal(queues[0].waiting, { online: 1, pressure: 3, idle: 0 }[mode]);
-    assert.ok(
-      sample.applications.every(
-        (a) => a.state === "RUNNING" || a.memoryMiB === 0,
-      ),
-    );
-    assert.equal(
-      sample.nodes.filter((x) => x.report === null).length,
-      mode === "pressure" ? 1 : 0,
-    );
-  });
-}
-test("连续三次失败才过期，冻结末帧，恢复后重新采集", () => {
-  const good = tick(selectScenario("pressure"));
+const snapshot = {
+  source: "live",
+  profile: { id: "local", name: "test", url: "http://rm.invalid" },
+  clusterId: "1",
+  sampledAt: "2026-01-01T00:00:00Z",
+  summary: { cores: 0, cpu: 0, used: 0, memory: 4, queues: [] },
+  nodes: [],
+  applications: [],
+};
+const at = (seconds) => ({
+  ...snapshot,
+  sampledAt: new Date(
+    Date.parse(snapshot.sampledAt) + seconds * 1000,
+  ).toISOString(),
+});
+
+test("首次采集失败时不显示虚构集群、空闲读数或历史", () => {
+  assert.equal(waiting.sample, null);
+  assert.equal(waiting.status, "loading");
+  const down = sampleFailed(waiting);
+  assert.equal(down.status, "offline");
+  assert.equal(sampleFailed(down).sample, null);
+  const online = acceptSample(down, snapshot);
+  assert.equal(online.status, "online");
+  assert.equal(online.sample.history.length, 1);
+  assert.equal(online.sample.history[0].cpu, null);
+  assert.equal(online.sample.history[0].memory, 0);
+  assert.equal(online.sample.summary, snapshot.summary);
+});
+
+test("连续三次失败才过期，恢复后保留采集中断时段", () => {
+  const good = acceptSample(waiting, snapshot);
   const second = sampleFailed(sampleFailed(good));
-  assert.equal(second.scenario, "pressure");
-  assert.equal(tick(second).failures, 0);
+  assert.equal(second.status, "online");
+  assert.equal(second.failures, 2);
   const stale = sampleFailed(second);
-  assert.equal(stale.scenario, "stale");
-  assert.equal(tick(stale).sample, good.sample);
-  assert.equal(selectScenario("stale", good).sample, good.sample);
-  assert.equal(selectScenario("offline", good).sample, null);
-  assert.equal(selectScenario("loading", good).sample, null);
-  assert.equal(selectScenario("online", stale).failures, 0);
+  assert.equal(stale.status, "stale");
+  assert.equal(sampleFailed(stale).sample, good.sample);
+  const restored = acceptSample(stale, at(20));
+  assert.equal(restored.failures, 0);
+  assert.equal(restored.status, "online");
+  assert.equal(restored.sample.history.length, 3);
+  assert.equal(restored.sample.history[1].gap, true);
+  assert.equal(restored.sample.history[1].memory, null);
 });
-test("模拟每五秒更新耗时，每分钟滚动趋势窗口，已结束的作业耗时保持不变", () => {
-  let m = selectScenario("online");
-  const old = m.sample;
-  for (let i = 0; i < 12; i++) m = tick(m);
-  assert.equal(time(m.sample.sampledAt), "14:31:00");
-  assert.equal(m.sample.history.length, 31);
-  assert.equal(m.sample.history.at(-1).at, m.sample.sampledAt);
-  assert.equal(
-    m.sample.applications[0].elapsedMs,
-    old.applications[0].elapsedMs + 60000,
-  );
-  assert.equal(
-    m.sample.applications[3].elapsedMs,
-    old.applications[3].elapsedMs,
-  );
+
+test("切换集群、配置或时钟回退时清空上一次趋势", () => {
+  const current = acceptSample(waiting, at(5));
+  for (const change of [
+    { clusterId: "2" },
+    { profile: { ...snapshot.profile, id: "other" } },
+    { profile: { ...snapshot.profile, url: "https://another.invalid" } },
+    snapshot,
+  ]) {
+    const next = acceptSample(current, { ...at(10), ...change });
+    assert.equal(next.sample.history.length, 1);
+  }
 });
-test("实时数据保留零值，断点不插值，换集群后清空趋势", () => {
-  const data = {
-    source: "live",
-    profile: { id: "local", url: "http://example.test" },
-    clusterId: "1",
-    sampledAt: "2026-01-01T00:00:00Z",
-    summary: { cores: 0, cpu: 0, used: 0, memory: 4, queues: [] },
-    nodes: [],
-    applications: [],
-  };
-  const initial = acceptSample(selectScenario("pressure"), data);
-  assert.equal(initial.sample.history.length, 1);
-  assert.equal(initial.sample.history[0].cpu, null);
-  assert.equal(initial.sample.history[0].memory, 0);
-  assert.equal(summarize(initial.sample), data.summary);
-  const next = acceptSample(sampleFailed(initial), {
-    ...data,
-    sampledAt: "2026-01-01T00:00:10Z",
-  });
-  assert.equal(next.sample.history.length, 3);
-  assert.equal(next.sample.history[1].memory, null);
-  assert.equal(next.failures, 0);
-  const changed = acceptSample(next, {
-    ...data,
-    clusterId: "2",
-    sampledAt: "2026-01-01T00:00:15Z",
-  });
-  assert.equal(changed.sample.history.length, 1);
+
+test("只按上报时间保留最近三十分钟，采集间隔过长时留空", () => {
+  let current = waiting;
+  for (let sec = 0; sec <= 1810; sec += 5)
+    current = acceptSample(current, at(sec));
+  assert.equal(current.sample.history.length, 361);
+  assert.equal(time(current.sample.history[0].at), "08:00:10");
+  const next = acceptSample(current, at(1820));
+  assert.equal(next.sample.history.at(-2).gap, true);
+  assert.equal(next.sample.history.at(-1).at, at(1820).sampledAt);
+});
+
+test("五个真实作业模板只声明输入格式，不携带内置文件或计算结果", () => {
+  assert.deepEqual(Object.keys(templates), [
+    "wordcount",
+    "keywords",
+    "access",
+    "sales",
+    "daily",
+  ]);
+  assert.deepEqual(
+    [...new Set(Object.values(templates).map((t) => t.input))],
+    inputKinds,
+  );
+  for (const item of Object.values(templates))
+    assert.deepEqual(Object.keys(item).sort(), [
+      "engine",
+      "input",
+      "key",
+      "label",
+    ]);
 });

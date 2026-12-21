@@ -7,10 +7,12 @@
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath fill='%23009090' d='M1 18L38 2 21 38 16 25 32 9 12 22Z'/%3E%3C/svg%3E" />
   </head>
   <body>
-    <canvas id="scene" aria-hidden="true"></canvas>
-    <div id="workspace"></div>
-    <aside id="inspector" aria-label="Liquid Glass" hidden></aside>
-    <dialog id="detail" aria-labelledby="detail-title"></dialog>
+    <div id="alpine-world" aria-hidden="true" data-glass-skip>
+      <canvas id="scene" data-defer-alpine></canvas>
+    </div>
+    <div id="workspace" data-glass-skip></div>
+    <aside id="inspector" data-glass-skip aria-label="Liquid Glass" hidden></aside>
+    <dialog id="detail" data-glass-skip aria-labelledby="detail-title"></dialog>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -1,4 +1,5 @@
-import { type ReactNode, type CSSProperties } from "react";
+import { TideContext, TideSurface } from "./Tide";
+import { useContext, type ReactNode, type CSSProperties } from "react";
 import {
   Activity,
   ArrowRight,
@@ -18,7 +19,6 @@ import {
   type NodeInfo,
   states,
   percent,
-  summarize,
   duration,
   time,
 } from "./model";
@@ -148,7 +148,7 @@ export function Applications({
   const queueNames = [
     ...new Set(
       [
-        ...summarize(s).queues.map((q) => q.name),
+        ...s.summary.queues.map((q) => q.name),
         ...s.applications.map((a) => a.queue),
         filter.queue,
       ].filter((q): q is string => !!q),
@@ -222,9 +222,9 @@ export function Applications({
         extra={
           compact ? (
             <More action={() => go("applications")}>{t("View all")}</More>
-          ) : s.source === "live" ? (
+          ) : (
             <small>{t("Up to 100 applications from YARN")}</small>
-          ) : null
+          )
         }
         head={[
           t("Application"),
@@ -285,14 +285,59 @@ function Spark({ values }: { values: (number | null)[] }) {
     </svg>
   );
 }
+function QueueBar({ queue }: { queue: Queue }) {
+  const ratio = percent(queue.used, queue.limit);
+  return ratio === null ? null : (
+    <span className="queue-track" aria-hidden="true">
+      <span
+        style={{
+          transform: `scaleX(${Math.max(0, Math.min(1, ratio / 100))})`,
+        }}
+      />
+    </span>
+  );
+}
+function TideMeter({
+  amount,
+  total,
+}: {
+  amount: number | null;
+  total: number | null;
+}) {
+  const ratio = percent(amount, total);
+  if (ratio === null) return null;
+  return (
+    <svg
+      className="tide-meter"
+      viewBox="0 0 44 44"
+      fill="none"
+      strokeWidth="4.2"
+      aria-hidden="true"
+    >
+      <circle cx="22" cy="22" r="18" stroke="var(--track)" />
+      <circle
+        cx="22"
+        cy="22"
+        r="18"
+        stroke="var(--accent)"
+        strokeLinecap={ratio > 0 ? "round" : "butt"}
+        pathLength="100"
+        strokeDasharray="100"
+        strokeDashoffset={100 - Math.min(100, Math.max(0, ratio))}
+      />
+    </svg>
+  );
+}
 export function Overview(
   props: Props & { span: number; setSpan: (n: number) => void; dark: boolean },
 ) {
   const { s, go, open } = props;
   const { queues, used, cores, running, memory, cpu, activeNodes, totalNodes } =
-    summarize(s);
+    s.summary;
+  const { enabled: tide } = useContext(TideContext);
+  // A live list is capped at 100, so it cannot be the cluster-wide denominator.
+  const totals = [totalNodes, null, cpu, memory];
   const countsDiffer =
-    s.source === "live" &&
     running != null &&
     running !== s.applications.filter((app) => app.state === "RUNNING").length;
   const metrics = [
@@ -325,6 +370,7 @@ export function Overview(
             data-glass=".16"
             style={{ "--accent": "var(--" + color + ")" } as CSSProperties}
           >
+            <TideSurface kind="meter" />
             <div className="metricName">
               <span className="symbol">
                 <Icon size={18} />
@@ -334,7 +380,9 @@ export function Overview(
             <div className="metricValue">
               <strong>{show(value)}</strong>
               {unit}
-              {key ? (
+              {tide ? (
+                <TideMeter amount={value} total={totals[i]} />
+              ) : key ? (
                 <Spark values={s.history.slice(-15).map((p) => p[key])} />
               ) : (
                 <div className="nodes">
@@ -344,13 +392,15 @@ export function Overview(
                 </div>
               )}
             </div>
-            {i < 2 && (
+            {(i < 2 || tide) && (
               <button
                 className="cover"
                 aria-label={label}
-                onClick={() =>
-                  i ? go("applications", { state: "RUNNING" }) : go("nodes")
-                }
+                onClick={(e) => {
+                  if (i === 0) go("nodes");
+                  else if (i === 1) go("applications", { state: "RUNNING" });
+                  else open(e.currentTarget, { rows: s.history });
+                }}
               />
             )}
           </section>
@@ -367,6 +417,7 @@ export function Overview(
           showTable={(b, rows) => open(b, { rows })}
         />
         <section data-glass=".46" className="panel allocation">
+          <TideSurface kind="panel" />
           <div className="row">
             <h2>{t("Queue memory")}</h2>
             <More action={() => go("queues")}>{t("Details")}</More>
@@ -380,23 +431,25 @@ export function Overview(
               {memory == null || used == null ? "—" : show(memory - used)} GiB
             </span>
           </div>
-          <div className="strip">
-            {Array.from({ length: 40 }, (_, i) => (
-              <i
-                key={i}
-                style={
-                  {
-                    "--fill":
-                      memory && i < ((queues[0]?.used ?? 0) * 40) / memory
-                        ? "var(--aqua)"
-                        : memory && i < ((used ?? 0) * 40) / memory
-                          ? "var(--blue)"
-                          : "var(--track)",
-                  } as CSSProperties
-                }
-              />
-            ))}
-          </div>
+          {!tide && (
+            <div className="strip">
+              {Array.from({ length: 40 }, (_, i) => (
+                <i
+                  key={i}
+                  style={
+                    {
+                      "--fill":
+                        memory && i < ((queues[0]?.used ?? 0) * 40) / memory
+                          ? "var(--aqua)"
+                          : memory && i < ((used ?? 0) * 40) / memory
+                            ? "var(--blue)"
+                            : "var(--track)",
+                    } as CSSProperties
+                  }
+                />
+              ))}
+            </div>
+          )}
           <div className="queueList">
             {!queues.length && t("No leaf queue data from this scheduler")}
             {queues.map((queue, i) => (
@@ -426,6 +479,7 @@ export function Overview(
                   <b>{show(queue.used)}</b> / {show(queue.limit)} GiB{" "}
                   <ChevronRight size={14} />
                 </span>
+                {tide && <QueueBar queue={queue} />}
               </button>
             ))}
           </div>
@@ -465,7 +519,7 @@ export function Nodes({ s, open }: Props) {
         <span
           className={"badge " + (node.state === "RUNNING" ? "green" : "amber")}
         >
-          {s.source === "mock" ? t("Active") : node.state}
+          {node.state}
         </span>,
         nodeMemory(node),
         nodeCores(node),
@@ -481,14 +535,14 @@ export function Queues({ s, open, go }: Props) {
       empty={t("No leaf queue data from this scheduler")}
       head={[
         t("Queue"),
-        s.source === "live" ? t("Guaranteed memory") : t("Quota"),
+        t("Guaranteed memory"),
         t("Allocated"),
         t("Used"),
         t("Running"),
         t("Pending"),
         t("Applications"),
       ]}
-      rows={summarize(s).queues.map((queue) => [
+      rows={s.summary.queues.map((queue) => [
         <button
           className="app"
           onClick={(e) => open(e.currentTarget, { queue })}
@@ -601,19 +655,8 @@ export function DetailView({
             t("Resource usage"),
             gib(a.memoryMiB) + " GiB · " + show(a.cores) + " vCore",
           )}
-          {a.state === "ACCEPTED" && (
-            <>
-              {field(t("Requested memory"), gib(a.requestedMiB) + " GiB")}
-              {!clusterId && (
-                <p className="notice">{t("Waiting for resources")}</p>
-              )}
-            </>
-          )}
-          {!clusterId && a.state === "FAILED" && (
-            <p className="notice">
-              {t("Check the input path in the job configuration.")}
-            </p>
-          )}
+          {a.state === "ACCEPTED" &&
+            field(t("Requested memory"), gib(a.requestedMiB) + " GiB")}
         </>
       );
     }
@@ -621,7 +664,7 @@ export function DetailView({
       const n = detail.node;
       return (
         <>
-          {field(t("Status"), clusterId ? n.state : t("Active"))}
+          {field(t("Status"), n.state)}
           {field(t("Health report"), health(n))}
           {field(t("Allocated memory"), nodeMemory(n))}
           {field(t("Allocated vCores"), nodeCores(n))}
@@ -669,10 +712,8 @@ export function DetailView({
       </div>
       {body()}
       <p className="sub">
-        {clusterId
-          ? t("Live data") + " · " + clusterId
-          : t("Mock data") + " · lab-hadoop"}{" "}
-        · {time(stamp)} UTC+8
+        {t("Live data")}
+        {clusterId && " · " + clusterId} · {time(stamp)} UTC+8
       </p>
     </>
   );

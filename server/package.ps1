@@ -38,7 +38,19 @@ $files = [ordered]@{
     'README.md' = 'server/QUICKSTART.md'
     'start-yarnpilot.cmd' = 'start-yarnpilot.cmd'
     'server/target/yarnpilot.jar' = 'server/target/yarnpilot.jar'
+    'licenses/liquid-glass-LICENSE.txt' = 'web/src/vendor/liquid-glass/LICENSE.txt'
 }
+foreach ($name in @('geist-LICENSE.txt', 'geist-mono-LICENSE.txt', 'noto-sans-sc-LICENSE.txt')) {
+    $files["licenses/$name"] = "docs/design/fonts/$name"
+}
+# Preserve the notices for bundled browser code without shipping dependency directories.
+foreach ($name in @('echarts', 'zrender', 'i18next', 'lucide-react', 'react', 'react-dom', 'scheduler', 'tailwindcss')) {
+    $files["licenses/$name-LICENSE.txt"] = "web/node_modules/$name/LICENSE"
+}
+$files['licenses/echarts-NOTICE.txt'] = 'web/node_modules/echarts/NOTICE'
+$files['licenses/echarts-LICENSE-d3.txt'] = 'web/node_modules/echarts/licenses/LICENSE-d3'
+$files['licenses/tslib-LICENSE.txt'] = 'web/node_modules/tslib/LICENSE.txt'
+$files['licenses/tslib-CopyrightNotice.txt'] = 'web/node_modules/tslib/CopyrightNotice.txt'
 foreach ($name in @('README.md', 'client.sh', 'cluster.sh', 'core-site.xml', 'daemons.sh', 'hbase.sh',
     'hbase-distributed.sh', 'check-topology.mjs', 'check-topology.test.mjs',
     'hdfs-site.xml', 'hive.sh', 'mapred-site.xml', 'setup-client.ps1', 'verify-jobs.ps1',

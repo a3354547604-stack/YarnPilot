@@ -1,0 +1,163 @@
+/* Keep the theme control under the pointer while the scenery changes. */
+@media (max-width: 979px) {
+  .settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (min-width: 980px) {
+  .settings-grid {
+    grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr);
+  }
+  .settings-grid .connection {
+    grid-column: 1;
+  }
+  .settings-grid .preferences {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .settings-grid .row {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+}
+@media (min-width: 980px) and (max-width: 1179px) {
+  .settings-grid .connection-inputs {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}
+.connection-start {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  padding: clamp(36px, 8vh, 84px) 22px;
+  text-align: center;
+}
+.connection-start .connect-mark {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border-radius: 20px;
+  color: var(--key);
+  background: var(--selected);
+  box-shadow: var(--glaze), 0 8px 22px #00335714;
+}
+.connection-start h2,
+.connection-start p {
+  margin: 0;
+  text-wrap: balance;
+}
+.connection-start p {
+  max-width: 44ch;
+  line-height: 1.7;
+  color: var(--sub);
+}
+.connection-start .primary {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+@media (max-width: 700px) {
+  .settings-grid .config .row {
+    gap: 10px;
+  }
+}
+
+.view-content .settings-grid > [data-glass] {
+  --panel-radius: 30px;
+  background:
+    linear-gradient(140deg, #ffffff15, transparent),
+    color-mix(in srgb, var(--paper) 75%, transparent);
+  backdrop-filter: blur(20px) saturate(1.14);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .settings-grid > .panel {
+    animation: enter-page 280ms min(var(--delay, 0ms), 90ms) var(--rest)
+      backwards;
+  }
+  #workspace .settings-grid .primary {
+    transition:
+      background-color 200ms ease,
+      transform 0.39s var(--bounce),
+      filter 0.18s;
+  }
+  #workspace .config .workspace-switch button {
+    transition:
+      color 200ms ease,
+      transform 0.32s var(--bounce);
+  }
+  #workspace .config .workspace-switch button:active {
+    transition-duration: 85ms;
+  }
+}
+.workspace-switch {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  flex: none;
+  border-radius: 99px;
+  padding: 4px;
+  background-color: var(--track);
+  box-shadow:
+    inset 0 1px 3px #12395121,
+    0 1px 0 #ffffff45;
+}
+.workspace-switch::before {
+  content: "";
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: calc(50% - 4px);
+  z-index: -1;
+  border-radius: inherit;
+  background:
+    linear-gradient(155deg, #ffffff59, transparent 65%), var(--selected);
+  box-shadow:
+    var(--glaze),
+    0 1px 3px #103b5e26,
+    0 5px 10px -5px #00335738;
+}
+.workspace-switch:has(:last-child[aria-pressed="true"])::before {
+  transform: translateX(100%);
+}
+#workspace .config .workspace-switch button {
+  border-radius: inherit;
+  padding: 0 12px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: transparent;
+  color: var(--sub);
+  font-weight: 550;
+}
+#workspace .config .workspace-switch button[aria-pressed="true"] {
+  color: var(--key);
+}
+#workspace .config .workspace-switch button:focus-visible {
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-switch::before {
+    transition: transform 420ms cubic-bezier(0.2, 0.86, 0.24, 1.07);
+  }
+}
+@media (pointer: coarse) {
+  #workspace .config .workspace-switch button {
+    min-height: 44px;
+  }
+}
+@media (max-width: 390px) {
+  #workspace .config .workspace-switch button {
+    padding: 0 9px;
+    gap: 4px;
+  }
+}
+@media (forced-colors: active) {
+  .workspace-switch::before {
+    border: 1px solid CanvasText;
+  }
+}

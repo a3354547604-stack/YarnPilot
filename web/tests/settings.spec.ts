@@ -95,7 +95,7 @@ test("独立数据库和本机只读端点，重启重新探测、保存与清�
     const base = await start(data);
     await page.goto(base + "/#settings");
     await expect(name).toBeEnabled();
-    await expect(page.locator(".cluster")).toContainText("模拟数据");
+    await expect(page.locator(".cluster")).toContainText("未连接集群");
     await name.fill("课程实验");
     await url.fill(root + "/invalid");
     await button("保存并检查").click();
@@ -114,7 +114,7 @@ test("独立数据库和本机只读端点，重启重新探测、保存与清�
     await expect(page.locator(".connection .badge")).toHaveText("已保存");
     await expect(url).toHaveValue(root);
     await page.screenshot({ path: info.outputPath("settings.png") });
-    await button("切换主题").click();
+    await button("切换外观模式").click();
     await button("English").click();
     await expect(page.getByText("Saved locally · SQLite")).toBeVisible();
     await stop();
@@ -153,7 +153,7 @@ test("独立数据库和本机只读端点，重启重新探测、保存与清�
         route.fulfill({ status: 503, json: { code: "STORAGE_UNAVAILABLE" } }),
       { times: 1 },
     );
-    await button("Theme").click();
+    await button("Switch appearance mode").click();
     await expect(page.getByRole("alert")).toContainText(
       "Preferences not saved.",
     );
@@ -178,7 +178,9 @@ test("独立数据库和本机只读端点，重启重新探测、保存与清�
   }
 });
 
-test("只读采集、无权限、空集群与模拟切换互相隔离", async ({ page }) => {
+test("只读采集、无权限、空集群与旧书签始终使用已保存的连接", async ({
+  page,
+}) => {
   test.setTimeout(45000);
   const data = await mkdtemp(join(tmpdir(), "yarnpilot-live-"));
   let denied = true;
@@ -249,36 +251,26 @@ test("只读采集、无权限、空集群与模拟切换互相隔离", async ({
       /NaN|Infinity|production/,
     );
     await page.locator("#plot").press("ArrowLeft");
-    const mockLinks = page.locator('a[href*="source=mock"]');
-    await expect(mockLinks).toHaveCount(0);
     await page.locator("nav").getByRole("button", { name: "设置" }).click();
-    const mock = page.getByRole("group", { name: "切换到模拟数据" });
-    await expect(mockLinks).toHaveCount(3);
-    await expect(mock.getByRole("link")).toHaveText(["概览", "样例数据", "作业演练"]);
-    await mock.getByRole("link", { name: "概览" }).click();
-    await expect(page.locator(".cluster")).toContainText("模拟数据");
-    await expect(page.locator("main")).toContainText("production");
-    await expect(page.locator(".live-meta")).toHaveCount(0);
-    await page.goto(base + "/?source=live#applications");
-    await expect(page.locator(".cluster")).toContainText("实时数据");
-    await expect(page.locator(".sub-pages")).toHaveCount(0);
-    await page.getByRole("button", { name: "数据管理", exact: true }).click();
-    await expect(page.locator("main")).toContainText("只读监控");
-    await expect(page.locator(".studio-list")).toHaveCount(0);
-    await expect(mockLinks).toHaveCount(0);
-    await page.getByRole("button", { name: "前往设置" }).click();
-    await mock.getByRole("link", { name: "样例数据" }).click();
-    await expect(page).toHaveURL(/source=mock#data$/);
-    await expect(page.locator(".cluster")).toContainText("模拟数据");
-    await page.goto(base + "/?source=live#jobs");
-    await expect(page.locator(".studio form")).toHaveCount(0);
-    await expect(mockLinks).toHaveCount(0);
-    await page.getByRole("button", { name: "前往设置" }).click();
-    await mock.getByRole("link", { name: "作业演练" }).click();
-    await expect(page).toHaveURL(/source=mock#jobs$/);
-    await expect(page.locator(".cluster")).toContainText("模拟数据");
-    await expect(page.locator(".studio form")).toBeVisible();
-    await expect(page.locator(".live-meta")).toHaveCount(0);
+    await expect(page.locator("main")).not.toContainText(/模拟|样例|演练/);
+    await expect(page.locator('a[href*="source="]')).toHaveCount(0);
+    for (const hash of ["overview", "applications", "data", "jobs"]) {
+      await page.goto(base + "/?source=mock#" + hash);
+      await expect(page).toHaveURL(base + "/#" + hash);
+      await expect(page.locator(".cluster")).toContainText(
+        "测试集群 · 实时数据",
+      );
+      await expect(page.locator(".sub-pages")).toHaveCount(0);
+      if (hash === "data" || hash === "jobs") {
+        await expect(page.locator("main")).toContainText("只读监控");
+        await expect(page.locator(".studio-list, .studio form")).toHaveCount(0);
+      } else {
+        await expect(page.locator("main")).toContainText("暂无应用");
+      }
+      await expect(page.locator("main")).not.toContainText(
+        /production|模拟数据|作业演练/,
+      );
+    }
   } finally {
     await stop();
     rm.close();
@@ -1046,7 +1038,7 @@ test("实验回放与分析按轮查询，资源缺口不插值，证据不全�
     await page.locator(".an-evidence summary").click();
     await expect(page.locator(".an-evidence a").first()).toHaveAttribute(
       "href",
-      "?source=live&run=r00#runs",
+      "?run=r00#runs",
     );
     await page.getByRole("button", { name: "导出与复跑对照" }).click();
     for (const [label, extension] of [

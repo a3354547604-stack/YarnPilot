@@ -1,6 +1,6 @@
 import type { Experiment } from "./Experiments";
 import type { Report } from "./ExperimentAnalysis";
-import type { Template } from "./demo";
+import type { Template } from "./templates";
 
 export type RecordSource = { item: Experiment; data: Report };
 const codes = new Set(

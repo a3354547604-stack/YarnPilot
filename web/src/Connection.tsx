@@ -68,7 +68,7 @@ export function Connection({
           }
         >
           {offline
-            ? t("Offline preview")
+            ? t("Service unavailable")
             : c.loading
               ? t("Reading settings…")
               : c.loadFailed

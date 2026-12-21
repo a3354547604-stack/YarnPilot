@@ -22,7 +22,7 @@ export function toggleGlass(button: HTMLElement) {
     motion.sync();
   }
 }
-export function Glass() {
+export function Glass({ tide }: { tide: boolean }) {
   const [, refresh] = useReducer((n) => n + 1, 0);
   useLayoutEffect(() => {
     const esc = (e: KeyboardEvent) => {
@@ -50,6 +50,7 @@ export function Glass() {
   function save(patch: Record<string, number | boolean>) {
     Object.assign(settings, patch);
     optics.save();
+    window.dispatchEvent(new Event("glasssettings"));
     refresh();
   }
   return (
@@ -73,7 +74,7 @@ export function Glass() {
             )}
             onClick={() => save(optics.presets[i])}
           >
-            {t(label)}
+            {t(i === 0 && tide ? "Tide" : label)}
           </button>
         ))}
       </div>

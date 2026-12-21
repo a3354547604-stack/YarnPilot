@@ -1,4 +1,4 @@
-# YarnPilot 本机服务 · v0.4.0-rc.1
+# YarnPilot 本机服务 · v0.4.0
 
 本版沿用原有 JSON 分析接口。浏览器负责脱敏与导出，JAR 不保存下载副本。服务返回的原始 JSON 含本机索引和应用标识，请使用[下载入口](QUICKSTART.md#导出与复跑对照)生成分享材料。
 
@@ -8,7 +8,7 @@
 
 在同一进程运行[实验调度器](../docs/architecture/04-系统架构设计.md)，持久化至原作业数据库。每个数据目录同时只启动一个进程。降级前等待所有实验结束，详见[使用指南](QUICKSTART.md)。
 
-Spring Boot 服务同时提供前端页面、偏好设置、SQLite 连接档案和 ResourceManager 只读检查与实时采集。另提供 [作业 API](../docs/architecture/06-API接口文档.md)。实时模式下，启用作业客户端后可执行真实作业与数据管理。浏览器直接打开 web/dist/index.html 时仅运行离线预览。
+Spring Boot 服务同时提供前端页面、偏好设置、SQLite 连接档案和 ResourceManager 只读检查与实时采集。另提供 [作业 API](../docs/architecture/06-API接口文档.md)。启用作业客户端后可执行真实作业与数据管理。浏览器直接打开 web/dist/index.html 时会提示启动本机服务。
 
 ## 构建和运行
 
@@ -24,7 +24,7 @@ cd ..
 java -jar server/target/yarnpilot.jar
 ```
 
-在仓库根目录用 PowerShell 执行 `./server/package.ps1`，可把构建好的 JAR、Windows 启动脚本、[使用指南](QUICKSTART.md) 和实验脚本打包为 server/target 下的版本化 ZIP。脚本核对 JAR、Maven、Web 包、页面版本与指南标题，比较嵌入页面和 web/dist/index.html 的 SHA-256。任何一项不一致时先重新构建。打包只收录列出的文件，并在 ZIP 旁生成同名 .sha256 文件。请将已有同名包另行归档后再打包。运行包不含 Java、集群镜像、密钥或数据库。
+前端完成 `npm ci` 和构建后，保留 `web/node_modules` 以便提取许可文件。服务构建后，在仓库根目录用 PowerShell 执行 `./server/package.ps1`，将 JAR、Windows 启动脚本、[使用指南](QUICKSTART.md)、实验脚本及 `licenses` 目录打包为 `server/target` 下的版本化 ZIP。脚本核对 JAR、Maven、Web 包、页面版本与指南标题，比较嵌入页面和 web/dist/index.html 的 SHA-256。任何一项不一致时先重新构建。打包只收录列出的文件，并在 ZIP 旁生成同名 .sha256 文件。请将已有同名包另行归档后再打包。运行包不含 Java、集群镜像、密钥或数据库。
 
 构建完成后 Windows 也可双击根目录的 [start-yarnpilot.cmd](../start-yarnpilot.cmd)。脚本优先使用 YARNPILOT_JAVA_HOME，其次读取可选的本机文件 `%LOCALAPPDATA%\YarnPilot\build\java-home.txt` 第一行所写的 JDK 根目录，再尝试 JAVA_HOME 和 PATH。首次构建需要下载依赖，后续启动已构建的 JAR 只需要 Java 21。
 
@@ -35,7 +35,7 @@ java -jar server/target/yarnpilot.jar
 1. 填写连接名称和 ResourceManager 的 Web 根地址，保留协议和实际端口，去掉页面路径。当前只支持一条连接，不接受用户名、密码、查询参数或 URL 片段。
 2. 「测试连接」只检查表单中的地址。「保存并检查」会保存格式有效的配置，即使目标此时不可用。保存后重启服务会重新检查。「清除连接」经二次确认后只删除本地配置。更换服务根地址会生成新连接编号，旧监控标签页在下一次采集时提示刷新。
 3. 检查使用 [Hadoop ResourceManager REST API](https://hadoop.apache.org/docs/stable/hadoop-yarn/hadoop-yarn-site/ResourceManagerRest.html)，只请求集群信息，不跟随重定向。检查与单次采集各有 4.5 秒预算。检查成功只表示能取得集群 ID。
-4. 保存后点击「查看实时监控」，或访问 [实时概览](http://127.0.0.1:8080/?source=live#overview)。服务读取 info、metrics、nodes、scheduler、apps，不转发浏览器凭据。见 [采集接口](../docs/architecture/06-API接口文档.md) 与 [实验环境](../lab/README.md)。默认主页仍为模拟模式。
+4. 保存后点击「查看实时监控」，或访问 [实时概览](http://127.0.0.1:8080/#overview)。服务读取 info、metrics、nodes、scheduler、apps，不转发浏览器凭据。见 [采集接口](../docs/architecture/06-API接口文档.md) 与 [实验环境](../lab/README.md)。未配置连接时，主页会引导用户前往设置。
 5. 语言和主题自动保存到本机 SQLite。存储失败时页面提供重试入口。玻璃参数仍由浏览器本地保存。
 
 默认数据文件为用户主目录下的 `.yarnpilot/settings.sqlite`。可设置 `YARNPILOT_DATA_DIR` 指向独立可写目录。测试使用临时目录，不复用个人配置。备份、回退和表结构见 [数据库设计](../docs/architecture/05-数据库设计.md)。
@@ -50,4 +50,4 @@ java -jar server/target/yarnpilot.jar
 
 ## 验证
 
-在 server 目录执行 `mvn test` 验证数据库初始化、配置校验、服务重启、采集中连接变更、异常响应分类与本机访问限制。构建 JAR 后在 web 目录执行 `npm run test:settings`，用本机 Chrome 和测试端点完成前后端联调。测试会自行申请临时端口。前端开发时可将 YARNPILOT_API 设为本机 Spring Boot 服务的根地址再运行 `npm run dev`，未指定时只启用离线预览。
+在 server 目录执行 `mvn test` 验证数据库初始化、配置校验、服务重启、采集中连接变更、异常响应分类与本机访问限制。构建 JAR 后在 web 目录执行 `npm run test:settings`，用本机 Chrome 和测试端点完成前后端联调。测试会自行申请临时端口。前端开发时可将 YARNPILOT_API 设为本机 Spring Boot 服务的根地址再运行 `npm run dev`，未指定时仅显示启动提示和外观设置。

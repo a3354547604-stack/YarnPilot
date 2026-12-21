@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { say as l, api, problem, type Binding } from "./work";
 import { type InputFile } from "./LiveData";
-import { templates, templateIds, type Template } from "./demo";
+import { templates, templateIds, type Template } from "./templates";
 import { stateLabel } from "./LiveJobs";
 import {
   Cursor,
@@ -345,7 +345,7 @@ function PlanEditor({
               "部分输入版本不可用。请更换模板或到数据管理准备输入。",
               "Change templates or prepare compatible inputs in Data.",
             )}{" "}
-            <a href="?source=live#data" className="more">
+            <a href="#data" className="more">
               {t("Data")} <ArrowUpRight size={14} />
             </a>
           </p>
@@ -528,7 +528,7 @@ function Timeline({ item, pair }: { item: Experiment; pair: number }) {
               <a
                 key={x.template}
                 className="exp-bar"
-                href={"?source=live&run=" + x.runId + "#runs"}
+                href={"?run=" + x.runId + "#runs"}
                 title={
                   stamp(x.submitted) +
                   " → " +
@@ -727,7 +727,7 @@ function Report({
           item.rounds.some((r) => r.tasks.some((t) => t.apps.length > 0)) && (
             <a
               className="more"
-              href={"?source=live&archive=" + item.id + "#metrics"}
+              href={"?archive=" + item.id + "#metrics"}
             >
               {l("查看本次 HBase 指标", "View HBase metrics")}
               <ArrowUpRight size={15} />

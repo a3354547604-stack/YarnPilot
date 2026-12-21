@@ -3,6 +3,8 @@ declare const motion: {
 };
 declare const optics: {
   available: boolean;
+  preloadWallpaper(): void;
+  useExternalRenderer(ready: boolean | null, defer?: boolean): void;
   settings: Record<string, number | boolean>;
   presets: Record<string, number | boolean>[];
   save(): void;
