@@ -1275,24 +1275,35 @@ test("潮汐滚动后更新折射，临时图层回收，减弱动态效果时�
     .toBe(0);
 });
 
-test("接入向导区分仅监控与作业能力，确认后才能停用", async ({page})=>{
-  let removed=0;
-  await page.route("**/api/v1/work/client", route=>{
-    if(route.request().method()!=="DELETE")return route.fallback();
-    expect(route.request().headers()["x-yarnpilot-client"]).toBe("2026-01-01T00:00:00Z");
+test("接入向导区分仅监控与作业能力，确认后才能停用", async ({ page }) => {
+  let removed = 0;
+  await page.route("**/api/v1/work/client", (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    expect(route.request().headers()["x-yarnpilot-client"]).toBe(
+      "2026-01-01T00:00:00Z",
+    );
     removed++;
-    return route.fulfill({json:{enabled:false}});
+    return route.fulfill({ json: { enabled: false } });
   });
-  await page.setViewportSize({width:390,height:844});
-  await page.goto(entry+"index.html#settings");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(entry + "index.html#settings");
   await page.locator(".access-hints summary").click();
   await expect(page.locator(".access-hints")).toContainText("VMware");
   await expect(page.locator(".capabilities")).toContainText("未检测到");
-  const click=(name:string)=>page.getByRole("button",{name,exact:true}).click();
-  await click("仅监控");await click("取消");expect(removed).toBe(0);
-  await click("仅监控");await click("确认停用");
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await click("仅监控");
+  await click("取消");
+  expect(removed).toBe(0);
+  await click("仅监控");
+  await click("确认停用");
   await expect(page.locator(".work-client form")).toHaveCount(0);
   expect(removed).toBe(1);
-  await click("监控与作业管理"); await expect(page.locator(".work-client form")).toBeVisible();
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await click("监控与作业管理");
+  await expect(page.locator(".work-client form")).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
 });

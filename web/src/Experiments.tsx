@@ -30,6 +30,7 @@ import {
 } from "./ExperimentGroups";
 import { t } from "./locale";
 import { ExperimentAnalysis } from "./ExperimentAnalysis";
+import { Optimizer } from "./Optimizer";
 import "./experiments.css";
 
 type Choice = { template: Template; input: string };
@@ -82,6 +83,7 @@ export type Round = {
 };
 type Median = Pick<Round, "elapsedMs" | "criticalMs">;
 export type Experiment = {
+  optimizing?: boolean;
   id: string;
   spec: Spec;
   created: string;
@@ -725,10 +727,7 @@ function Report({
       <div className="footer">
         {item.ended &&
           item.rounds.some((r) => r.tasks.some((t) => t.apps.length > 0)) && (
-            <a
-              className="more"
-              href={"?archive=" + item.id + "#metrics"}
-            >
+            <a className="more" href={"?archive=" + item.id + "#metrics"}>
               {l("查看本次 HBase 指标", "View HBase metrics")}
               <ArrowUpRight size={15} />
             </a>
@@ -790,6 +789,9 @@ export function Experiments({ binding }: { binding: Binding }) {
   const [analysis, setAnalysis] = useState(
     () => new URLSearchParams(location.search).get("view") === "analysis",
   );
+  const [optimizing, setOptimizing] = useState(
+    () => new URLSearchParams(location.search).get("view") === "optimize",
+  );
   const [editor, setEditor] = useState<Editor>();
   const [error, setError] = useState("");
   const [refreshError, setRefreshError] = useState("");
@@ -797,16 +799,21 @@ export function Experiments({ binding }: { binding: Binding }) {
   const revision = useRef(0);
   const item = history?.find((x) => x.id === id);
   const active = history?.find((x) => x.started && !x.ended);
+  const searching = history?.find((x) => x.optimizing);
   function choose(
     value: string,
     showAnalysis = analysis && !!history?.find((x) => x.id === value)?.ended,
+    tune = false,
   ) {
     setError("");
     setEditor(undefined);
     setId(value);
     setAnalysis(showAnalysis);
+    setOptimizing(tune);
     const url = new URL(location.href);
-    if (showAnalysis) url.searchParams.set("view", "analysis");
+    url.searchParams.delete("optimization");
+    if (tune) url.searchParams.set("view", "optimize");
+    else if (showAnalysis) url.searchParams.set("view", "analysis");
     else url.searchParams.delete("view");
     if (value) url.searchParams.set("experiment", value);
     else url.searchParams.delete("experiment");
@@ -825,7 +832,9 @@ export function Experiments({ binding }: { binding: Binding }) {
         if (rows.length)
           setId(
             (old) =>
-              old || rows.find((x) => x.started && !x.ended)?.id || rows[0].id,
+              old ||
+              rows.find((x) => x.optimizing || (x.started && !x.ended))?.id ||
+              rows[0].id,
           );
       } catch (e) {
         if (!disposed) setRefreshError(problem(e));
@@ -916,11 +925,20 @@ export function Experiments({ binding }: { binding: Binding }) {
             role="group"
             aria-label={l("实验视图", "Experiment view")}
           >
-            <button aria-pressed={!analysis} onClick={() => choose(id, false)}>
+            <button
+              aria-pressed={!analysis && !optimizing}
+              onClick={() => choose(id, false)}
+            >
               {l("实验回放", "Replay")}
             </button>
             <button aria-pressed={analysis} onClick={() => choose(id, true)}>
               {l("性能分析", "Performance analysis")}
+            </button>
+            <button
+              aria-pressed={optimizing}
+              onClick={() => choose(id, false, true)}
+            >
+              {l("自动优化", "Optimize")}
             </button>
           </div>
         )}
@@ -967,6 +985,16 @@ export function Experiments({ binding }: { binding: Binding }) {
           <ArrowUpRight size={15} />
         </button>
       )}
+      {searching && !editor && !optimizing && (
+        <button
+          className="more"
+          disabled={busy}
+          onClick={() => choose(searching.id, false, true)}
+        >
+          {l("查看运行中的优化", "View active search")}{" "}
+          <ArrowUpRight size={15} />
+        </button>
+      )}
       {editor ? (
         <PlanEditor
           editor={editor}
@@ -974,6 +1002,14 @@ export function Experiments({ binding }: { binding: Binding }) {
           save={() => act("save")}
           busy={busy}
           binding={binding}
+        />
+      ) : item?.ended && optimizing ? (
+        <Optimizer
+          key={item.id}
+          experiment={item}
+          binding={binding}
+          blocked={!!active}
+          open={(other) => choose(other, false, true)}
         />
       ) : item?.ended && analysis ? (
         <ExperimentAnalysis
@@ -988,7 +1024,7 @@ export function Experiments({ binding }: { binding: Binding }) {
           item={item}
           binding={binding}
           busy={busy}
-          blocked={!!active}
+          blocked={!!active || !!searching}
           act={act}
         />
       ) : history ? (
@@ -1004,8 +1040,8 @@ export function Experiments({ binding }: { binding: Binding }) {
             </h2>
             <p>
               {l(
-                "选取 2 至 4 个真实作业。固定输入后，比较串行和并发的整批耗时与关键作业交付时间。",
-                "Choose 2–4 jobs. Compare batch and critical delivery times with identical inputs.",
+                "选取 2 至 4 个真实作业，比较串行和并发的整批耗时与关键交付时间。实验成功并核验输出后，可进入「自动优化」搜索合适的并发数。",
+                "Compare serial and parallel delivery for 2–4 jobs with identical inputs. After a verified run, use Optimize to search for a concurrency limit.",
               )}
             </p>
           </>

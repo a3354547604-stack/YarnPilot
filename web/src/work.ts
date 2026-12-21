@@ -48,7 +48,30 @@ export async function api<T>(
 export function problem(error: unknown) {
   const code = error instanceof Error ? error.message : "";
   const hints: Record<string, [string, string]> = {
-    RUN_ACTIVE: ["请等在途作业结束后再停用客户端。", "Wait for running jobs before disabling this client."],
+    RUN_ACTIVE: [
+      "仍有作业运行中，请等待结束后再试。",
+      "Wait for running jobs and retry.",
+    ],
+    BAD_CANDIDATES: [
+      "至少选择两档不同的并发数，并包含基线。",
+      "Choose at least two limits including the baseline.",
+    ],
+    BAD_SEARCH: [
+      "检查重复次数、时限、预算和收益门槛。",
+      "Check repeats, limits, budget and gain threshold.",
+    ],
+    POLICY_CHANGED: [
+      "方案版本已变化，请刷新后重新预览。",
+      "The policy changed. Refresh and review again.",
+    ],
+    NEED_VERIFIED: [
+      "请选择已成功且输出核验通过的实验。",
+      "Choose a successful, verified experiment.",
+    ],
+    NOT_RECOMMENDED: [
+      "未通过复测或方案已变化，不能采用。",
+      "No verified recommendation for the current policy.",
+    ],
     HB_URL: [
       "请填写 HTTP(S) 网关根地址，不含账号、路径或参数。",
       "Enter the HTTP(S) gateway origin without credentials, path or query.",

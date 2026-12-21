@@ -275,6 +275,7 @@ function Dashboard() {
       if (next !== "experiments") {
         url.searchParams.delete("experiment");
         url.searchParams.delete("view");
+        url.searchParams.delete("optimization");
       }
       url.hash = next;
       history.pushState(initial, "", url);
@@ -320,7 +321,13 @@ function Dashboard() {
             )}
           </Connection>
           {profile && !checking && !config.dirty && (
-            <Client key={profile.id} url={profile.url} active={binding} check={config.check} onSaved={setBinding} />
+            <Client
+              key={profile.id}
+              url={profile.url}
+              active={binding}
+              check={config.check}
+              onSaved={setBinding}
+            />
           )}
           <section className="panel config preferences" data-glass=".54">
             <h2>{t("Appearance")}</h2>

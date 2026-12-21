@@ -81,8 +81,8 @@ export function reading(idle = false): Snapshot {
   };
 }
 
-export async function serveMonitor(page: Page, path: string) {
-  await page.route(entry + "**", async (route) => {
+export async function serveMonitor(page: Page, path: string, origin = entry) {
+  await page.route(origin + "**", async (route) => {
     const req = route.request();
     if (req.resourceType() === "document") return route.fulfill({ path });
     const url = new URL(req.url()).pathname;

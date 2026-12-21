@@ -249,7 +249,7 @@ body:has(#inspector:not([hidden])) #tune {
 .experiments .exp-toolbar button { font-size: 13px; }
 .experiments .analysis-switch.exp-views {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   position: relative;
   isolation: isolate;
   border-radius: 21px;
@@ -259,13 +259,14 @@ body:has(#inspector:not([hidden])) #tune {
   content: "";
   position: absolute;
   inset: 4px auto 4px 4px;
-  width: calc(50% - 5px);
+  width: calc((100% - 12px) / 3);
   border-radius: 18px;
   background: color-mix(in srgb, var(--paper) 84%, transparent);
   box-shadow: var(--glaze), 0 2px 6px #183b5626;
   z-index: -1;
 }
-.exp-views:has(button:last-child[aria-pressed="true"])::before { translate: calc(100% + 2px); }
+.exp-views:has(button:nth-child(2)[aria-pressed="true"])::before { translate: calc(100% + 2px); }
+.exp-views:has(button:nth-child(3)[aria-pressed="true"])::before { translate: calc(200% + 4px); }
 .experiments .exp-views button[aria-pressed="true"] {
   color: var(--key);
   background: transparent;
@@ -374,8 +375,8 @@ body:has(#inspector:not([hidden])) #tune {
   .exp-toolbar:lang(zh):has(.exp-views) select { min-width: 0; width: 100%; }
   .exp-toolbar:lang(zh):has(.exp-views) .plan-actions { display: contents; }
   .exp-toolbar:lang(zh):has(.exp-views) .primary { grid-area: 1 / 2; }
-  .exp-toolbar:lang(zh) .exp-views { grid-area: 2 / 1; width: 100%; }
-  .exp-toolbar:lang(zh) .copy-plan { grid-area: 2 / 2; }
+  .exp-toolbar:lang(zh) .exp-views { grid-area: 3 / 1 / auto / -1; width: 100%; }
+  .exp-toolbar:lang(zh) .copy-plan { grid-area: 2 / 1; width:fit-content; }
 }
 @media (max-width: 375px) {
   header nav, header .actions { gap: 0; padding: 3px; }
