@@ -48,6 +48,7 @@ export async function api<T>(
 export function problem(error: unknown) {
   const code = error instanceof Error ? error.message : "";
   const hints: Record<string, [string, string]> = {
+    RUN_ACTIVE: ["请等在途作业结束后再停用客户端。", "Wait for running jobs before disabling this client."],
     HB_URL: [
       "请填写 HTTP(S) 网关根地址，不含账号、路径或参数。",
       "Enter the HTTP(S) gateway origin without credentials, path or query.",

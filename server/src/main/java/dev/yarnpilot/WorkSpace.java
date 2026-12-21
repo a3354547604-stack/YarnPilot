@@ -90,6 +90,22 @@ final class WorkSpace {
     }
 }
 
+@RestController
+record ClientAccess(WorkSpace space, Datasets datasets, WorkStore store) {
+    // Use the same lock order as experiment admission, uploads and Runs.confirm.
+    @DeleteMapping("/api/v1/work/client")
+    Map<String,Boolean> disable(@RequestHeader(Datasets.CLIENT_HEADER) String checked) {
+        synchronized(datasets) {
+            synchronized(store) {
+                var b=space.client().orElseThrow(()->new WorkError("SETUP_REQUIRED"));
+                check(b.checked().toString().equals(checked),"SOURCE_CHANGED");
+                store.disableClient();
+                return Map.of("enabled",false);
+            }
+        }
+    }
+}
+
 @RestControllerAdvice
 class WorkProblems {
     @ExceptionHandler(WorkError.class)

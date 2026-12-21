@@ -29,7 +29,7 @@ const zh = {
     "启动本机服务后，在浏览器中打开终端显示的地址。",
   "Connect a cluster": "连接 YARN 集群",
   "Save the ResourceManager URL in Settings to monitor your cluster.":
-    "在设置中保存 ResourceManager 地址，即可查看集群资源、队列和作业状态。",
+    "在设置中保存 ResourceManager 地址即可监控集群。上传数据和运行实验还需启用作业客户端。",
   "Configure connection": "配置连接",
   "Job client required": "请先启用作业客户端",
   "This connection is read-only. Enable the job client in Settings.":

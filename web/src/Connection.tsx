@@ -8,6 +8,7 @@ import {
   Unplug,
 } from "lucide-react";
 import { t, i18n } from "./locale";
+import { say as l } from "./work";
 import { descriptions, offline, type Config } from "./settings";
 
 export function Feedback({ config: c }: { config: Config }) {
@@ -94,11 +95,12 @@ export function Connection({
             if (!locked) void c.submit("save");
           }}
         >
-          <p className="description">
-            {t(
-              "The saved address is checked when the service starts. Only cluster information is read.",
-            )}
-          </p>
+          <ol className="connect-steps">
+            <li data-ready={!!profile && !dirty && success}>{l("集群地址","Cluster URL")}</li>
+            <li>{l("接入方式","Access")}</li>
+            <li>{l("能力检查","Capabilities")}</li>
+          </ol>
+          <p className="description">{l("先保存集群地址，查看节点、队列和应用。需要上传数据或运行实验时，再启用作业客户端。","Save a cluster to monitor nodes, queues and apps. Enable a job client to upload data or run experiments.")}</p>
           <div className="connection-inputs">
             <label>
               {t("Connection name")}
@@ -138,6 +140,13 @@ export function Connection({
               "Use the ResourceManager web address without a path or credentials.",
             )}
           </p>
+          <details className="access-hints">
+            <summary>{l("不同环境怎么填？","Which address should I use?")}</summary>
+            <p>{l("从运行 YarnPilot 的电脑访问 ResourceManager。填写含协议和端口的根地址，去掉 /cluster 等路径。","Use the ResourceManager origin reachable from YarnPilot, including scheme and port. Remove paths such as /cluster.")}</p>
+            <p><b>WSL 2 / Docker</b>　{l("使用映射到宿主机的端口，检查本机转发。客户端在容器内时，一般使用内网主机名。","Use the published host port and check local forwarding. A container client typically uses the internal host name.")}</p>
+            <p><b>VMware</b>　{l("使用可达的虚拟机地址或 NAT 转发端口，核对虚拟网卡与防火墙。","Check guest networking and firewall rules. Use a reachable VM address or NAT forwarding.")}</p>
+            <p><b>Linux</b>　{l("使用可达的域名或 IP。Hadoop 客户端在另一台主机时选择 SSH，准备专用密钥和主机公钥。","Use a reachable domain or IP. For a remote Hadoop client choose SSH, provision a dedicated key and pin the host key.")}</p>
+          </details>
           {error && (
             <div className="result caution" role="alert">
               <CircleAlert size={18} />

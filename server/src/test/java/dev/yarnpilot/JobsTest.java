@@ -56,6 +56,21 @@ class JobsTest {
             .when(client).execute(eq(target),contains("read -r phase"),eq(18));
     }
 
+    @Test void downgradeOnlyTheCurrentIdleClientAndRetainHistory() {
+        store.save("binding","active",binding);
+        var access=new ClientAccess(space,datasets,store);
+        String version=binding.checked().toString();
+        assertEquals("SOURCE_CHANGED",assertThrows(WorkError.class,()->access.disable("stale")).getMessage());
+        String id=prepare("wordcount");
+        jobs.confirm(id);
+        assertEquals("RUN_ACTIVE",assertThrows(WorkError.class,()->access.disable(version)).getMessage());
+        assertEquals(binding,space.client().orElseThrow());
+        jobs.stop(id);
+        assertFalse(access.disable(version).get("enabled"));
+        assertTrue(space.client().isEmpty());
+        assertEquals("CANCELLED",new Jobs(space,datasets,store).find(id).state());
+    }
+
     @Test void consumedReviewAndCancelledQueueSurviveRestart() {
         var id=prepare("wordcount");
         assertEquals(jobs.confirm(id),jobs.confirm(id));

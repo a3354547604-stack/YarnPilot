@@ -319,8 +319,8 @@ function Dashboard() {
               </a>
             )}
           </Connection>
-          {profile && (
-            <Client key={profile.id} url={profile.url} onSaved={setBinding} />
+          {profile && !checking && !config.dirty && (
+            <Client key={profile.id} url={profile.url} active={binding} check={config.check} onSaved={setBinding} />
           )}
           <section className="panel config preferences" data-glass=".54">
             <h2>{t("Appearance")}</h2>

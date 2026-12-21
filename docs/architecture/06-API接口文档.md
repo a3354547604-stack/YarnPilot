@@ -1,5 +1,9 @@
 # 06 API 接口文档
 
+## v0.4.1 停用作业客户端
+
+`DELETE /api/v1/work/client` 需要 `X-YarnPilot: 1` 与 `X-YarnPilot-Client`（当前绑定的 checked 原文）。成功返回 `{"enabled":false}`，保留监控连接。无绑定、版本变化、存在在途作业或实验时返回 409，分别为 SETUP_REQUIRED、SOURCE_CHANGED、RUN_ACTIVE、EXPERIMENT_ACTIVE。能力清单沿用保存的连接检查、工作区探测与 HBase 配置，无额外作业。
+
 ## v0.4.0-rc.1 本地诊断
 
 浏览器从既有 `GET /api/v1/work/runs` 的选中记录读取 `state`、`issue`、`apps`、`log`、`submitted` 和 `ended`，按[诊断规则](../product/03-功能规格说明书.md#6-ai-与本地诊断r10r11)显示提示。切换记录后按新快照计算。展开证据不发请求，不新增诊断路由、模型调用或写操作。客户端日志详情仍是本机原文。

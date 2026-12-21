@@ -1,4 +1,4 @@
-# YarnPilot v0.4.0 使用指南
+# YarnPilot v0.4.1 使用指南
 
 本包包含 Web 界面、Java 服务和可选的 WSL 2 实验脚本。请完整解压。`licenses` 目录保留前端组件和字体的许可与署名。运行服务需要 Java 21。Hadoop、Hive、HBase、容器镜像、密钥和个人运行数据需要单独准备。
 
@@ -7,10 +7,16 @@
 本版用于单用户本机演示。若已有 v0.2、v0.3 或 v0.4 试用版，先按文末步骤停服和备份。保留旧包，完整解压到新目录。Windows 可在下载目录用 PowerShell 执行以下命令，将输出与同名 ZIP 的 .sha256 文件或验收记录比对。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\YarnPilot-0.4.0.zip
+Get-FileHash -Algorithm SHA256 -LiteralPath .\YarnPilot-0.4.1.zip
 ```
 
-首次启动请核对终端日志中的 YarnPilot 版本为 v0.4.0。若浏览器仍显示旧页面，请重新加载。作业客户端和 HBase 网关均须另行启用。已有实验来自 Windows、WSL 2 Docker、Hadoop 3.3.6 一主两工作节点、Hive 3.1.3 和 HBase 2.5.16-hadoop3（单机或双 RegionServer）。多容器共用一台宿主机。未验证 Kerberos、高可用、VMware 和 Linux 真机。
+首次启动请核对终端日志中的 YarnPilot 版本为 v0.4.1。若浏览器仍显示旧页面，请重新加载。作业客户端和 HBase 网关均须另行启用。已有实验来自 Windows、WSL 2 Docker、Hadoop 3.3.6 一主两工作节点、Hive 3.1.3 和 HBase 2.5.16-hadoop3（单机或双 RegionServer）。多容器共用一台宿主机。未验证 Kerberos、高可用、VMware 和 Linux 真机。
+
+## 接入集群
+
+在「设置」保存 ResourceManager 根地址后，默认只读监控。展开「不同环境怎么填？」查看 WSL、VMware 和 Linux 的网络指引。选择「监控与作业管理」后，填写执行端能访问的地址及独立 HDFS 目录。点「环境检查」查看缺失项，再点「检查并启用」。网页端与执行端地址可不同，集群编号必须一致。Hive 和 HBase 按需配置。检查结果反映当次探测，队列提交权限仍需实际运行验证。
+
+切回「仅监控」需确认，运行中的作业或实验会阻止停用。停用不会删除 HDFS 文件、历史和密钥。重新启用时需再次核对客户端与 HBase 同步设置。
 
 ## 打开页面
 

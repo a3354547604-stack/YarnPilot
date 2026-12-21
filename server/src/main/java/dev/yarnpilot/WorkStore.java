@@ -36,6 +36,17 @@ final class WorkStore {
         } catch (SQLException ex) { throw new WorkError("WORK_STORAGE"); }
     }
 
+    synchronized void disableClient() {
+        requireIdle();
+        try (var c=DriverManager.getConnection(db); var s=c.createStatement()) {
+            int changed=s.executeUpdate("""
+                DELETE FROM records WHERE kind='binding' AND id='active'
+                AND NOT EXISTS (SELECT 1 FROM records WHERE kind='run' AND json_extract(data,'$.ended') IS NULL)
+                """);
+            WorkError.check(changed==1,"RUN_ACTIVE");
+        } catch (SQLException ex) { throw new WorkError("WORK_STORAGE"); }
+    }
+
     // A batch must protect even the inputs waiting for a later slot.
     synchronized void insert(String kind, String id, Object value, Map<String,String> references) {
         try (var c = DriverManager.getConnection(db);
