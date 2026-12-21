@@ -31,9 +31,23 @@ final class WorkStore {
 
     synchronized void requireIdle() {
         try (var c = DriverManager.getConnection(db); var s=c.createStatement();
-             var row=s.executeQuery("SELECT 1 FROM records WHERE kind='experiment' AND json_extract(data,'$.ended') IS NULL LIMIT 1")) {
+             var row=s.executeQuery("""
+                 SELECT 1 FROM records WHERE (kind='experiment' OR
+                   (kind='optimization' AND json_extract(data,'$.started') IS NOT NULL))
+                   AND json_extract(data,'$.ended') IS NULL LIMIT 1
+                 """)) {
             WorkError.check(!row.next(),"EXPERIMENT_ACTIVE");
         } catch (SQLException ex) { throw new WorkError("WORK_STORAGE"); }
+    }
+
+    synchronized Optional<Optimizations.Search> activeSearch() {
+        try (var c=DriverManager.getConnection(db); var s=c.createStatement();
+             var row=s.executeQuery("""
+                SELECT data FROM records WHERE kind='optimization' AND json_extract(data,'$.started') IS NOT NULL
+                AND json_extract(data,'$.ended') IS NULL LIMIT 1
+                """)) {
+            return row.next()?Optional.of(json.readValue(row.getString(1),Optimizations.Search.class)):Optional.empty();
+        } catch (IOException | SQLException ex) { throw new WorkError("WORK_STORAGE"); }
     }
 
     synchronized void disableClient() {

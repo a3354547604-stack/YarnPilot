@@ -60,7 +60,7 @@ final class Experiments {
     record View(String id, Spec spec, Instant created, Instant started, Instant ended, String state, String issue,
                 String mode, String actor, String cluster, String root, Instant checked, List<Round> rounds,
                 Double speedup, Double reduction, long used, Stats serialMedian, Stats parallelMedian,
-                String loadComparison) {}
+                String loadComparison,boolean optimizing) {}
 
     private final Jobs jobs;
     private final WorkSpace space;
@@ -154,8 +154,9 @@ final class Experiments {
     @GetMapping
     List<View> history() {
         var profile=space.profile().id();
+        String active=store.activeSearch().map(s->s.draft().experiment()).orElse(null);
         return plans.values().stream().filter(p->p.binding.profile().equals(profile))
-            .sorted(Comparator.comparing(Plan::created).reversed()).map(this::view).toList();
+            .sorted(Comparator.comparing(Plan::created).reversed()).map(p->view(p,p.id.equals(active))).toList();
     }
 
     @GetMapping("/{id}")
@@ -335,6 +336,10 @@ final class Experiments {
     }
 
     private View view(Plan p) {
+        return view(p,store.activeSearch().filter(s->s.draft().experiment().equals(p.id)).isPresent());
+    }
+
+    private View view(Plan p,boolean optimizing) {
         var batch=batches.get(p.id);
         var rounds=new ArrayList<Round>();
         for (int i=0;i<p.spec.repeats*2;i++) rounds.add(round(p,batch,i));
@@ -348,6 +353,6 @@ final class Experiments {
             batch==null?"READY":batch.state,batch==null?"":batch.issue,target.mode(),p.binding.actor(),
             p.binding.cluster(),target.root(),p.binding.checked(),rounds,
             valid?a.elapsedMs/b.elapsedMs:null,valid?1.0-b.elapsedMs/a.elapsedMs:null,
-            used,a,b,ExperimentLoad.compare(rounds.stream().map(Round::load).toList()));
+            used,a,b,ExperimentLoad.compare(rounds.stream().map(Round::load).toList()),optimizing);
     }
 }

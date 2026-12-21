@@ -1,5 +1,33 @@
 # 06 API 接口文档
 
+## v0.5 并发优化
+
+下表路径相对于 `/api/v1/work/optimizations`。沿用本机同源要求和写请求头 `X-YarnPilot: 1`。实验列表增加 `optimizing`，用于定位活动搜索。历史与版本按源实验所属连接隔离。
+
+| 方法及路径 | 行为 |
+|---|---|
+| GET ?experiment={id} | 返回 items、versions 和 activeExperiment。items 包含 search、candidates、verdict 与各轮 runs |
+| GET /{id} | 读取单次优化，未完成、预算耗尽、取消或单轮复跑时 verdict 为空 |
+| POST 根路径 | 预览并保存，需 32 位小写十六进制 Idempotency-Key 和当前 X-YarnPilot-Client。相同参数重用幂等键返回现有记录，不启动执行 |
+| POST /{id}/start | 明确确认，核对已保存的客户端、输入和版本。重复调用返回原记录。开始后不可改参数 |
+| POST /{id}/stop | 持久化停止意图，停止新投递，取消在途作业并核实终态 |
+| POST /{id}/versions | 请求体含 revision 和 restore。采用建议时 restore 为空，恢复时填写历史版本号并使用对应搜索编号。只追加版本，无提交 |
+
+预览请求示例，experiment 应换成当前客户端上已核验的实验编号。首次 revision 为 0，此后为现有版本总数。replay 指定已有版本时仅运行一轮，使用该版本的并发数。
+
+```json
+{
+  "experiment": "experiment-id", "revision": 0, "replay": null,
+  "rules": {
+    "candidates": [1, 2], "baseline": 1, "goal": "CRITICAL",
+    "repeats": 2, "deadlineSeconds": 90, "timeoutSeconds": 300,
+    "totalSeconds": 1800, "maxRounds": 6, "thresholdPercent": 5
+  }
+}
+```
+
+goal 可选 BATCH 或 CRITICAL。并发数为 1 至作业数，至少两档且包含基线。重复 2 至 5 次，单轮时限与可选关键时限为 1 至 86400 秒，总时限为 1 至 604800 秒，最多轮数为候选数乘重复数再加 2，收益阈值为 0 至 50 的整数百分比。冲突返回 409。BAD_CANDIDATES、BAD_SEARCH、BAD_DEADLINE 表示参数无效。NEED_VERIFIED、POLICY_CHANGED、NOT_RECOMMENDED、SOURCE_CHANGED、INPUT_CHANGED、EXPERIMENT_ACTIVE、RUN_ACTIVE 分别表示缺核验、版本过期、无有效建议、客户端变化、数据变化、工作区占用和仍有在途作业。
+
 ## v0.4.1 停用作业客户端
 
 `DELETE /api/v1/work/client` 需要 `X-YarnPilot: 1` 与 `X-YarnPilot-Client`（当前绑定的 checked 原文）。成功返回 `{"enabled":false}`，保留监控连接。无绑定、版本变化、存在在途作业或实验时返回 409，分别为 SETUP_REQUIRED、SOURCE_CHANGED、RUN_ACTIVE、EXPERIMENT_ACTIVE。能力清单沿用保存的连接检查、工作区探测与 HBase 配置，无额外作业。

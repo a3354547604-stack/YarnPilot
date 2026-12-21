@@ -213,6 +213,169 @@ class JobsTest {
     final String token="d".repeat(32);
     final String checked=binding.checked().toString();
 
+    private Optimizations optimizer;
+    private ExperimentReport reports;
+    private final String searchId="5".repeat(32);
+    private Optimizations.Draft draft(int max) {
+        return new Optimizations.Draft(token,
+            new Tuning.Rules(List.of(1,2),1,"BATCH",2,null,150,600,max,5),0,null);
+    }
+    private void reloadSearch(){
+        jobs=new Jobs(space,datasets,store);
+        optimizer=new Optimizations(store,space,jobs,datasets,experimentService,reports);
+    }
+    private void verifiedExperiment(){
+        var spec=prepareExperiment();
+        experimentService.save(token,checked,spec);
+        experimentService=spy(experimentService);
+        var view=mock(Experiments.View.class);
+        when(view.state()).thenReturn("SUCCEEDED");
+        doReturn(view).when(experimentService).detail(token);
+        reports=mock(ExperimentReport.class);
+        var verified=mock(ExperimentReport.Report.class);
+        when(verified.validation()).thenReturn(new ExperimentReport.Validation(true,6,6,List.of()));
+        when(reports.report(token)).thenReturn(verified);
+        reloadSearch();
+    }
+
+    @Test void reviewHasNoSideEffectsAndRejectsChangedInputsOrUnverifiedSource(){
+        verifiedExperiment();
+        assertThrows(WorkError.class,()->optimizer.save(searchId,"stale",draft(6)));
+        var first=optimizer.save(searchId,checked,draft(6));
+        assertEquals(first,optimizer.save(searchId,checked,draft(6)));
+        assertThrows(WorkError.class,()->optimizer.save(searchId,checked,draft(5)));
+        optimizer.tick();
+        store.requireIdle();
+        assertTrue(jobs.list().isEmpty());
+        when(reports.report(token).validation()).thenReturn(new ExperimentReport.Validation(false,3,6,List.of("FAILED")));
+        assertThrows(WorkError.class,()->optimizer.save(Datasets.id(),checked,draft(6)));
+        when(datasets.operation(eq(binding),eq("validate"),any(),anyString(),isNull())).thenReturn("CHANGED");
+        assertEquals("INPUT_CHANGED",assertThrows(WorkError.class,()->optimizer.start(searchId)).getMessage());
+        assertNull(optimizer.detail(searchId).search().started());
+    }
+
+    @Test void searchFreezesOtherSubmissionsRecoversAndStopsWithoutDuplicates(){
+        verifiedExperiment();
+        var single=prepare("wordcount");
+        optimizer.save(searchId,checked,draft(6));
+        var other=Datasets.id();
+        optimizer.save(other,checked,draft(6));
+        var started=optimizer.start(searchId);
+        assertEquals(started,optimizer.start(searchId));
+        assertThrows(WorkError.class,store::requireIdle);
+        assertThrows(WorkError.class,()->jobs.confirm(single));
+        assertThrows(WorkError.class,()->optimizer.start(other));
+        optimizer.tick();
+        var inFlight=optimizer.detail(searchId);
+        assertEquals(1,jobs.list().size());
+        reloadSearch();
+        optimizer.tick();
+        assertEquals(inFlight,optimizer.detail(searchId));
+        assertEquals(1,jobs.list().size());
+        assertEquals("CANCELLED",optimizer.stop(searchId).search().state());
+        assertEquals("CANCELLED",optimizer.start(searchId).search().state());
+        store.requireIdle();
+        reloadSearch();
+        optimizer.tick();
+        assertEquals(1,jobs.list().size());
+        assertThrows(WorkError.class,()->optimizer.change(searchId,new Optimizations.Change(0,null)));
+        assertEquals("REVIEW_EXPIRED",assertThrows(WorkError.class,()->jobs.confirm(single)).getMessage());
+        assertEquals("QUEUED",jobs.confirm(prepare("wordcount")).state());
+        assertThrows(WorkError.class,()->optimizer.start(other));
+    }
+
+    @Test void searchDoesNotRefillRoundBudgetOnRestart(){
+        verifiedExperiment();
+        optimizer.save(searchId,checked,draft(1));
+        optimizer.start(searchId);
+        optimizer.tick();
+        jobs.stop(jobs.list().getFirst().plan().id());
+        optimizer.tick();
+        reloadSearch();
+        optimizer.tick();
+        var result=optimizer.detail(searchId);
+        assertEquals("BUDGET_EXHAUSTED",result.search().state());
+        assertEquals("CANCELLED",result.candidates().getFirst().issue());
+        assertEquals(1,jobs.list().size());
+        assertNull(result.verdict());
+        store.requireIdle();
+    }
+
+    @Test void queuedJobDoesNotLaunchBeforeStopRecovery(){
+        verifiedExperiment();
+        optimizer.save(searchId,checked,draft(6));
+        optimizer.start(searchId);
+        optimizer.tick();
+        String run=jobs.list().getFirst().plan().id();
+        var interrupted=optimizer.detail(searchId).search().change("STOPPING","CANCELLED",null);
+        store.save("optimization",searchId,interrupted);
+        reloadSearch();
+        jobs.reconcile(run);
+        assertEquals("CANCELLED",jobs.find(run).state());
+        verify(client,never()).execute(eq(target),anyString(),eq(60));
+        optimizer.tick();
+        assertEquals("CANCELLED",optimizer.detail(searchId).search().state());
+        assertFalse(experimentService.history().getFirst().optimizing());
+    }
+
+    @Test void expiredSearchNeverEnqueuesAfterRestart(){
+        verifiedExperiment();
+        store.save("optimization",searchId,new Optimizations.Search(searchId,draft(6),Instant.EPOCH,
+            Instant.EPOCH,null,"RUNNING","",List.of()));
+        reloadSearch();
+        optimizer.tick();
+        assertEquals("TOTAL_TIMEOUT",optimizer.detail(searchId).search().state());
+        assertTrue(jobs.list().isEmpty());
+    }
+
+    @Test void interruptedRoundOverTimeoutStopsItsPendingSlots(){
+        verifiedExperiment();
+        var row=new Tuning.Trial("SEARCH",1,List.of(Datasets.id(),Datasets.id(),Datasets.id()),
+            new ExperimentLoad(Instant.EPOCH,0L,0L,0L,0L,2L,""),Instant.now().minusSeconds(180),null,null,null,"");
+        store.save("optimization",searchId,new Optimizations.Search(searchId,draft(1),Instant.now().minusSeconds(190),
+            Instant.now().minusSeconds(180),null,"RUNNING","",List.of(row)));
+        reloadSearch();
+        optimizer.tick();
+        assertEquals("ROUND_TIMEOUT",optimizer.detail(searchId).search().trials().getFirst().issue());
+        optimizer.tick();
+        assertEquals("BUDGET_EXHAUSTED",optimizer.detail(searchId).search().state());
+        assertTrue(jobs.list().isEmpty());
+    }
+
+    @Test void confirmAdoptRestoreAndReplayAreSeparateSteps(){
+        verifiedExperiment();
+        var trials=new ArrayList<Tuning.Trial>();
+        var rules=draft(6).rules();
+        var load=new ExperimentLoad(Instant.EPOCH,0L,0L,0L,0L,2L,"");
+        for(int i=0;i<6;i++){
+            var step=Tuning.next(rules,trials);
+            trials.add(new Tuning.Trial(step.phase(),step.limit(),List.of(),load,Instant.EPOCH,Instant.now(),
+                step.limit()==1?100L:50L,50L,""));
+        }
+        store.save("optimization",searchId,new Optimizations.Search(searchId,draft(6),Instant.EPOCH,
+            Instant.EPOCH,Instant.now(),"FINISHED","",trials));
+        reloadSearch();
+        var adopt=new Optimizations.Change(0,null);
+        var policy=optimizer.change(searchId,adopt);
+        assertEquals(2,policy.version(2).limit());
+        assertThrows(WorkError.class,()->optimizer.change(searchId,adopt));
+        var review=Datasets.id();
+        optimizer.save(review,checked,new Optimizations.Draft(token,rules,2,2));
+        assertEquals(1,optimizer.change(searchId,new Optimizations.Change(2,1)).version(3).limit());
+        assertThrows(WorkError.class,()->optimizer.start(review));
+        reloadSearch();
+        assertEquals(3,optimizer.list(token).versions().size());
+        var replay=Datasets.id();
+        optimizer.save(replay,checked,new Optimizations.Draft(token,rules,3,2));
+        optimizer.tick();
+        assertTrue(jobs.list().isEmpty());
+        optimizer.start(replay);
+        optimizer.tick();
+        assertEquals(2,jobs.list().size());
+        optimizer.stop(replay);
+        assertNull(optimizer.detail(replay).verdict());
+    }
+
     Experiments.Spec prepareExperiment() {
         doReturn(Optional.of(binding)).when(space).client();
         when(rm.timed(any())).thenAnswer(call->((java.util.concurrent.Callable<?>)call.getArgument(0)).call());

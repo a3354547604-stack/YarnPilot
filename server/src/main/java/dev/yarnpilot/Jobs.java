@@ -88,13 +88,20 @@ final class Jobs {
             check(plan!=null && plan.expires.isAfter(Instant.now()),"REVIEW_EXPIRED");
             check(plan.binding.equals(space.require()),"SOURCE_CHANGED");
             datasets.get(plan.binding,plan.data.id());
-            var accepted=enqueue(plan);
-            drafts.remove(id);
-            return accepted;
+            synchronized(this) {
+                synchronized(store) {
+                    check(store.activeSearch().isEmpty(),"EXPERIMENT_ACTIVE");
+                    var accepted=enqueue(plan);
+                    drafts.remove(id);
+                    return accepted;
+                }
+            }
         }
     }
 
     Run find(String id) { return runs.get(id); }
+
+    boolean inFlight() { return runs.values().stream().anyMatch(r->r.ended==null); }
 
     synchronized Run enqueue(Review plan) {
         var existing=runs.get(plan.id);
@@ -186,6 +193,11 @@ final class Jobs {
             }
             synchronized(this) {
                 if (runs.get(id)!=r) return;
+                // On restart this worker may run before the optimizer's timeout/stop reconciler.
+                if(store.activeSearch().filter(s->!s.canLaunch(id,Instant.now())).isPresent()){
+                    record(r.update("CANCELLED",List.of(),"","",List.of()));
+                    return;
+                }
                 // Persist the handoff before calling the client. Never retry a lost receipt.
                 record(r.update("SUBMITTING",r.apps,r.log,"",List.of()));
             }

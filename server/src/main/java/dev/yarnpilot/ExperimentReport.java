@@ -118,11 +118,15 @@ final class ExperimentReport {
     }
 
     private static String verify(Plan p,int j,int i,Jobs.Run run,Set<String> runs,Set<String> apps){
+        return verifyRun(p,j,p.slots().get(j).id(i),run,runs,apps);
+    }
+
+    static String verifyRun(Plan p,int j,String expectedId,Jobs.Run run,Set<String> runs,Set<String> apps){
         if(run==null)return "NOT_SUBMITTED";
         var slot=p.slots().get(j);
         var choice=p.spec().tasks().get(j);
         var review=run.plan();
-        if(!slot.id(i).equals(review.id()) || !runs.add(review.id()) ||
+        if(!expectedId.equals(review.id()) || !runs.add(review.id()) ||
             !review.binding().equals(p.binding()) || !review.draft().queue().equals(p.spec().queue()) ||
             !review.draft().template().equals(choice.template())) return "RUN_MISMATCH";
         if(!choice.input().equals(review.draft().input()) || !choice.input().equals(slot.data().id()) ||
