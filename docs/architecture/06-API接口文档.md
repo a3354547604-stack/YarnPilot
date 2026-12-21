@@ -28,6 +28,12 @@
 
 goal 可选 BATCH 或 CRITICAL。并发数为 1 至作业数，至少两档且包含基线。重复 2 至 5 次，单轮时限与可选关键时限为 1 至 86400 秒，总时限为 1 至 604800 秒，最多轮数为候选数乘重复数再加 2，收益阈值为 0 至 50 的整数百分比。冲突返回 409。BAD_CANDIDATES、BAD_SEARCH、BAD_DEADLINE 表示参数无效。NEED_VERIFIED、POLICY_CHANGED、NOT_RECOMMENDED、SOURCE_CHANGED、INPUT_CHANGED、EXPERIMENT_ACTIVE、RUN_ACTIVE 分别表示缺核验、版本过期、无有效建议、客户端变化、数据变化、工作区占用和仍有在途作业。
 
+## v0.5 连接与提交保护
+
+当前连接下有未结束的单次作业时，切换 ResourceManager 根地址、清除连接、重新保存客户端、停用客户端和启动优化均被拒绝，返回 HTTP 409 与 `RUN_ACTIVE`。同地址重命名不受影响。实验或自动优化尚未结束时优先返回 `EXPERIMENT_ACTIVE`。确认单次作业时再次检查绑定，若已变化则返回 `SOURCE_CHANGED`。
+
+本机执行程序未能启动时返回 `CLIENT_START_FAILED`。新提交的作业若明确未交给客户端即失败，可以进入终态。进程启动后通信中断的作业继续核实回执，不能推断未提交。原有响应结构不变。
+
 ## v0.4.1 停用作业客户端
 
 `DELETE /api/v1/work/client` 需要 `X-YarnPilot: 1` 与 `X-YarnPilot-Client`（当前绑定的 checked 原文）。成功返回 `{"enabled":false}`，保留监控连接。无绑定、版本变化、存在在途作业或实验时返回 409，分别为 SETUP_REQUIRED、SOURCE_CHANGED、RUN_ACTIVE、EXPERIMENT_ACTIVE。能力清单沿用保存的连接检查、工作区探测与 HBase 配置，无额外作业。

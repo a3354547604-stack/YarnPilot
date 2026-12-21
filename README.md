@@ -2,7 +2,7 @@
 
 ## Docker 快速启动
 
-**直接使用稳定版**　从 [v0.4.1 Release](https://github.com/a3354547604-stack/YarnPilot/releases/tag/v0.4.1) 下载 `YarnPilot-0.4.1-docker-linux-amd64.zip` 和同名 `.sha256`。校验、解压后，Windows 用户启动 Docker Desktop 并双击 `start.cmd`，Linux 或 WSL 用户在 Docker 终端运行 `sh start.sh`。离线包包含镜像和 Compose 配置，启动无需联网下载依赖。
+**直接使用稳定版**　从 [v0.5.0 Release](https://github.com/a3354547604-stack/YarnPilot/releases/tag/v0.5.0) 下载 `YarnPilot-0.5.0-docker-linux-amd64.zip` 和同名 `.sha256`。校验、解压后，Windows 用户启动 Docker Desktop 并双击 `start.cmd`，Linux 或 WSL 用户在 Docker 终端运行 `sh start.sh`。离线包包含镜像和 Compose 配置，启动无需联网下载依赖。
 
 **开发当前分支**　在有 Docker 和 Compose 的环境中，从含有 `compose.yaml` 的仓库根目录运行以下命令。首次构建需要联网，后续改完代码可用同一命令重新构建。
 
@@ -14,11 +14,11 @@ docker compose up -d --build --wait
 
 ## 版本说明
 
-**v0.5.0-rc.1 · 自动并发优化 · 待验收**
+**v0.5.0 · 自动并发优化 · 正式版**
 
 在「作业中心 → 性能实验」选一份当前客户端成功完成的实验，点「自动优化」。按整批用时或关键交付设置目标，预览轮数和任务量后确认。系统比较同一批输入在不同并发数下的结果，复测后给出建议或说明保留基线的原因。采用和恢复都保留旧版本，实际复跑需另行确认。参见[使用指南](server/QUICKSTART.md#自动并发优化)与[实测记录](plans/v0.5/ACCEPTANCE.md)。
 
-最新正式安装包见 [v0.4.1 Release](https://github.com/a3354547604-stack/YarnPilot/releases/tag/v0.4.1)。从稳定版升级前请先停服并备份整个数据目录。降级时务必使用原版本备份。
+最新正式安装包见 [v0.5.0 Release](https://github.com/a3354547604-stack/YarnPilot/releases/tag/v0.5.0)。从稳定版升级前请先停服并备份整个数据目录。降级时务必使用原版本备份。
 
 **v0.4.1 · 集群接入向导**
 
@@ -92,4 +92,4 @@ docker compose up -d --build --wait
 
 ## 当前计划
 
-[v0.4 性能分析与报告](plans/v0.4/PLAN.md) 支持对照历史复跑结果、导出脱敏报告和查看本地诊断。另见[版本路线图](ROADMAP.md)、[协作流程](CONTRIBUTING.md)和[产品决策](docs/decisions/001-产品与执行边界.md)。
+[v0.5 自动并发优化](plans/v0.5/PLAN.md) 已发布。下一阶段规划模型配置与带证据的 AI 诊断。另见[版本路线图](ROADMAP.md)、[协作流程](CONTRIBUTING.md)和[产品决策](docs/decisions/001-产品与执行边界.md)。
