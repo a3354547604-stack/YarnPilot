@@ -49,8 +49,11 @@ export function Connection({
         ? t(
             "Enter an HTTP or HTTPS root URL without credentials, path or query.",
           )
-        : error?.code === "EXPERIMENT_ACTIVE"
-          ? t("Stop the experiment or wait for it to finish.")
+        : error?.code === "RUN_ACTIVE"
+          ? l("仍有作业未结束，请在「我的作业」核对状态后再更换或清除连接。",
+              "Check My jobs and wait for all jobs to finish before changing or clearing the connection.")
+          : error?.code === "EXPERIMENT_ACTIVE"
+          ? l("请先停止实验或自动优化，或等待执行结束。", "Stop the experiment or optimization, or wait for it to finish.")
           : error?.code === "STORAGE_UNAVAILABLE"
             ? t("Database unavailable. Check the data directory and retry.")
             : t("Service unavailable. Check YarnPilot and retry.");

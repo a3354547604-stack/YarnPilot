@@ -24,6 +24,7 @@ const issues = {
   KEY_MISSING: "identity",
   HOST_IDENTITY: "identity",
   SSH_FAILED: "connection",
+  CLIENT_START_FAILED: "connection",
   CLIENT_UNAVAILABLE: "connection",
   CLIENT_TIMEOUT: "receipt",
   NO_RECEIPT: "receipt",

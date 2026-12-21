@@ -36,7 +36,7 @@ final class Optimizations {
         }
         boolean canLaunch(String run,Instant now){
             var trial=current();
-            return "RUNNING".equals(state) && trial!=null && trial.ids().contains(run) &&
+            return "RUNNING".equals(state) && trial!=null && trial.issue().isEmpty() && trial.ids().contains(run) &&
                 now.isBefore(started.plusSeconds(draft.rules.totalSeconds())) &&
                 now.isBefore(trial.started().plusSeconds(draft.rules.timeoutSeconds()));
         }
@@ -166,8 +166,7 @@ final class Optimizations {
                 synchronized(jobs){
                     synchronized(store){
                         current(p);
-                        store.requireIdle();
-                        check(!jobs.inFlight(),"RUN_ACTIVE");
+                        store.requireWorkspaceIdle(p.binding().profile());
                         return view(persist(new Search(id,s.draft,s.created,Instant.now(),null,"RUNNING","",List.of())));
                     }
                 }
@@ -232,12 +231,68 @@ final class Optimizations {
         }
     }
 
-    // Ask for an observation only when a new round can start. Stop wins over a slow response.
+    private Next nextTrial(Search s) {
+        if(s.draft.replay==null)return Tuning.next(s.draft.rules,s.trials);
+        return s.trials.isEmpty()?new Next("REPLAY",policy(s.draft.experiment).version(s.draft.replay).limit):null;
+    }
+
+    // The end of the last measured round, not a later scheduler tick, determines the outcome.
+    private Search completed(Search s) {
+        var last=s.trials.getLast();
+        boolean failed=s.draft.replay!=null && !last.valid();
+        return s.change(failed?"FAILED":"FINISHED",failed?last.issue():"",last.ended());
+    }
+
+    private static String missingLoad(ExperimentLoad load) {
+        if(!load.reason().isEmpty())return load.reason();
+        return load.activeNodes()==null || load.activeNodes()==0 ? "NO_NODES" : "";
+    }
+
+    // Ask for an observation only when a round can start. Stop wins over a slow response.
     private boolean advance(Search s,Plan p,ExperimentLoad load,Instant now){
         var rules=s.draft.rules;
-        if(!"STOPPING".equals(s.state) && !now.isBefore(s.started.plusSeconds(rules.totalSeconds())))
+        var deadline=s.started.plusSeconds(rules.totalSeconds());
+        var trial=s.current();
+        if("RUNNING".equals(s.state)){
+            // RC1 could persist the last trial separately from its terminal search state.
+            if(trial==null && !s.trials.isEmpty() && nextTrial(s)==null){
+                var last=s.trials.getLast();
+                persist(last.ended().isAfter(deadline)?s.change("TOTAL_TIMEOUT","TOTAL_TIMEOUT",now):completed(s));
+                return false;
+            }
+            if(trial!=null && !now.isBefore(deadline) && !trial.ids().isEmpty()){
+                // All responses can arrive on time even when a restart delays their aggregation.
+                Instant end=trial.started();
+                for(String id:trial.ids()){
+                    var run=jobs.find(id);
+                    if(run==null || run.ended()==null || run.ended().isAfter(deadline)){end=null;break;}
+                    if(run.ended().isAfter(end))end=run.ended();
+                }
+                if(end!=null){
+                    process(s,p,end);
+                    return false;
+                }
+            }
+        }
+        if(!"STOPPING".equals(s.state) && !now.isBefore(deadline))
             s=persist(s.change("STOPPING","TOTAL_TIMEOUT",null));
-        if(s.current()!=null){
+        if(trial!=null){
+            // A crash can leave reserved IDs without a single queued run. Keep the IDs and
+            // original timeout, but never dispatch on a sample taken before the interruption.
+            if("RUNNING".equals(s.state) && trial.issue().isEmpty() &&
+                    now.isBefore(trial.started().plusSeconds(rules.timeoutSeconds())) &&
+                    trial.ids().stream().noneMatch(id->jobs.find(id)!=null)){
+                if(load==null)return true;
+                String issue=missingLoad(load);
+                var sampled=new Trial(trial.phase(),trial.limit(),trial.ids(),load,trial.started(),
+                        issue.isEmpty()?null:now,null,null,issue);
+                s=s.round(sampled,true);
+                if(!issue.isEmpty()){
+                    persist(s.change("INCOMPLETE",issue,now));
+                    return false;
+                }
+                persist(s);
+            }
             process(s,p,now);
             return false;
         }
@@ -245,25 +300,20 @@ final class Optimizations {
             persist(s.change(s.issue,s.issue,now));
             return false;
         }
-        var next=s.draft.replay==null ? Tuning.next(rules,s.trials) :
-            s.trials.isEmpty()?new Next("REPLAY",policy(p.id()).version(s.draft.replay).limit):null;
-        if(next==null){
-            boolean failed=s.draft.replay!=null && !s.trials.getLast().valid();
-            persist(s.change(failed?"FAILED":"FINISHED",failed?s.trials.getLast().issue():"",now));
-            return false;
-        }
         if(s.trials.size()>=rules.maxRounds()){
             persist(s.change("BUDGET_EXHAUSTED","BUDGET_EXHAUSTED",now));
             return false;
         }
         if(load==null)return true;
-        if(!load.reason().isEmpty()||load.activeNodes()==null||load.activeNodes()==0){
-            persist(s.change("INCOMPLETE",load.reason().isEmpty()?"NO_NODES":load.reason(),now));
+        String issue=missingLoad(load);
+        if(!issue.isEmpty()){
+            persist(s.change("INCOMPLETE",issue,now));
             return false;
         }
         // Allow RM accounting to settle after a container exits. Preserve drift after the grace period.
         if(!s.trials.isEmpty() && now.isBefore(s.trials.getLast().ended().plusSeconds(10)) &&
              !"MATCHED".equals(ExperimentLoad.compare(List.of(s.trials.getFirst().load(),load))))return false;
+        var next=nextTrial(s);
         var ids=p.slots().stream().map(slot->Datasets.id()).toList();
         var t=new Trial(next.phase(),next.limit(),ids,load,now,null,null,null,"");
         // Persist all slot IDs before the first enqueue. Restarts reuse the same IDs.
@@ -337,6 +387,8 @@ final class Optimizations {
             }
         }
         var done=s.round(t.finish(now,elapsed,delivery,failure),true);
-        persist(stopping?done.change(s.issue,s.issue,now):done);
+        if(stopping)done=done.change(s.issue,s.issue,now);
+        else if(nextTrial(done)==null)done=completed(done);
+        persist(done);
     }
 }

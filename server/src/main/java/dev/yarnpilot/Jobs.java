@@ -90,6 +90,7 @@ final class Jobs {
             datasets.get(plan.binding,plan.data.id());
             synchronized(this) {
                 synchronized(store) {
+                    check(space.client().filter(plan.binding::equals).isPresent(),"SOURCE_CHANGED");
                     check(store.activeSearch().isEmpty(),"EXPERIMENT_ACTIVE");
                     var accepted=enqueue(plan);
                     drafts.remove(id);
@@ -100,8 +101,6 @@ final class Jobs {
     }
 
     Run find(String id) { return runs.get(id); }
-
-    boolean inFlight() { return runs.values().stream().anyMatch(r->r.ended==null); }
 
     synchronized Run enqueue(Review plan) {
         var existing=runs.get(plan.id);
@@ -194,7 +193,8 @@ final class Jobs {
             synchronized(this) {
                 if (runs.get(id)!=r) return;
                 // On restart this worker may run before the optimizer's timeout/stop reconciler.
-                if(store.activeSearch().filter(s->!s.canLaunch(id,Instant.now())).isPresent()){
+                if(store.activeSearch().filter(s->!s.canLaunch(id,Instant.now())).isPresent() ||
+                        store.haltedExperimentOwns(id)){
                     record(r.update("CANCELLED",List.of(),"","",List.of()));
                     return;
                 }
@@ -206,7 +206,7 @@ final class Jobs {
             } catch (WorkError ex) {
                 // Only failures known to precede the background handoff can finalize the run.
                 if (!Set.of("KEY_MISSING","HOST_IDENTITY","COMPILE_FAILED","CLIENT_BUSY","BAD_USER",
-                    "CLIENT_MANAGER","SOURCE_CHANGED","CLIENT_RESOURCES").contains(ex.getMessage())) throw ex;
+                    "CLIENT_MANAGER","SOURCE_CHANGED","CLIENT_RESOURCES","CLIENT_START_FAILED").contains(ex.getMessage())) throw ex;
                 synchronized(this) {
                     var latest=runs.get(id);
                     record(latest.update(latest.stopping?"CANCELLED":"FAILED",List.of(),"",ex.getMessage(),List.of()));

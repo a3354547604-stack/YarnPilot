@@ -132,8 +132,20 @@ function label(code: string) {
     REPLAY: ["方案复跑", "Replay"],
     NO_NODES: ["无在线节点", "No active nodes"],
     SOURCE_CHANGED: ["集群已变化", "Cluster changed"],
+    APP_MISMATCH: ["应用与运行不匹配", "Application mismatch"],
+    RUN_MISMATCH: ["运行与方案不匹配", "Run does not match the plan"],
+    INPUT_CHANGED: ["输入版本或内容已变化", "Input changed"],
+    NOT_SUBMITTED: ["未提交", "Not submitted"],
+    AWAIT_RETEST: ["等待独立复测", "Awaiting verification"],
+    DENIED: ["集群拒绝访问", "Access denied by the cluster"],
+    TIMEOUT: ["读取集群超时", "Cluster request timed out"],
+    UNREACHABLE: ["无法连接集群", "Cluster unreachable"],
+    EMPTY: ["集群未返回数据", "Empty cluster response"],
+    HTTP_ERROR: ["集群请求失败", "Cluster request failed"],
+    INVALID_RESPONSE: ["集群数据格式异常", "Invalid cluster response"],
     PARTIAL: ["起点负载数据不全", "Partial starting metrics"],
     INVALID_TIME: ["时间异常", "Invalid timing"],
+    CLIENT_START_FAILED: ["无法启动作业客户端", "Job client failed to start"],
   };
   return copy[code] ? l(...copy[code]) : code;
 }
@@ -198,13 +210,24 @@ function Form({
     maxRounds: defaults.length * 3 + 2,
     thresholdPercent: 5,
   });
+  const [editing, setEditing] = useState<Record<string, string>>({});
+  const [budget, setBudget] = useState<number>();
   function change(delta: Partial<Rules>) {
     const next = { ...r, ...delta };
-    if (count(next) !== count(r))
-      next.maxRounds =
-        r.maxRounds === count(r)
-          ? count(next)
-          : Math.min(count(next), r.maxRounds);
+    if (count(next) !== count(r)) {
+      next.maxRounds = Math.min(count(next), budget ?? count(next));
+      const entered = Number(editing.maxRounds);
+      if (Number.isInteger(entered) && entered >= 1 && entered <= count(next)) {
+        next.maxRounds = entered;
+        setBudget(entered);
+        setEditing(previous => {
+          const remaining = { ...previous };
+          delete remaining.maxRounds;
+          return remaining;
+        });
+      }
+    }
+    if (delta.maxRounds !== undefined) setBudget(delta.maxRounds);
     set(next);
     setId(key());
   }
@@ -223,16 +246,20 @@ function Form({
           type="number"
           min={min}
           max={max}
-          value={r[field] ?? ""}
+          value={editing[field] ?? r[field] ?? ""}
           placeholder={l("不限", "Optional")}
-          onChange={(e) =>
-            change({
-              [field]:
-                field === "deadlineSeconds" && !e.target.value
-                  ? null
-                  : Number(e.target.value),
-            })
-          }
+          onChange={(e) => {
+            const input = e.currentTarget;
+            const fields = { ...editing };
+            if (!input.validity.valid) {
+              fields[field] = input.value;
+              setEditing(fields);
+            } else {
+              delete fields[field];
+              setEditing(fields);
+              change({ [field]: input.value === "" ? null : input.valueAsNumber });
+            }
+          }}
         />
       </label>
     );
@@ -241,7 +268,7 @@ function Form({
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (r.candidates.length >= 2) save(r, id);
+        if (r.candidates.length >= 2 && !Object.keys(editing).length) save(r, id);
       }}
     >
       <fieldset disabled={busy}>
@@ -340,7 +367,9 @@ function Form({
           </p>
         )}
         <div className="optimizer-line">
-          <Budget rules={r} exp={exp} />
+          {Object.keys(editing).length ? (
+            <span>{l("请补全有效参数后核对预算。", "Complete the fields to review the budget.")}</span>
+          ) : <Budget rules={r} exp={exp} />}
           <button className="primary" disabled={r.candidates.length < 2}>
             {l("预览优化方案", "Review plan")} <ArrowUpRight size={16} />
           </button>
@@ -351,15 +380,34 @@ function Form({
 }
 
 function exportResult(x: Result) {
-  const { rules, replay } = x.search.draft;
+  const { rules: r, replay } = x.search.draft;
+  const v = x.verdict;
+  // Keep the export contract narrow even if the API gains identifying fields.
   const file = {
     schema: "yarnpilot.optimization.v1",
-    rules,
+    rules: {
+      candidates: r.candidates,
+      baseline: r.baseline,
+      goal: r.goal,
+      repeats: r.repeats,
+      deadlineSeconds: r.deadlineSeconds,
+      timeoutSeconds: r.timeoutSeconds,
+      totalSeconds: r.totalSeconds,
+      maxRounds: r.maxRounds,
+      thresholdPercent: r.thresholdPercent,
+    },
     replay,
     state: x.search.state,
     issue: x.search.issue,
-    candidates: x.candidates,
-    verdict: x.verdict,
+    candidates: x.candidates.map(({ limit, count, elapsedMs, criticalMs, issue }) => ({
+      limit, count, elapsedMs, criticalMs, issue,
+    })),
+    verdict: v && {
+      reason: v.reason,
+      winner: v.winner,
+      gain: v.gain,
+      retestGain: v.retestGain,
+    },
     trials: x.search.trials.map(
       ({
         phase,
@@ -377,7 +425,15 @@ function exportResult(x: Result) {
         ended,
         elapsedMs,
         criticalMs,
-        load,
+        load: load && {
+          at: load.at,
+          running: load.running,
+          pending: load.pending,
+          allocatedMB: load.allocatedMB,
+          vcores: load.vcores,
+          activeNodes: load.activeNodes,
+          reason: load.reason,
+        },
         issue,
       }),
     ),
@@ -540,6 +596,7 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [offline, setOffline] = useState(false);
+  const [reload, setReload] = useState(0);
   const [confirm, ask] = useState<{
     action: "stop" | "adopt" | "restore";
     version?: Version;
@@ -550,9 +607,10 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
     versions = history?.versions ?? [];
   const latest = versions.at(-1),
     revision = versions.length;
+  const running = list.find((row) => row.search.started && !row.search.ended);
   const current =
     selected === undefined
-      ? (list.find((row) => row.search.started && !row.search.ended) ?? list[0])
+      ? (running ?? list[0])
       : list.find((row) => row.search.id === selected);
   const s = current?.search;
   const active = history?.activeExperiment;
@@ -564,13 +622,16 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
   const confirmation = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ask(undefined);
-    if (!s) return;
-    if (selected === undefined) select(s.id);
+  }, [s?.id, s?.state, revision]);
+  useEffect(() => {
+    if (!history) return;
+    if (selected === undefined) select(s?.id ?? "");
+    if (!s || location.hash !== "#experiments") return;
     const url = new URL(location.href);
     url.searchParams.set("experiment", exp.id);
     url.searchParams.set("optimization", s.id);
     window.history.replaceState(window.history.state, "", url);
-  }, [s?.id, revision, exp.id]);
+  }, [s?.id, !!history, exp.id]);
   useEffect(() => {
     if (confirm) confirmation.current?.querySelector("button")?.focus();
   }, [confirm]);
@@ -608,8 +669,8 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
       gone = true;
       clearTimeout(timer);
     };
-  }, [endpoint, active]);
-  async function submit(fn: () => Promise<string>) {
+  }, [endpoint, active, reload]);
+  async function submit(fn: () => Promise<Result | Pick<Page, "versions">>) {
     if (pending.current) return;
     pending.current = true;
     sequence.current++;
@@ -617,46 +678,57 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
     ask(undefined);
     setBusy(true);
     try {
-      const id = await fn();
-      const refreshed = await api<Page>(endpoint);
-      setHistory(refreshed);
-      choose(id);
-      setOffline(false);
+      const response = await fn();
+      // A failed history refresh must never undo an acknowledged start or adoption.
+      setHistory((prev) => {
+        if (!prev) return prev;
+        if (!("search" in response))
+          return { ...prev, versions: response.versions };
+        const updated = response.search;
+        const items = prev.items.some((x) => x.search.id === updated.id)
+          ? prev.items.map((x) => x.search.id === updated.id ? response : x)
+          : [response, ...prev.items];
+        const activeExperiment = updated.started && !updated.ended
+          ? exp.id
+          : prev.activeExperiment === exp.id && updated.ended
+            ? null
+            : prev.activeExperiment;
+        return { ...prev, items, activeExperiment };
+      });
+      if ("search" in response) choose(response.search.id);
     } catch (e) {
       setError(problem(e));
     } finally {
       pending.current = false;
       setBusy(false);
+      setReload((n) => n + 1);
     }
   }
   function review(rules: Rules, id: string, replay: number | null = null) {
-    void submit(async () => {
-      const item = await api<Result>(
+    void submit(() =>
+      api<Result>(
         path,
         "POST",
         { experiment: exp.id, rules, revision, replay },
         binding,
         id,
-      );
-      return item.search.id;
-    });
+      ),
+    );
   }
   function action(
     name: "start" | "stop" | "adopt" | "restore",
     version?: Version,
   ) {
     if (!s) return;
-    void submit(async () => {
-      if (name === "start" || name === "stop")
-        await api(path + "/" + s.id + "/" + name, "POST");
-      else
-        await api(
+    void submit(() =>
+      name === "start" || name === "stop"
+        ? api<Result>(path + "/" + s.id + "/" + name, "POST")
+        : api<Pick<Page, "versions">>(
           path + "/" + (version?.search ?? s.id) + "/versions",
           "POST",
           { revision, restore: version?.number ?? null },
-        );
-      return s.id;
-    });
+        ),
+    );
   }
   const r = s?.draft.rules;
   const replay = s?.draft.replay;
@@ -718,16 +790,13 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
           )}
         </p>
       )}
-      {active && (!s?.started || s.ended || active !== exp.id) && (
+      {active && (active !== exp.id || (running && running !== current)) && (
         <button
           className="more"
+          disabled={busy}
           onClick={() => {
             if (active !== exp.id) open(active);
-            else
-              choose(
-                list.find((x) => x.search.started && !x.search.ended)!.search
-                  .id,
-              );
+            else if (running) choose(running.search.id);
           }}
         >
           <Activity size={16} />
@@ -856,7 +925,7 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
               )
             )}
           </div>
-          {s.started && <Results exp={exp} x={current} />}
+          {s.started && <Results key={s.id} exp={exp} x={current} />}
           {winner && !stale && eligible && (
             <button
               className="primary"

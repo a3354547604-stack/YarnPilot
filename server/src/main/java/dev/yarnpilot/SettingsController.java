@@ -47,7 +47,9 @@ final class SettingsController {
         var draft = input.validated();
         var check = resource.check(draft);
         synchronized(work) {
-            if (current.connection()==null || !current.connection().url().equals(draft.url())) work.requireIdle();
+            var previous=current.connection();
+            if (previous==null || !previous.url().equals(draft.url()))
+                work.requireWorkspaceIdle(previous==null?null:previous.id());
             current = new ConnectionState(store.save(draft), check);
         }
         return current;
@@ -57,7 +59,7 @@ final class SettingsController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     synchronized void clear() throws SQLException {
         synchronized(work) {
-            work.requireIdle();
+            work.requireWorkspaceIdle(current.connection()==null?null:current.connection().id());
             store.clear();
             current = new ConnectionState(null, null);
         }

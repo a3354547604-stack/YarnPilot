@@ -811,7 +811,8 @@ export function Experiments({ binding }: { binding: Binding }) {
     setAnalysis(showAnalysis);
     setOptimizing(tune);
     const url = new URL(location.href);
-    url.searchParams.delete("optimization");
+    if (!tune || value !== id || !optimizing)
+      url.searchParams.delete("optimization");
     if (tune) url.searchParams.set("view", "optimize");
     else if (showAnalysis) url.searchParams.set("view", "analysis");
     else url.searchParams.delete("view");
@@ -905,7 +906,11 @@ export function Experiments({ binding }: { binding: Binding }) {
             aria-label={l("实验历史", "Experiment history")}
             value={id}
             disabled={busy}
-            onChange={(e) => choose(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              const ended = !!history.find((x) => x.id === next)?.ended;
+              choose(next, analysis && ended, optimizing && ended);
+            }}
           >
             {!item && (
               <option value={id}>{l("请选择实验", "Select experiment")}</option>
@@ -943,7 +948,11 @@ export function Experiments({ binding }: { binding: Binding }) {
           </div>
         )}
         {editor ? (
-          <button className="soft" disabled={busy} onClick={() => choose(id)}>
+          <button
+            className="soft"
+            disabled={busy}
+            onClick={() => choose(id, analysis, optimizing)}
+          >
             {l("取消编辑", "Cancel")}
           </button>
         ) : (

@@ -51,6 +51,31 @@ final class TuningTest {
         assertEquals(2,Tuning.fastest(critical,rows).limit());
     }
 
+    @Test void inclusiveTieBoundaryIsExactEvenWithFractionalMedians(){
+        for(int threshold=0;threshold<=50;threshold++){
+            var r=new Rules(List.of(1,2,3),3,"BATCH",2,null,300,3600,8,threshold);
+            double boundary=(100+threshold)*100.5;
+            var fast=new Candidate(2,2,10050.,9000.,"");
+            var low=new Candidate(1,2,boundary,9000.,"");
+            assertEquals(1,Tuning.fastest(r,List.of(low,fast)).limit(),"threshold "+threshold);
+            var slower=new Candidate(1,2,boundary+0.5,9000.,"");
+            assertEquals(2,Tuning.fastest(r,List.of(slower,fast)).limit(),"threshold "+threshold);
+        }
+    }
+
+    @Test void threeWayTieBoundaryDeterminesTheCandidateActuallyRetested(){
+        var r=new Rules(List.of(1,2,3),3,"BATCH",2,null,300,3600,8,15);
+        var rows=new ArrayList<Trial>();
+        for(int i=0;i<6;i++){
+            int n=r.at(i);
+            rows.add(trial("SEARCH",n,n==1?115:n==2?100:200,""));
+        }
+        rows.add(trial("BASELINE",3,200,""));
+        assertEquals(new Next("VERIFY",1),Tuning.next(r,rows));
+        rows.add(trial("VERIFY",1,115,""));
+        assertEquals(1,Tuning.verdict(r,rows).winner());
+    }
+
     @Test void failureTimeoutAndBadOutputExcludeCandidates(){
         for(var issue:List.of("FAILED","DEADLINE","ROUND_TIMEOUT","OUTPUT_MISMATCH")){
             var list=results(80);
@@ -64,20 +89,56 @@ final class TuningTest {
     }
 
     @Test void constraintViolationNeedsConfirmationAndNeverClaimsSpeedup(){
+        var constrained=new Rules(List.of(1,2),1,"BATCH",2,1,300,3600,6,5);
         var list=results(80);
-        list.set(0,trial("SEARCH",1,100,"DEADLINE"));
-        assertNull(Tuning.verdict(rules,list).winner());
-        list.set(4,trial("BASELINE",1,100,"DEADLINE"));
-        var v=Tuning.verdict(rules,list);
+        list.set(0,trial("SEARCH",1,2100,"DEADLINE"));
+        assertNull(Tuning.verdict(constrained,list).winner());
+        list.set(4,trial("BASELINE",1,2100,"DEADLINE"));
+        var v=Tuning.verdict(constrained,list);
         assertEquals("BASELINE_LATE",v.reason());
         assertEquals(2,v.winner());
         assertNull(v.gain());
+        assertNull(Tuning.verdict(rules,list).winner(),"No deadline configured");
+        list.set(4,trial("BASELINE",1,2000,"DEADLINE"));
+        assertNull(Tuning.verdict(constrained,list).winner(),"Delivery exactly at the deadline is on time");
+        list.set(4,trial("BASELINE",1,2100,"DEADLINE"));
         list.set(3,trial("SEARCH",1,100,"FAILED"));
-        assertNull(Tuning.verdict(rules,list).winner());
+        assertNull(Tuning.verdict(constrained,list).winner());
+    }
+
+    @Test void missingOrContradictoryTimingCannotJustifyAVerdict(){
+        var list=results(80);
+        var t=list.getLast();
+        for(var broken:List.of(t.finish(t.ended(),80L,81L,""),t.finish(t.started().minusMillis(1),80L,40L,""),
+                t.finish(t.ended(),80L,40L,null))){
+            list.set(5,broken);
+            assertEquals("RETEST_FAILED",Tuning.verdict(rules,list).reason());
+        }
+        var constrained=new Rules(List.of(1,2),1,"BATCH",2,1,300,3600,6,5);
+        list.set(4,trial("BASELINE",1,5000,"").finish(t.started().plusSeconds(5),5000L,1000L,""));
+        list.set(5,trial("VERIFY",2,2000,""));
+        assertEquals("RECOMMENDED",Tuning.verdict(constrained,list).reason());
+        list.set(5,trial("VERIFY",2,2002,""));
+        assertNull(Tuning.verdict(constrained,list).winner());
+    }
+
+    @Test void singleRoundBudgetStillAppliesWhenRecomputingHistory(){
+        var constrained=new Rules(List.of(1,2),1,"CRITICAL",2,null,1,300,6,5);
+        var list=results(80);
+        list.set(4,trial("BASELINE",1,1000,""));
+        assertEquals(2,Tuning.verdict(constrained,list).winner());
+        list.set(4,trial("BASELINE",1,1001,""));
+        assertEquals("RETEST_FAILED",Tuning.verdict(constrained,list).reason());
+        list.set(0,trial("SEARCH",1,1001,""));
+        assertEquals("ROUND_TIMEOUT",Tuning.table(constrained,list).getFirst().issue());
+        assertNull(Tuning.verdict(constrained,list).winner());
     }
 
     @Test void loadDriftOrMissingSamplesPreventAdoption(){
         for(var load:List.of(ExperimentLoad.absent("TIMEOUT",Instant.EPOCH),
+                new ExperimentLoad(Instant.EPOCH,0L,null,0L,0L,2L,""),
+                new ExperimentLoad(Instant.EPOCH,0L,0L,0L,0L,2L,null),
+                new ExperimentLoad(null,0L,0L,0L,0L,2L,""),
                 new ExperimentLoad(Instant.EPOCH,1L,0L,512L,1L,2L,""))){
             var list=results(80);
             var t=list.getLast();

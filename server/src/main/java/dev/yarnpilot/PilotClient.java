@@ -117,7 +117,8 @@ final class PilotClient {
             Thread.currentThread().interrupt();
             throw new WorkError("INTERRUPTED");
         } catch (IOException | ExecutionException | TimeoutException ex) {
-            throw new WorkError("CLIENT_UNAVAILABLE");
+            // Only a process that never started can be ruled out as a remote submission.
+            throw new WorkError(p==null ? "CLIENT_START_FAILED" : "CLIENT_UNAVAILABLE");
         } finally {
             if (p != null && p.isAlive()) p.destroyForcibly();
             slots.release();

@@ -51,5 +51,6 @@ test("规则覆盖常见客户端故障并保留未知状态", () => {
   ]) assert.equal(diagnose({ ...failed, log }).cause, cause);
   assert.equal(diagnose({ ...failed, issue: "" }).cause, "unknown");
   assert.equal(diagnose({ ...failed, issue: "constructor" }).cause, "unknown");
+  assert.equal(diagnose({ ...failed, issue: "CLIENT_START_FAILED" }).cause, "connection");
   for (const messages of Object.values(advice)) assert.ok(messages.every((message) => message.trim()));
 });

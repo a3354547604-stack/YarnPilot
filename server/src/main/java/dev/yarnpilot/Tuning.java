@@ -31,8 +31,22 @@ final class Tuning {
         Trial finish(Instant end,Long elapsed,Long critical,String reason){
             return new Trial(phase,limit,ids,load,started,end,elapsed,critical,reason);
         }
-        boolean valid(){return ended!=null && issue.isEmpty() && elapsedMs!=null && elapsedMs>0 &&
-                criticalMs!=null && criticalMs>0;}
+        private boolean timed(){
+            return started!=null && ended!=null && !ended.isBefore(started) && elapsedMs!=null && elapsedMs>0 &&
+                criticalMs!=null && criticalMs>0 && criticalMs<=elapsedMs;
+        }
+        boolean valid(){return "".equals(issue) && timed();}
+
+        // Recheck stored evidence before using it for ranking or adoption.
+        String exclusion(Rules r){
+            if(issue==null)return "INVALID_TIME";
+            if(!issue.isEmpty() && !"DEADLINE".equals(issue))return issue;
+            if(!timed())return "INVALID_TIME";
+            if(elapsedMs>r.timeoutSeconds*1000L)return "ROUND_TIMEOUT";
+            boolean late=r.deadlineSeconds!=null && criticalMs>r.deadlineSeconds*1000L;
+            if(late != "DEADLINE".equals(issue))return "INVALID_TIME";
+            return issue;
+        }
     }
     record Candidate(int limit,int count,Double elapsedMs,Double criticalMs,String issue) {
         boolean valid(){return issue.isEmpty();}
@@ -44,7 +58,7 @@ final class Tuning {
     static List<Candidate> table(Rules rules,List<Trial> trials){
         return rules.candidates.stream().map(limit->{
             var rows=trials.stream().filter(t->"SEARCH".equals(t.phase) && limit==t.limit && t.ended!=null).toList();
-            String issue=rows.stream().filter(t->!t.valid()).map(t->t.issue.isEmpty()?"INVALID_TIME":t.issue)
+            String issue=rows.stream().map(t->t.exclusion(rules)).filter(reason->!reason.isEmpty())
                 .findFirst().orElse(rows.size()!=rules.repeats?"PENDING":"");
             return new Candidate(limit,rows.size(),
                 Experiments.median(rows.stream().map(Trial::elapsedMs).toList()),
@@ -55,7 +69,8 @@ final class Tuning {
     static Candidate fastest(Rules r,List<Candidate> table) {
         var ok=table.stream().filter(Candidate::valid).toList();
         double min=ok.stream().mapToDouble(c->c.score(r)).min().orElse(0);
-        return ok.stream().filter(c->c.score(r)<=min*(1+r.thresholdPercent/100.0))
+        // Medians are whole or half milliseconds. Keep the inclusive boundary exact.
+        return ok.stream().filter(c->(c.score(r)-min)*100<=min*r.thresholdPercent)
             .min(Comparator.comparingInt(Candidate::limit)).orElse(null);
     }
 
@@ -66,6 +81,13 @@ final class Tuning {
         var first=fastest(r,table(r,trials));
         if(first==null || index>=r.planned())return null;
         return index==r.planned()-2?new Next("BASELINE",r.baseline):new Next("VERIFY",first.limit);
+    }
+
+    private static boolean measured(ExperimentLoad load){
+        return load!=null && load.at()!=null && "".equals(load.reason()) &&
+            load.activeNodes()!=null && load.activeNodes()>0 &&
+            load.running()!=null && load.running()>=0 && load.pending()!=null && load.pending()>=0 &&
+            load.allocatedMB()!=null && load.allocatedMB()>=0 && load.vcores()!=null && load.vcores()>=0;
     }
 
     static Verdict verdict(Rules r,List<Trial> trials){
@@ -79,17 +101,19 @@ final class Tuning {
         var after=trials.getLast();
         var base=table.stream().filter(c->c.limit==r.baseline).findFirst().orElseThrow();
         if(!"BASELINE".equals(before.phase)||before.limit!=r.baseline||!"VERIFY".equals(after.phase)||
-                best.limit!=after.limit||!after.valid())return new Verdict("RETEST_FAILED",null,null,null);
+                best.limit!=after.limit||!after.exclusion(r).isEmpty())return new Verdict("RETEST_FAILED",null,null,null);
         // Only compare under the same observed starting conditions.
         var loads=trials.stream().filter(t->t.limit==best.limit || t.limit==r.baseline).map(Trial::load).toList();
-        if(!"MATCHED".equals(ExperimentLoad.compare(loads)))return new Verdict("LOAD_CHANGED",null,null,null);
+        if(!loads.stream().allMatch(Tuning::measured) || !"MATCHED".equals(ExperimentLoad.compare(loads)))
+            return new Verdict("LOAD_CHANGED",null,null,null);
         if(!base.valid()){
-            if(!"DEADLINE".equals(base.issue) || !"DEADLINE".equals(before.issue) ||
-                trials.stream().anyMatch(t->t.limit==r.baseline && !t.valid() && !"DEADLINE".equals(t.issue)))
+            if(!"DEADLINE".equals(base.issue) || !"DEADLINE".equals(before.exclusion(r)) ||
+                trials.stream().filter(t->t.limit==r.baseline).map(t->t.exclusion(r))
+                    .anyMatch(reason->!reason.isEmpty() && !"DEADLINE".equals(reason)))
                 return new Verdict("UNSTABLE_BASELINE",null,null,null);
             return new Verdict("BASELINE_LATE",best.limit,null,null);
         }
-        if(!before.valid())return new Verdict("RETEST_FAILED",null,null,null);
+        if(!before.exclusion(r).isEmpty())return new Verdict("RETEST_FAILED",null,null,null);
         if(best.limit==r.baseline)return new Verdict("KEEP_BASELINE",null,null,null);
         double a=base.score(r), b=best.score(r);
         double x=r.score(before.elapsedMs,before.criticalMs), y=r.score(after.elapsedMs,after.criticalMs);

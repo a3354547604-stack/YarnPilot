@@ -221,9 +221,13 @@ export function problem(error: unknown) {
       "请先到设置保存作业客户端。",
       "Save a client in Settings first.",
     ],
-    CLIENT_UNAVAILABLE: [
+    CLIENT_START_FAILED: [
       "无法启动客户端，请检查本机程序。",
       "Check local client installation.",
+    ],
+    CLIENT_UNAVAILABLE: [
+      "与客户端的通信中断，请先核对作业状态，避免重复提交。",
+      "Client communication failed. Check the job status before resubmitting.",
     ],
     NOT_READY: ["检查未通过，请先运行环境检查。", "Run client checks first."],
     INPUT_CHANGED: [

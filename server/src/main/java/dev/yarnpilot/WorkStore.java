@@ -50,14 +50,48 @@ final class WorkStore {
         } catch (IOException | SQLException ex) { throw new WorkError("WORK_STORAGE"); }
     }
 
-    synchronized void disableClient() {
+    // The caller keeps the store lock through the profile/binding update or search admission.
+    // A disconnected profile from an older release cannot block the current workspace.
+    synchronized void requireWorkspaceIdle(String profile) {
         requireIdle();
+        if (profile==null) return;
+        try (var c=DriverManager.getConnection(db); var s=c.prepareStatement("""
+                SELECT 1 FROM records WHERE kind='run' AND json_extract(data,'$.ended') IS NULL
+                AND json_extract(data,'$.plan.binding.profile')=? LIMIT 1
+                """)) {
+            s.setString(1,profile);
+            try (var row=s.executeQuery()) {
+                WorkError.check(!row.next(),"RUN_ACTIVE");
+            }
+        } catch (SQLException ex) { throw new WorkError("WORK_STORAGE"); }
+    }
+
+    // After a crash the first job refresh can precede the experiment scheduler.
+    synchronized boolean haltedExperimentOwns(String run) {
+        try (var c=DriverManager.getConnection(db); var s=c.createStatement();
+             var rows=s.executeQuery("""
+                SELECT p.data FROM records e JOIN records p ON p.id=e.id AND p.kind='plan'
+                WHERE e.kind='experiment' AND json_extract(e.data,'$.ended') IS NULL
+                AND json_extract(e.data,'$.state') IN ('STOPPING','DRAINING')
+                """)) {
+            while (rows.next()) {
+                var plan=json.readValue(rows.getString(1),Experiments.Plan.class);
+                for (var slot:plan.slots()) {
+                    if (run.equals(slot.serial()) || run.equals(slot.parallel()) ||
+                        slot.additional()!=null && slot.additional().contains(run)) return true;
+                }
+            }
+            return false;
+        } catch (IOException | SQLException ex) { throw new WorkError("WORK_STORAGE"); }
+    }
+
+    synchronized void disableClient(String profile) {
+        requireWorkspaceIdle(profile);
         try (var c=DriverManager.getConnection(db); var s=c.createStatement()) {
             int changed=s.executeUpdate("""
                 DELETE FROM records WHERE kind='binding' AND id='active'
-                AND NOT EXISTS (SELECT 1 FROM records WHERE kind='run' AND json_extract(data,'$.ended') IS NULL)
                 """);
-            WorkError.check(changed==1,"RUN_ACTIVE");
+            WorkError.check(changed==1,"SETUP_REQUIRED");
         } catch (SQLException ex) { throw new WorkError("WORK_STORAGE"); }
     }
 

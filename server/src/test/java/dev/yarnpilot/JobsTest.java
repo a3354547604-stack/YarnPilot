@@ -29,6 +29,7 @@ class JobsTest {
         var settings=mock(SettingsController.class);
         when(settings.current()).thenReturn(new Settings.ConnectionState(new Settings.Profile("profile","test",url),null));
         space=spy(new WorkSpace(store,client,settings,rm));
+        store.save("binding","active",binding);
         doReturn(binding).when(space).require();
         doNothing().when(space).verify(any());
         jobs=new Jobs(space,datasets,store);
@@ -80,6 +81,36 @@ class JobsTest {
         restored.reconcile(id);
         assertEquals(1,restored.list().size());
         verifyNoInteractions(client);
+    }
+
+    @Test void activeManualRunKeepsItsConnectionAndBindingUntilTerminal() throws Exception {
+        var settings=mock(SettingsStore.class);
+        var original=space.profile();
+        when(settings.profile()).thenReturn(original);
+        when(settings.save(any(Settings.Draft.class))).thenReturn(original);
+        var controller=new SettingsController(settings,rm,store);
+        var id=jobs.confirm(prepare("wordcount")).plan().id();
+        var other=new Settings.Draft("other","http://other:8088");
+        assertEquals("RUN_ACTIVE",assertThrows(WorkError.class,()->controller.save(other)).getMessage());
+        assertEquals("RUN_ACTIVE",assertThrows(WorkError.class,controller::clear).getMessage());
+        doReturn(binding).when(space).test(target);
+        assertEquals("RUN_ACTIVE",assertThrows(WorkError.class,()->space.save(target)).getMessage());
+        assertEquals(original,controller.current().connection());
+        verify(settings,never()).clear();
+        verify(settings,never()).save(any(Settings.Draft.class));
+        controller.save(new Settings.Draft("renamed",url));
+        jobs.stop(id);
+        space.save(target);
+        controller.clear();
+        assertNull(controller.current().connection());
+    }
+
+    @Test void bindingCannotBeReplacedBetweenReviewCheckAndEnqueue() {
+        var id=prepare("wordcount");
+        // The server already verified the client when another tab reconfigured it.
+        doAnswer(call->{store.disableClient(binding.profile());return binding;}).when(space).require();
+        assertEquals("SOURCE_CHANGED",assertThrows(WorkError.class,()->jobs.confirm(id)).getMessage());
+        assertTrue(jobs.list().isEmpty());
     }
 
     @Test void failedInsertRollsBackTheInputReference() {
@@ -316,6 +347,120 @@ class JobsTest {
         optimizer.tick();
         assertEquals("CANCELLED",optimizer.detail(searchId).search().state());
         assertFalse(experimentService.history().getFirst().optimizing());
+    }
+
+    @Test void interruptedExperimentStopBlocksItsQueuedSlotBeforeSchedulerRecovers(){
+        var manual=jobs.confirm(prepare("wordcount")).plan().id();
+        var spec=prepareExperiment();
+        experimentService.save(token,checked,spec);
+        experimentService.start(token);
+        experimentService.tick();
+        var run=experimentService.detail(token).rounds().getFirst().tasks().getFirst().runId();
+        var batch=store.get("experiment",token,Experiments.Batch.class).orElseThrow();
+        store.save("experiment",token,batch.change("STOPPING","",false));
+        jobs=new Jobs(space,datasets,store);
+        jobs.reconcile(run);
+        assertEquals("CANCELLED",jobs.find(run).state());
+        verify(client,never()).execute(eq(target),anyString(),eq(60));
+        jobs.reconcile(manual);
+        assertEquals("SUBMITTING",jobs.find(manual).state());
+        verify(client).execute(eq(target),contains("run="+manual),eq(60));
+    }
+
+    @Test void emptyRecoveredTrialRequiresFreshLoad(){
+        verifiedExperiment();
+        Instant t0=Instant.now().minusSeconds(80);
+        var ids=List.of(Datasets.id(),Datasets.id(),Datasets.id());
+        var trial=new Tuning.Trial("SEARCH",1,ids,new ExperimentLoad(t0,0L,0L,0L,0L,2L,""),t0,null,null,null,"");
+        store.save("optimization",searchId,new Optimizations.Search(searchId,draft(6),t0,t0,null,"RUNNING","",List.of(trial)));
+        var load=json.createObjectNode();
+        load.putObject("clusterMetrics").put("appsRunning",0).put("appsPending",0)
+            .put("allocatedMB",0).put("allocatedVirtualCores",0).put("activeNodes",0);
+        when(rm.read(url,"metrics")).thenReturn(load);
+        reloadSearch();
+        optimizer.tick();
+        assertEquals(0,jobs.list().size(),"No nodes now");
+        assertEquals("INCOMPLETE",optimizer.detail(searchId).search().state());
+    }
+    @Test void completedTrialsSurviveRestartPastTimeout(){
+        verifiedExperiment();
+        var trials=new ArrayList<Tuning.Trial>();
+        var rules=draft(6).rules();
+        var begin=Instant.now().minusSeconds(660);
+        for(int i=0;i<6;i++){
+            var step=Tuning.next(rules,trials);
+            var start=begin.plusSeconds(10*i);
+            var load=new ExperimentLoad(start,0L,0L,0L,0L,2L,"");
+            trials.add(new Tuning.Trial(step.phase(),step.limit(),List.of(),load,start,start.plusSeconds(2),
+                step.limit()==1?100L:50L,50L,""));
+        }
+        store.save("optimization",searchId,new Optimizations.Search(searchId,draft(6),begin,begin,null,"RUNNING","",trials));
+        reloadSearch();
+        optimizer.tick();
+        assertEquals("FINISHED",optimizer.detail(searchId).search().state());
+        assertEquals(2,optimizer.detail(searchId).verdict().winner());
+    }
+    @Test void failedRoundCannotLaunchRestoredQueuedSibling(){
+        verifiedExperiment();
+        Instant start=Instant.now().minusSeconds(40);
+        var ids=List.of(Datasets.id(),Datasets.id(),Datasets.id());
+        var plan=experimentService.owned(token); var slot=plan.slots().get(0);
+        var trial=new Tuning.Trial("SEARCH",2,ids,new ExperimentLoad(start,0L,0L,0L,0L,2L,""),start,null,null,null,"OUTPUT_MISMATCH");
+        store.save("optimization",searchId,new Optimizations.Search(searchId,draft(6),start,start,null,"RUNNING","",List.of(trial)));
+        var runId=ids.getFirst();var choice=plan.spec().tasks().getFirst();
+        var draft=new Jobs.Draft("word",choice.template(),slot.data().id(),plan.spec().queue());
+        jobs.enqueue(new Jobs.Review(runId,draft,slot.data(),plan.binding(),
+            plan.binding().target().root()+"/runs/"+runId+"/output",slot.expected(),null));
+        reloadSearch();
+        jobs.reconcile(runId);
+        assertEquals("CANCELLED",jobs.find(runId).state());
+    }
+
+    @Test void replayUsesTerminalReceiptsEvenWhenRecoveryIsPastDeadline(){
+        verifiedExperiment();
+        var start=Instant.now().minusSeconds(700);
+        var ids=List.of(Datasets.id(),Datasets.id(),Datasets.id());
+        var plan=experimentService.owned(token);
+        var trial=new Tuning.Trial("REPLAY",1,ids,new ExperimentLoad(start,0L,0L,0L,0L,2L,""),
+            start,null,null,null,"");
+        var replay=new Optimizations.Draft(token,draft(6).rules(),1,1);
+        store.save("optimization",searchId,new Optimizations.Search(searchId,replay,start,start,null,"RUNNING","",List.of(trial)));
+        for(int i=0;i<ids.size();i++){
+            var slot=plan.slots().get(i);
+            var choice=plan.spec().tasks().get(i);
+            var draft=new Jobs.Draft("test",choice.template(),slot.data().id(),plan.spec().queue());
+            var review=new Jobs.Review(ids.get(i),draft,slot.data(),binding,"out",slot.expected(),null);
+            var apps=new ArrayList<Jobs.App>();
+            for(int j=0;j<("daily".equals(choice.template())?2:1);j++)
+                apps.add(new Jobs.App("application_1234_00"+i+j,"FINISHED","SUCCEEDED",0,0,100));
+            store.save("run",ids.get(i),new Jobs.Run(review,"SUCCEEDED",false,start.plusSeconds(2*i),
+                start.plusSeconds(2*i+1),apps,"","",slot.expected().lines()));
+        }
+        reloadSearch();
+        optimizer.tick();
+        var search=optimizer.detail(searchId).search();
+        assertEquals("FINISHED",search.state());
+        assertEquals(5000L,search.trials().getFirst().elapsedMs());
+        assertEquals(3,jobs.list().size());
+        store.requireIdle();
+    }
+
+    @Test void missingExecutableIsDefinitivelyNotSubmitted() throws Exception {
+        String id=prepare("wordcount");
+        Jobs.Review source=jobs.confirm(id).plan();
+        var local=new PilotClient.Target("local","",0,"","",target.root(),target.manager());
+        var b=new WorkSpace.Binding(local,"profile",url,"1234","hdfs://nn:9000","pilot", Instant.now(),Map.of("hive","yes"),true);
+        var plan=new Jobs.Review(id,source.draft(),source.data(),b,source.output(),source.expected(),null);
+        store.save("run",id,new Jobs.Run(plan,"QUEUED",false,Instant.now(),null,List.of(),"","",List.of()));
+        java.nio.file.Files.writeString(dir.resolve("local-client.json"),"[\"yp-local-client-that-does-not-exist\"]");
+        var settings=mock(SettingsController.class);
+        when(settings.current()).thenReturn(new Settings.ConnectionState(new Settings.Profile("profile","test",url),null));
+        var ws=spy(new WorkSpace(store,new PilotClient(dir,json),settings,rm));
+        doNothing().when(ws).verify(any());
+        jobs=new Jobs(ws,datasets,store);
+        jobs.reconcile(id);
+        assertEquals("CLIENT_START_FAILED",jobs.find(id).issue());
+        assertEquals("FAILED",jobs.find(id).state(),jobs.find(id).issue());
     }
 
     @Test void expiredSearchNeverEnqueuesAfterRestart(){

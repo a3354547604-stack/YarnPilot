@@ -82,8 +82,8 @@ final class WorkSpace {
         check(binding.ready(), "NOT_READY");
         verify(binding);
         synchronized(store) {
-            store.requireIdle();
             check(profile().id().equals(binding.profile()), "SOURCE_CHANGED");
+            store.requireWorkspaceIdle(binding.profile());
             store.save("binding", "active", binding);
         }
         return binding;
@@ -99,7 +99,7 @@ record ClientAccess(WorkSpace space, Datasets datasets, WorkStore store) {
             synchronized(store) {
                 var b=space.client().orElseThrow(()->new WorkError("SETUP_REQUIRED"));
                 check(b.checked().toString().equals(checked),"SOURCE_CHANGED");
-                store.disableClient();
+                store.disableClient(b.profile());
                 return Map.of("enabled",false);
             }
         }
