@@ -8,6 +8,10 @@
 !.env.example
 *.key
 *.pem
+*.id
+*.hosts
+keys/
+compose.override.yaml
 .idea/
 
 # Runtime data and build output

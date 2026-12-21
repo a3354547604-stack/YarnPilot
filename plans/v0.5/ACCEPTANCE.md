@@ -37,3 +37,19 @@ Windows 上使用 WSL 2 Docker、Hadoop 3.3.6、一个主节点和两个工作�
 本次收益只适用于上述负载与输入。更高并发、跨队列、VMware、物理 Linux、SSH、Hive、HBase、Kerberos 和高可用未在本轮真实验证。负载漂移、输出异常等保护路径用自动化用例覆盖。
 
 升级前先等待在途作业结束，停服并备份完整数据目录。回退时先停止优化，确认实际作业终态，再停服并使用 v0.4.1 和升级前对应备份。切勿用旧版接管进行中的优化。
+
+## Docker 交付验证
+
+2026-12-21 补充部署验收。未修改应用代码和版本标签。使用 WSL 2 的 Linux amd64 Docker Engine 28.5.2、Compose 5.8.1、Java 21 运行镜像。Hadoop 3.3.6 集群独立运行，包含一个主节点、两个工作节点和单独的 SSH 客户端。
+
+| 交付对象 | 验证结果 |
+|---|---|
+| v0.4.1 离线包 | `sh start.sh` 导入并启动。真实作业 `application_1797862499747_0001` 成功。GitHub Release 附件下载后重新校验通过 |
+| v0.5.0-rc.1 离线包 | 独立卷和端口启动。真实作业 `application_1797862499747_0002` 成功。保留本机验收包 |
+| v0.5 源码 | 干净源码副本在容器内完成 npm 和 Maven 构建，`docker compose up -d --build --wait` 通过。Docker Hub 直连超时，使用 Amazon ECR 的 Docker 官方基础镜像并核对本地缓存 |
+
+- 通过 `sha256sum -c` 和镜像内容检查。每个离线包中的 JAR 与对应原生包完全一致，16 份前端许可及声明齐全。未发现工作区密钥、实验历史或数据库。启动时仅发布到宿主 IPv4 回环地址，UID 为 10001，根文件系统只读。三个实例分别核对页面版本、初始空连接、Host、Origin 和写请求头，非法请求均为 403。
+- 首次启动发现 SQLite 本地库在默认 `noexec` 临时目录加载失败。改为应用用户独占、128 MiB 的临时文件系统后复测通过。打包脚本增加独立实例健康检查。另用 `docker load` 和 `docker run` 验证 v0.4.1 无 Compose 启动和设置接口。
+- 在两个离线包中使用只读挂载的专用凭据和独立 HDFS 目录。分别对运行中的服务执行 `npm run test:live`，均通过真实上传、下载、WordCount、结果和刷新验证。两次执行 `docker compose down` 后按各自项目重启，连接配置、应用编号、成功状态及词频结果均保留。
+- 两个镜像 ZIP 的 SHA-256 分别为 `fe2c564851dbf64f39aa1921a577e22b30c9ae9c5962de7ba6228a4622b8472e` 和 `c211392ea2dd2f7f1dac88d24d35fce5d0ed9fabd13f741d555b117639a16af1`。
+- 本轮未覆盖 Docker Desktop 的 Windows 启动脚本、ARM64、VMware、原生 Linux 主机或其他 Compose 版本。镜像内不附带 Hadoop 集群，也未在此次容器验证中重跑并发搜索、Hive 或 HBase。

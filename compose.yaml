@@ -1,0 +1,20 @@
+name: yarnpilot-dev
+services:
+  yarnpilot:
+    image: yarnpilot:dev
+    build: .
+    pull_policy: never
+    ports:
+      - "127.0.0.1:${YARNPILOT_PORT:-8080}:8080"
+    volumes:
+      - data:/var/lib/yarnpilot
+    read_only: true
+    tmpfs:
+      # sqlite-jdbc unpacks and loads its native library here.
+      - /tmp:exec,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=128m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 45s
+volumes:
+  data:

@@ -12,6 +12,8 @@ Spring Boot 服务同时提供前端页面、偏好设置、SQLite 连接档案�
 
 ## 构建和运行
 
+只需要启动项目时，可在仓库根目录使用 `docker compose up -d --build --wait`，或加载对应版本的[离线镜像](../deploy/README.md)。宿主机无需额外安装 Java、Maven 或 Node.js。下面的步骤用于原生构建。
+
 本轮在 Windows 测试了 Java 21、Maven 3.9.11、Node.js 24 和 npm。请在独立源码目录构建。`mvn clean` 会清理 server/target，旧包、验收截图和离线演示页请先另行保存。构建前确认 `java -version`、`mvn -v` 均使用 Java 21。以下命令从仓库根目录执行，先构建页面，再将最新页面打入 JAR。
 
 ```sh
@@ -47,6 +49,16 @@ java -jar server/target/yarnpilot.jar
 - SSH 使用服务端可执行的 OpenSSH 客户端。在数据目录的 keys 下存放 `别名.id` 和 `别名.hosts`。前者为专用身份文件，后者为经可信渠道核对的 OpenSSH known_hosts 文件。仅允许本机账户读取私钥。使用非交互密钥认证。网页只填写别名，主机密钥未登记或不一致时拒绝连接。
 - 本地模式默认在服务所在机器启动 `bash -s`。Windows 的 WSL 实验方案在数据目录创建 `local-client.json`，内容为本机维护者控制的固定启动参数数组，最后通过标准输入执行随包提供的脚本。具体配置见 [实验集群](../lab/README.md)。
 - 设置中的监控地址供服务访问，作业客户端中的 ResourceManager 地址供执行端访问。两者可能不同，必须返回同一集群 ID。每次访问工作区还会核对 Hadoop 配置所指的集群和文件系统。若集群 ID 改变，重新检查连接和工作区后再启用，避免混用上次启动的输入目录和运行状态。
+
+## 生成 Docker 离线包
+
+维护者需要 Python 3.11 以上、Docker BuildKit、Compose 和已经核准的原生 ZIP 及同名 `.sha256`。从仓库根目录执行以下命令，按实际发布版本替换文件名。
+
+```sh
+python3 deploy/package-image.py server/target/YarnPilot-0.5.0-rc.1.zip
+```
+
+脚本核对 ZIP 摘要、JAR 和页面版本，只向 Docker 发送必要的镜像配置、原版 JAR 和第三方声明。运行镜像在随机项目、回环端口和临时卷中通过健康检查后才生成离线包。发布使用独立的 `YarnPilot-版本-docker-linux-架构.zip` 和同名 `.sha256`。如需从其他受信源取得基础镜像，可设置 `BASE_REGISTRY`。已有同名离线包时请先归档。只发布经过真实测试的架构，上传后重新核对 GitHub 附件的 SHA-256。
 
 ## 验证
 

@@ -14,6 +14,8 @@
 
 ## 正式发布
 
+如需附带 Docker 离线镜像，完成原生 ZIP 校验后按[镜像打包步骤](server/README.md#生成-docker-离线包)生成配套文件。镜像和校验文件作为 Release 附件，保留原生 JAR 与 ZIP。大文件不入 Git。发布后按平台和架构回读校验，记录实际覆盖范围。
+
 1. 维护者确认验收结果后，记录待发布提交的 SHA。核对版本号、更新说明、安装与回退、已知限制、许可和敏感信息。确认远端 `main` 是该提交的祖先，正式标签和 Release 没有冲突。
 2. 执行 `git switch main`，确认本地与远端主分支一致。用 `git merge --ff-only <验收提交>` 快进到已核对的 SHA，再用 `git tag -a vX.Y.Z -m "YarnPilot vX.Y.Z"` 创建附注标签。执行 `git push --atomic origin refs/heads/main refs/tags/vX.Y.Z` 同步主分支和本次标签。命令中的提交和版本号替换为实际值。
 3. 在 GitHub 选择刚推送的标签创建正式 Release，写明主要变化、验证环境、升级与回退方式、已知限制。核对 Release 已发布且未标记为预发布，标签解析出的提交、远端 `main` 和验收提交三者一致。

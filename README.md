@@ -1,5 +1,19 @@
 # YarnPilot
 
+## Docker 快速启动
+
+**直接使用稳定版**　从 [v0.4.1 Release](https://github.com/a3354547604-stack/YarnPilot/releases/tag/v0.4.1) 下载 `YarnPilot-0.4.1-docker-linux-amd64.zip` 和同名 `.sha256`。校验、解压后，Windows 用户启动 Docker Desktop 并双击 `start.cmd`，Linux 或 WSL 用户在 Docker 终端运行 `sh start.sh`。离线包包含镜像和 Compose 配置，启动无需联网下载依赖。
+
+**开发当前分支**　在有 Docker 和 Compose 的环境中，从含有 `compose.yaml` 的仓库根目录运行以下命令。首次构建需要联网，后续改完代码可用同一命令重新构建。
+
+```sh
+docker compose up -d --build --wait
+```
+
+打开 [本机工作台](http://127.0.0.1:8080/)，在「设置」接入已有 ResourceManager。真实作业通过 SSH 交给集群客户端。镜像内含 Java 和 Web 界面，Hadoop 集群独立部署。端口、数据卷和密钥配置见 [Docker 使用说明](deploy/README.md)。源码版与离线包默认使用不同的数据卷，同时运行时请错开宿主端口。
+
+## 版本说明
+
 **v0.5.0-rc.1 · 自动并发优化 · 待验收**
 
 在「作业中心 → 性能实验」选一份当前客户端成功完成的实验，点「自动优化」。按整批用时或关键交付设置目标，预览轮数和任务量后确认。系统比较同一批输入在不同并发数下的结果，复测后给出建议或说明保留基线的原因。采用和恢复都保留旧版本，实际复跑需另行确认。参见[使用指南](server/QUICKSTART.md#自动并发优化)与[实测记录](plans/v0.5/ACCEPTANCE.md)。
