@@ -77,7 +77,7 @@ final class Datasets {
     }
     String operation(Binding b,String action,Data data,String argument,byte[] ignored){
         check("validate".equals(action),"BAD_OPERATION");
-        return call(b,action,token(data.path())+" "+data.sha+" "+data.modified()+" "+token("outputs/"+argument));
+        return call(b,action,token(data.path())+" "+data.sha+" "+data.modified()+" "+token(argument.startsWith("outputs/")?argument:"outputs/"+argument));
     }
     private static boolean legacy(Binding b,Data d){
         if(d.meta!=null || !d.id.matches("[a-f0-9]{32}"))return false;
@@ -167,6 +167,33 @@ final class Datasets {
             }
             return new Candidate(d.name,d.path(),"inputs/"+d.name,state);
         }).toList();
+    }
+
+    String executionScript(Jobs.Review plan){
+        check(plan.protection()!=null,"INPUT_CHANGED");
+        var pin=inputs.require(plan.protection(),plan.binding(),plan.data());
+        var audits=pin.files().stream().map(d->ExecutionInputs.args(pin,d)).toList();
+        var output=plan.output().substring(plan.binding().target().root().length()+1);
+        check(output.matches("outputs/[a-z0-9-]+"),"BAD_ROOT");
+        return "copy="+pin.copy(plan.data())+"\nchecks='"+String.join(" ",audits)+"'\noutput="+output+"\n";
+    }
+
+    record InputStatus(String state,String currentId,String name,Long size,String path){}
+    InputStatus status(Jobs.Review plan){
+        Data recorded=plan.data();
+        String original=plan.binding().target().root()+"/"+recorded.path();
+        var current=space.client().orElse(null);
+        if(current==null || !current.storage().equals(plan.binding().storage()))
+            return new InputStatus("UNAVAILABLE",null,null,null,original);
+        space.verify(current);
+        Data entry=all(current).stream().filter(d->d.identity().equals(recorded.identity())).findFirst().orElse(null);
+        if(entry==null)return new InputStatus("MISSING",null,null,null,original);
+        var actual=stat(current,entry.path());
+        if(actual==null)return new InputStatus("MISSING",null,null,null,original);
+        boolean usable=actual[0].equals(entry.sha) && (entry.modified()==0 || actual[1].equals(""+entry.modified()));
+        String state=!usable || !actual[0].equals(recorded.sha) ? "CHANGED" :
+            !entry.path().equals(recorded.path())?"RENAMED":"SAME";
+        return new InputStatus(state,usable?entry.id:null,entry.name,Long.parseLong(actual[2]),original);
     }
 
     Binding writeTarget(String checked) {

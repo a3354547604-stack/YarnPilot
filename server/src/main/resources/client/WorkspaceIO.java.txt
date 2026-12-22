@@ -162,6 +162,16 @@ public class WorkspaceIO {
             }
             return;
         }
+        if(op.equals("auditAll")){
+            check(args.length>=8 && args.length%4==0,"BAD_INPUT");
+            for(int i=4;i<args.length;i+=4){
+                guard(path(args[i]),args[i+1],args[i+2]);
+                Path copy=path(args[i+3]);
+                verify(copy,args[i+1]);
+                check(fs.listStatus(copy.getParent()).length==1,"INPUT_CHANGED");
+            }
+            return;
+        }
         String sha=args[5];
         if(op.equals("validate")){
             guard(p,sha,args[6]);
@@ -206,11 +216,6 @@ public class WorkspaceIO {
             fs.setPermission(copy,new FsPermission((short)0440));
             verify(copy,sha);
             guard(p,sha,args[6]);
-        } else if(op.equals("audit")){
-            guard(p,sha,args[6]);
-            Path copy=path(args[7]);
-            verify(copy,sha);
-            check(fs.listStatus(copy.getParent()).length==1,"INPUT_CHANGED");
         } else if(op.equals("release")){
             // Never recursively remove a directory or delete unrecognised contents.
             if(fs.exists(p)) {

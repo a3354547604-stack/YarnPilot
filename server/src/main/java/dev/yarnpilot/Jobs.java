@@ -17,7 +17,11 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/work")
 final class Jobs {
     record Draft(String name, String template, String input, String queue) {}
-    record Review(String id, Draft draft, Data data, Binding binding, String output, Expected expected, Instant expires) {}
+    record Review(String id,Draft draft,Data data,Binding binding,String output,Expected expected,Instant expires,String protection) {
+        Review(String id,Draft draft,Data data,Binding binding,String output,Expected expected,Instant expires){
+            this(id,draft,data,binding,output,expected,expires,null);
+        }
+    }
     record App(String id,String state,String result,long started,long finished,double progress) {
         boolean terminal() { return Set.of("FINISHED","FAILED","KILLED").contains(state); }
     }
@@ -61,13 +65,15 @@ final class Jobs {
         Data data=datasets.get(b,draft.input);
         check(draft.template!=null && data.kind().equals(Samples.FORMATS.get(draft.template)), "BAD_FORMAT");
         if ("daily".equals(draft.template)) check("yes".equals(b.info().get("hive")),"NO_HIVE");
+        check(data.size()<=Datasets.MAX,"UNVERIFIED_INPUT");
         String id=Datasets.id();
-        check("OK".equals(datasets.operation(b,"validate",data,id,null)),"INPUT_CHANGED");
+        String output=Datasets.output(draft.template,id,Instant.now());
+        check("OK".equals(datasets.operation(b,"validate",data,output,null)),"INPUT_CHANGED");
         Expected expected= data.expected()==null ?
             Samples.expected(data.kind(),new String(datasets.read(b,data),UTF_8)).get(draft.template) :
             data.expected().get(draft.template);
         check(expected!=null && !expected.lines().isEmpty(),"INVALID_INPUT");
-        return new Review(id,draft,data,b,b.target().root()+"/runs/"+id+"/output",expected,Instant.now().plusSeconds(600));
+        return new Review(id,draft,data,b,b.target().root()+"/"+output,expected,Instant.now().plusSeconds(600),"run-"+id);
     }
 
     private synchronized Run record(Run r) {
@@ -87,7 +93,9 @@ final class Jobs {
             var plan=drafts.get(id);
             check(plan!=null && plan.expires.isAfter(Instant.now()),"REVIEW_EXPIRED");
             check(plan.binding.equals(space.require()),"SOURCE_CHANGED");
+            check(store.activeSearch().isEmpty(),"EXPERIMENT_ACTIVE");
             datasets.get(plan.binding,plan.data.id());
+            datasets.protect("run",id,plan.binding,List.of(plan.data));
             synchronized(this) {
                 synchronized(store) {
                     check(space.client().filter(plan.binding::equals).isPresent(),"SOURCE_CHANGED");
@@ -116,6 +124,13 @@ final class Jobs {
         var profile=space.profile();
         return runs.values().stream().filter(r -> r.plan.binding.profile().equals(profile.id()))
             .sorted(Comparator.comparing(Run::submitted).reversed()).toList();
+    }
+
+    @GetMapping("/runs/{id}/input-status")
+    Datasets.InputStatus inputStatus(@PathVariable String id){
+        var r=runs.get(id);
+        check(r!=null && r.plan.binding.profile().equals(space.profile().id()),"RUN_MISSING");
+        return datasets.status(r.plan);
     }
 
     @PostMapping("/runs/{id}/stop")
@@ -148,8 +163,9 @@ final class Jobs {
 
     private void launch(Review p) {
         Binding b=p.binding;
+        String protectedInput=datasets.executionScript(p);
         var script=b.begin()+"run="+p.id+"\nfs="+b.fs()+"\nactor="+b.actor()+"\n"+
-            "dataset="+p.data.id()+"\ndigest="+p.data.sha()+"\ntemplate="+p.draft.template+"\nqueue="+p.draft.queue+"\n"+
+            protectedInput+"template="+p.draft.template+"\nqueue="+p.draft.queue+"\n"+
             Datasets.tool("WorkspaceIO")+"checker=$jarfile\n"+Datasets.tool("PilotJob")+"job=$jarfile\n"+
             "worker="+encode(script("worker.sh").getBytes(UTF_8))+"\nhql="+encode(script("daily.sql").getBytes(UTF_8))+"\n"+
             script("launch.sh");
@@ -220,7 +236,7 @@ final class Jobs {
             } catch (WorkError ex) {
                 // Only failures known to precede the background handoff can finalize the run.
                 if (!Set.of("KEY_MISSING","HOST_IDENTITY","COMPILE_FAILED","CLIENT_BUSY","BAD_USER",
-                    "CLIENT_MANAGER","SOURCE_CHANGED","CLIENT_RESOURCES","CLIENT_START_FAILED").contains(ex.getMessage())) throw ex;
+                    "CLIENT_MANAGER","SOURCE_CHANGED","INPUT_CHANGED","CLIENT_RESOURCES","CLIENT_START_FAILED").contains(ex.getMessage())) throw ex;
                 synchronized(this) {
                     var latest=runs.get(id);
                     record(latest.update(latest.stopping?"CANCELLED":"FAILED",List.of(),"",ex.getMessage(),List.of()));
@@ -274,7 +290,8 @@ final class Jobs {
             }
         } else if (!active && ("FAILED".equals(phase)||"STOPPED".equals(phase))) {
             state=("STOPPED".equals(phase)||apps.stream().anyMatch(a->a.state.equals("KILLED")))?"CANCELLED":"FAILED";
-            if ("FAILED".equals(state)) issue=tail.contains("unknown queue")?"UNKNOWN_QUEUE":"CLIENT_FAILED";
+            if ("FAILED".equals(state)) issue=tail.contains("YP_INPUT_UNVERIFIED")?"INPUT_CHANGED":
+                    tail.contains("unknown queue")?"UNKNOWN_QUEUE":"CLIENT_FAILED";
         } else if (r.stopping) state="STOPPING";
         synchronized(this) {
             Run latest=runs.get(id);
