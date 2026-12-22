@@ -1,6 +1,6 @@
 import { templates, templateIds, type Template } from "./templates";
 import { t } from "./locale";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   FolderOpen,
   ChevronRight,
@@ -83,13 +83,31 @@ type Entry = {
   permission: string;
   modified: number;
 };
-function Explorer({ binding, close }: { binding: Binding; close: () => void }) {
+function Explorer({
+  binding,
+  files,
+  locate,
+  close,
+}: {
+  binding: Binding;
+  files: InputFile[];
+  locate?: InputFile;
+  close: () => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [path, setPath] = useState("");
+  const [path, setPath] = useState(locate ? "inputs" : "");
   const [list, show] = useState<Entry[]>([]);
   const [busy, setBusy] = useState(true);
   const [error, fail] = useState("");
   const request = useRef(0);
+  // Match only actual direct children of inputs. Other paths can have identical names.
+  const byId = useMemo(() => new Map(files.map((f) => [f.id, f])), [files]);
+  const target = path === "inputs" ? locate : undefined;
+  const match =
+    target && list.find((entry) => entry.folder && entry.name === target.id);
+  const entries = match
+    ? [match, ...list.filter((entry) => entry !== match)]
+    : list;
   async function visit(next: string) {
     const id = ++request.current;
     setPath(next);
@@ -109,7 +127,7 @@ function Explorer({ binding, close }: { binding: Binding; close: () => void }) {
   useLayoutEffect(() => {
     const el = dialog.current!;
     el.showModal();
-    void visit("");
+    void visit(path);
     return () => {
       request.current++;
       el.close();
@@ -192,34 +210,74 @@ function Explorer({ binding, close }: { binding: Binding; close: () => void }) {
               {l("重新读取目录", "Retry directory")}
             </button>
           </div>
-        ) : !list.length ? (
-          <p role="status">{l("此目录为空", "Empty directory")}</p>
         ) : (
-          list.map((entry) => (
-            <button
-              className="dir-entry"
-              key={entry.name}
-              disabled={!entry.folder}
-              onClick={() => visit(path ? path + "/" + entry.name : entry.name)}
-            >
-              <span className="studio-icon">
-                {entry.folder ? (
-                  <FolderOpen size={18} />
-                ) : (
-                  <FileText size={18} />
+          <>
+            {target && !match ? (
+              <p role="status">
+                {target.name} · v{target.version}{" "}
+                {l(
+                  "对应的目录已找不到，请关闭窗口并刷新文件列表。",
+                  "was not found. Close this window and refresh the file list.",
                 )}
-              </span>
-              <span>
-                <b>{entry.name}</b>
-                <small>
-                  <code>{entry.permission}</code> ·{" "}
-                  {new Date(entry.modified).toLocaleDateString()}
-                  {!entry.folder && " · " + entry.bytes.toLocaleString() + " B"}
-                </small>
-              </span>
-              {entry.folder && <ChevronRight size={16} />}
-            </button>
-          ))
+              </p>
+            ) : (
+              !list.length && (
+                <p role="status">{l("此目录为空", "Empty directory")}</p>
+              )
+            )}
+            {entries.map((entry) => {
+              const file =
+                path === "inputs" && entry.folder
+                  ? byId.get(entry.name)
+                  : undefined;
+              const modified = new Date(entry.modified).toLocaleDateString();
+              return (
+                <button
+                  className="dir-entry"
+                  key={entry.name}
+                  aria-current={entry === match ? "true" : undefined}
+                  title={file ? entry.permission + " · " + modified : undefined}
+                  disabled={!entry.folder}
+                  onClick={() =>
+                    visit(path ? path + "/" + entry.name : entry.name)
+                  }
+                >
+                  <span className="studio-icon">
+                    {entry.folder ? (
+                      <FolderOpen size={18} />
+                    ) : (
+                      <FileText size={18} />
+                    )}
+                  </span>
+                  <span>
+                    <b>
+                      {file ? file.name + " · v" + file.version : entry.name}
+                    </b>
+                    <small>
+                      <code>
+                        {file ? (
+                          <>
+                            {entry.name.slice(0, 16)}
+                            <wbr />
+                            {entry.name.slice(16)}
+                          </>
+                        ) : (
+                          entry.permission
+                        )}
+                      </code>{" "}
+                      ·{" "}
+                      {file
+                        ? file.rows.toLocaleString() + l(" 行", " rows")
+                        : modified}
+                      {!entry.folder &&
+                        " · " + entry.bytes.toLocaleString() + " B"}
+                    </small>
+                  </span>
+                  {entry.folder && <ChevronRight size={16} />}
+                </button>
+              );
+            })}
+          </>
         )}
       </div>
     </dialog>
@@ -242,7 +300,7 @@ export function LiveData({
 }) {
   const [files, setFiles] = useState<InputFile[]>([]);
   const [adding, setAdding] = useState(false);
-  const [browsing, setBrowsing] = useState(false);
+  const [browsing, setBrowsing] = useState<{ locate?: InputFile }>();
   const { query, setQuery, picked, pick } = selection;
   const mounted = useRef(true);
   const [detail, show] = useState<{
@@ -272,7 +330,7 @@ export function LiveData({
     );
   }
   const visible = files.filter((d) =>
-    [d.name, formatLabel(d.kind), "v" + d.version, d.sha]
+    [d.name, formatLabel(d.kind), "v" + d.version, d.sha, d.id]
       .join(" ")
       .toLowerCase()
       .includes(query.toLowerCase().trim()),
@@ -369,7 +427,7 @@ export function LiveData({
       <section className="panel studio" data-glass=".57">
         <div className="row">
           <h2>
-            HDFS · {l("输入版本", "Input versions")}{" "}
+            {l("HDFS 输入文件", "HDFS input files")}{" "}
             {loaded && (
               <span className="studio-count">
                 {visible.length}
@@ -396,7 +454,7 @@ export function LiveData({
             title={l("浏览 HDFS 工作区", "Browse HDFS workspace")}
             onClick={() => {
               setConfirm("");
-              setBrowsing(true);
+              setBrowsing({});
             }}
           >
             <FolderOpen size={16} />
@@ -418,7 +476,12 @@ export function LiveData({
           )}
         </div>
         {browsing && (
-          <Explorer binding={binding} close={() => setBrowsing(false)} />
+          <Explorer
+            binding={binding}
+            files={files}
+            locate={browsing.locate}
+            close={() => setBrowsing(undefined)}
+          />
         )}
         {error && !loaded && (
           <div className="input-retry">
@@ -435,8 +498,8 @@ export function LiveData({
               type="search"
               aria-label={l("搜索输入版本", "Search inputs")}
               placeholder={l(
-                "文件名、格式、版本或 SHA-256",
-                "File, format, version or SHA-256",
+                "文件名、格式、版本、ID 或 SHA-256",
+                "File, format, version, ID or SHA-256",
               )}
               value={query}
               disabled={pending === "remove"}
@@ -484,8 +547,11 @@ export function LiveData({
                 <span>
                   <b>{d.name}</b>
                   <small>
-                    {formatLabel(d.kind)} · v{d.version} · {d.rows}{" "}
-                    {l("行", "rows")}
+                    {d.seed == null
+                      ? l("上传", "Upload")
+                      : l("实验生成", "Generated")}{" "}
+                    · {formatLabel(d.kind)} · v{d.version} ·{" "}
+                    {d.rows.toLocaleString()} {l("行", "rows")}
                   </small>
                 </span>
               </button>
@@ -574,25 +640,32 @@ export function LiveData({
               {current.rows.toLocaleString()} {l("行", "rows")} ·{" "}
               {current.size?.toLocaleString() ?? "—"} B · {inputSource(current)}
             </p>
-            <div className="file-actions run-with">
-              {templateIds
-                .filter(
-                  (id) =>
-                    templates[id].input === current.kind &&
-                    !missingHive(binding, id),
-                )
-                .map((id) => (
-                  <button
-                    key={id}
-                    className="primary"
-                    disabled={busy}
-                    onClick={() => start(id, current.id)}
-                  >
-                    {l("配置作业 · ", "Set up · ")}
-                    {t(templates[id].label)} <ArrowRight size={15} />
-                  </button>
-                ))}
+            <div className="input-location">
+              <span>{l("存储位置", "Location")}</span>
+              <code title={preview.path} aria-label={preview.path}>
+                {preview.path.endsWith("/inputs/" + current.id + "/data")
+                  ? "inputs / " +
+                    (current.id.length > 12
+                      ? current.id.slice(0, 8) + "…" + current.id.slice(-4)
+                      : current.id) +
+                    " / data"
+                  : preview.path}
+              </code>
+              <button
+                className="more"
+                aria-haspopup="dialog"
+                disabled={busy}
+                onClick={() => {
+                  setConfirm("");
+                  setBrowsing({ locate: current });
+                }}
+              >
+                {l("在 HDFS 中定位", "Locate in HDFS")} <FolderOpen size={16} />
+              </button>
             </div>
+            <b className="input-preview-label">
+              {l("文件预览", "File preview")}
+            </b>
             <div className="file-preview">
               <pre tabIndex={0} aria-label={l("文件预览", "File preview")}>
                 {preview.text}
@@ -606,28 +679,50 @@ export function LiveData({
                 )}
               </p>
             )}
-            {Object.entries(current.expected ?? {})
-              .filter(([name]) => !missingHive(binding, name))
-              .map(([name, value]) => (
-                <p key={name} className="input-expected">
-                  <b>
-                    {l("预期结果", "Expected output")} ·{" "}
-                    {t(templates[name as Template].label)}
-                  </b>{" "}
-                  <span>
-                    {countLabel(name as Template)} {value.units} ·{" "}
-                    {l("跳过行数", "Rejected rows")} {value.invalid}
-                    {value.cents > 0
-                      ? " · ¥" + (value.cents / 100).toFixed(2)
-                      : ""}
-                  </span>
-                </p>
-              ))}
+            {templateIds
+              .filter(
+                (id) =>
+                  templates[id].input === current.kind &&
+                  !missingHive(binding, id),
+              )
+              .map((id) => {
+                const value = current.expected?.[id];
+                const label = t(templates[id].label);
+                const action = l(
+                  "用此文件配置作业",
+                  "Set up job with this file",
+                );
+                return (
+                  <div className="run-with" key={id}>
+                    <div>
+                      <b>{label}</b>
+                      {value && (
+                        <small className="input-expected">
+                          {l("预期结果", "Expected output")} · {countLabel(id)}{" "}
+                          {value.units} · {l("跳过行数", "Rejected rows")}{" "}
+                          {value.invalid}
+                          {value.cents > 0
+                            ? " · ¥" + (value.cents / 100).toFixed(2)
+                            : ""}
+                        </small>
+                      )}
+                    </div>
+                    <button
+                      className="soft"
+                      aria-label={action + " · " + label}
+                      disabled={busy}
+                      onClick={() => start(id, current.id)}
+                    >
+                      {action} <ArrowRight size={15} />
+                    </button>
+                  </div>
+                );
+              })}
             <details className="file-meta">
               <summary>
                 {l(
-                  "HDFS 路径、校验值与副本",
-                  "HDFS path, checksum and replicas",
+                  "完整路径、校验值与副本",
+                  "Full path, checksum and replicas",
                 )}
               </summary>
               <div className="run-identifier">

@@ -27,19 +27,49 @@
   display: none;
 }
 .live-work .file-preview pre {
+  min-height: 94px;
   max-height: 345px;
+  font-size: 14px;
+  line-height: 1.8;
+  padding: 15px 17px;
 }
-.live-work .studio .input-expected {
+.live-work .input-location,
+.live-work .run-with {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 14px;
-  margin-block: 12px;
+  gap: 8px 12px;
+}
+.live-work .input-location {
+  color: var(--sub);
+  margin: 15px 0 17px;
+  font-size: 13px;
+}
+.live-work .input-location code {
+  color: var(--ink);
+  min-width: 0;
+}
+.input-location button {
+  margin-left: auto;
+  font-size: 13px;
+}
+.live-work .run-with {
+  justify-content: space-between;
+  padding: 2px 0;
+}
+.run-with b,
+.input-preview-label {
+  font-size: 14px;
+  font-weight: 560;
+}
+.live-work .input-expected {
+  display: block;
+  margin-top: 5px;
   font-variant-numeric: tabular-nums;
 }
-.input-expected b {
-  color: var(--ink);
-  font-weight: 560;
+.live-work .run-with button {
+  gap: 6px;
+  font-weight: 570;
 }
 .live-work .notice {
   margin-top: 16px;
@@ -361,6 +391,14 @@ dialog.directory[open] {
 }
 .live-work .dir-entry:enabled:is(:hover, :focus-visible) {
   background: var(--selected);
+}
+.live-work .dir-entry[aria-current="true"] {
+  background: var(--selected);
+  color: var(--blue);
+}
+.live-work .dir-entry[aria-current="true"] .studio-icon {
+  color: white;
+  background: var(--blue);
 }
 .live-work .dir-entry:disabled {
   opacity: 1;

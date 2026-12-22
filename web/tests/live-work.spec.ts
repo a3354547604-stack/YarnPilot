@@ -45,6 +45,17 @@ test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({
   await expect(metadata.locator(".run-identifier code")).toContainText(
     "/inputs/",
   );
+  await button(/在 HDFS 中定位|Locate in HDFS/).click();
+  const located = page.locator(".directory .dir-entry[aria-current=true]");
+  await expect(located.locator("b")).toHaveText(name + " · v1", {
+    timeout: 15000,
+  });
+  await expect(located.locator("code")).toHaveText(
+    (await metadata.locator(".run-identifier code").innerText())
+      .split("/")
+      .at(-2)!,
+  );
+  await button(/关闭目录|Close directory/).click();
   await button(/浏览目录|^Browse$/).click();
   await page
     .locator(".dir-entry")

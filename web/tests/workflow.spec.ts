@@ -465,6 +465,155 @@ test("目录与上传浮窗不撑高输入栏，关闭后保留文件、筛选�
   expect(writes).toEqual([]);
 });
 
+test("按版本定位 HDFS，过滤不影响同名文件映射，目录失效时不替用户选择", async ({
+  page,
+}) => {
+  const { files, writes } = await setup(page);
+  const earlier = "a".repeat(32),
+    chosen = "b".repeat(32),
+    unknown = "c".repeat(32);
+  const current = {
+    ...input,
+    id: chosen,
+    version: 4,
+    seed: 51,
+    expected: { wordcount: { units: 2, invalid: 0, cents: 0 } },
+  };
+  files.push({ ...input, id: earlier }, current);
+  const entry = (name: string, folder = true) => ({
+    name,
+    folder,
+    permission: "rwxr-xr-x",
+    modified: 0,
+    bytes: 16,
+  });
+  let missing = false;
+  const paths: string[] = [];
+  await page.route("**/work/data/browse?*", (r) => {
+    const path = new URL(r.request().url()).searchParams.get("path")!;
+    paths.push(path);
+    const dirs: Record<string, ReturnType<typeof entry>[]> = {
+      "": [entry("inputs"), entry("runs")],
+      inputs: [entry(earlier), entry(unknown), entry(chosen, !missing)],
+      runs: [entry(chosen)],
+      ["inputs/" + chosen]: [entry("data", false)],
+    };
+    return r.fulfill({ json: dirs[path] });
+  });
+  await page.route("**/work/data/" + chosen, (r) =>
+    r.fulfill({
+      json: {
+        path: "/work/inputs/" + chosen + "/data",
+        sha: "abc123",
+        text: "blue blue",
+      },
+    }),
+  );
+  await page.goto(origin + "#data");
+  const search = page.getByLabel("搜索输入版本");
+  await search.fill(chosen);
+  const chosenButton = page.locator(".input-list button");
+  await expect(chosenButton).toHaveCount(1);
+  await expect(chosenButton).toContainText("实验生成");
+  await chosenButton.click();
+  await expect(page.locator(".input-location code")).toHaveText(
+    "inputs / bbbbbbbb…bbbb / data",
+  );
+  await expect(
+    page.locator(".file-preview + .run-with .input-expected"),
+  ).toContainText("单词总数 2");
+  const locate = button(page, "在 HDFS 中定位");
+  await locate.click();
+  const rows = page.locator(".directory .dir-entry");
+  const marked = page.locator(".directory [aria-current=true]");
+  await expect(rows.locator("b")).toHaveText([
+    "counts.txt · v4",
+    "counts.txt · v3",
+    unknown,
+  ]);
+  await expect(marked.locator("code")).toHaveText(chosen);
+  await expect(rows.first()).toHaveAttribute("aria-current", "true");
+  await marked.click();
+  await expect(rows.locator("b")).toHaveText(["data"]);
+  await expect(rows).toBeDisabled();
+  await expect(page.getByLabel("当前目录")).toHaveText("/inputs/" + chosen);
+  await button(page, "上级").click();
+  await expect(marked).toBeVisible();
+  missing = true;
+  await button(page, "刷新目录").click();
+  await expect(page.locator(".directory [role=status]")).toContainText(
+    "counts.txt · v4",
+  );
+  await expect(marked).toHaveCount(0);
+  await expect(rows.last().locator("b")).toHaveText(chosen);
+  await button(page, "上级").click();
+  await rows.filter({ hasText: "runs" }).click();
+  await expect(rows.locator("b")).toHaveText([chosen]);
+  await page.keyboard.press("Escape");
+  await expect(locate).toBeFocused();
+  await expect(search).toHaveValue(chosen);
+  await expect(chosenButton).toHaveAttribute("aria-pressed", "true");
+  expect(paths).toEqual([
+    "inputs",
+    "inputs/" + chosen,
+    "inputs",
+    "inputs",
+    "",
+    "runs",
+  ]);
+  expect(writes).toEqual([]);
+});
+
+test("双模板预期结果各自对应配置入口，窄屏不溢出且不直接提交", async ({
+  page,
+}) => {
+  const { files, writes } = await setup(page);
+  const order = {
+    ...input,
+    kind: "orders",
+    name: "orders.csv",
+    expected: {
+      sales: { units: 10, invalid: 0, cents: 1234 },
+      daily: { units: 9, invalid: 1, cents: 1200 },
+    },
+  };
+  files.push(order);
+  await page.route("**/work/client", (r) =>
+    r.fulfill({
+      json: {
+        ...binding,
+        profile: "test",
+        ready: true,
+        fs: "hdfs://test",
+        info: { hive: "yes" },
+      },
+    }),
+  );
+  await page.goto(origin + "#data");
+  const actions = page.locator(".run-with");
+  await expect(actions).toHaveCount(2);
+  await expect(actions.first()).toContainText("¥12.34");
+  await expect(actions.last()).toContainText("跳过行数 1");
+  for (const width of [1158, 820, 375, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    expect((await actions.first().boundingBox())!.y).toBeGreaterThan(
+      (await page.locator(".file-preview").boundingBox())!.y,
+    );
+  }
+  await actions.last().getByRole("button").click();
+  await expect(page.locator(".studio-list [aria-pressed=true]")).toContainText(
+    "Hive SQL",
+  );
+  await expect(page.locator("#job-input-version")).toHaveAttribute(
+    "value",
+    "file",
+  );
+  expect(writes).toEqual([]);
+});
+
 test("HDFS 加载慢或失败仍能填参数，重试不改用户选择，核对与提交分别防重", async ({
   page,
 }) => {
