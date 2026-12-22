@@ -621,6 +621,9 @@ test("双轮实验先核对后提交，重复刷新不重启，停止后无加�
     expect(writes).toEqual(["plans"]);
     await page.reload();
     await button("确认启动 · 6 个作业").click();
+    await expect(page.getByRole("progressbar", { name: "实验进度" })).toHaveAttribute("max","18");
+    await expect(page.locator(".experiment-progress")).toContainText("停止实验");
+    await expect(page.locator(".exp-metrics")).toHaveCount(0);
     await expect(page.locator(".exp-pairs button")).toHaveCount(3);
     await page.locator(".exp-pairs button").last().click();
     await expect(page.locator(".exp-pairs button").last()).toHaveAttribute(
@@ -1097,6 +1100,11 @@ test("实验回放与分析按轮查询，资源缺口不插值，证据不全�
     await expect(page.locator(".an-hero, .an-comparison")).toHaveCount(0);
     await page.getByRole("button", { name: "实验回放" }).click();
     await expect(page).not.toHaveURL(/view=analysis/);
+    await page.locator("a.exp-bar").first().click();
+    await expect(page).toHaveURL(/run=r00#runs$/);
+    await page.getByRole("button", { name: /返回实验/ }).click();
+    await expect(page).toHaveURL(/experiment=e#experiments$/);
+    await expect(page.locator("a.exp-bar").first()).toBeVisible();
     expect(writes).toEqual([]);
   } finally {
     await stop();

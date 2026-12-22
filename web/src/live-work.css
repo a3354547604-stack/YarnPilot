@@ -151,7 +151,11 @@
   margin: 16px 0;
   padding: 16px;
   border-radius: 21px;
-  background: linear-gradient(125deg, color-mix(in srgb, var(--blue) 10%, transparent), var(--track));
+  background: linear-gradient(
+    125deg,
+    color-mix(in srgb, var(--blue) 10%, transparent),
+    var(--track)
+  );
   overflow-wrap: anywhere;
 }
 .run-diagnosis .diagnosis-label {
@@ -248,4 +252,49 @@
 }
 .input-generator[open] > summary {
   color: var(--ink);
+}
+.input-writer {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+dialog.add-input {
+  width: min(460px, 94vw);
+  max-height: 90dvh;
+  margin: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.add-input .row h2 {
+  flex: 1;
+}
+.input-writer > .primary {
+  width: 100%;
+}
+.input-writer .studio-controls {
+  gap: 12px;
+  margin: 14px 0;
+}
+.input-writer .studio-controls small {
+  line-height: 1.5;
+}
+.input-writer .input-generator {
+  margin-top: 14px;
+}
+.job-access {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 14px;
+  margin-bottom: 16px;
+}
+.work-client {
+  scroll-margin-top: 100px;
+}
+.evidence-back {
+  margin-bottom: 12px;
+  font-size: 13px;
 }

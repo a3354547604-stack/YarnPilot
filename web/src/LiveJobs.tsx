@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   Activity,
@@ -10,10 +10,10 @@ import {
   Square,
   TerminalSquare,
   CircleAlert,
-  FolderOpen,
+  Plus,
 } from "lucide-react";
 import { templates, templateIds, type Template } from "./templates";
-import type { InputFile } from "./LiveData";
+import { AddInput, type InputFile } from "./InputWriter";
 import { useVisibleChoice, api, problem, say as l, type Binding } from "./work";
 import { t } from "./locale";
 import { advice, diagnose } from "./diagnosis";
@@ -50,20 +50,39 @@ type Actions = {
   binding: Binding;
   work: ReturnType<typeof useJobs>;
 };
-export function useJobs() {
-  const [draft, setDraft] = useState<Draft | null>(null);
+export function useJobs(scope: string) {
+  const [drafts, setDrafts] = useState<Partial<Record<Template, Draft>>>({});
+  const [current, setCurrent] = useState<Template>("wordcount");
   const [selected, select] = useState(
     () => new URLSearchParams(location.search).get("run") ?? "",
   );
-  function choose(template: Template, input = "") {
+  useEffect(() => {
+    setDrafts({});
+    setCurrent("wordcount");
+    select(new URLSearchParams(location.search).get("run") ?? "");
+  }, [scope]);
+  function setDraft(draft: Draft) {
+    setCurrent(draft.template);
+    setDrafts((all) => ({ ...all, [draft.template]: draft }));
+  }
+  function choose(template: Template, input?: string) {
+    if (!input) return setCurrent(template);
     setDraft({
       template,
-      input,
       name: t(templates[template].label),
       queue: "default",
+      ...drafts[template],
+      input,
     });
   }
-  return { draft, setDraft, selected, select, choose };
+  return {
+    draft: drafts[current],
+    current,
+    setDraft,
+    selected,
+    select,
+    choose,
+  };
 }
 function fields(entries: string[][]) {
   return (
@@ -93,10 +112,13 @@ export function LiveSetup({ binding, work, go }: Actions) {
   const [busy, setBusy] = useState(true);
   const [error, fail] = useState("");
   const [review, setReview] = useState<Plan | null>(null);
+  const [adding, add] = useState(false);
+  const [attempt, retry] = useState(0);
+  const mounted = useRef(true);
   const { choose, setDraft } = work;
   const draft = work.draft ?? {
-    name: t("Word count"),
-    template: "wordcount",
+    name: t(templates[work.current].label),
+    template: work.current,
     input: "",
     queue: "default",
   };
@@ -106,7 +128,16 @@ export function LiveSetup({ binding, work, go }: Actions) {
   const file =
     compatible.find((f) => f.id === draft.input) ??
     (!draft.input ? compatible[0] : undefined);
+  const validQueue = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}$/.test(draft.queue);
   useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    setBusy(true);
+    fail("");
     api<InputFile[]>("/data")
       .then((items) => {
         setFiles(items);
@@ -114,13 +145,18 @@ export function LiveSetup({ binding, work, go }: Actions) {
       })
       .catch((e) => fail(problem(e)))
       .finally(() => setBusy(false));
-  }, []);
+  }, [attempt]);
+  // Pin the displayed version, even when it was initially selected by default.
+  useEffect(() => {
+    if (file && !draft.input) setDraft({ ...draft, input: file.id });
+  }, [draft.template, draft.input, file?.id]);
   function edit(change: Partial<Draft>) {
+    fail("");
     setDraft({ ...draft, ...change });
     setReview(null);
   }
   async function submit() {
-    if (!file || busy) return;
+    if (!file || busy || !validQueue || !draft.name.trim()) return;
     fail("");
     setBusy(true);
     try {
@@ -134,6 +170,7 @@ export function LiveSetup({ binding, work, go }: Actions) {
         setReview(plan);
       } else {
         const run = await api<Run>("/runs/" + review.id, "POST");
+        if (!mounted.current) return;
         work.select(run.plan.id);
         go("runs");
       }
@@ -155,7 +192,7 @@ export function LiveSetup({ binding, work, go }: Actions) {
             <button
               key={id}
               aria-pressed={draft.template === id}
-              disabled={busy}
+              disabled={busy || !loaded}
               onClick={() => {
                 if (draft.template === id) return;
                 setReview(null);
@@ -196,10 +233,15 @@ export function LiveSetup({ binding, work, go }: Actions) {
           <span className="badge green">{item.engine}</span>
         </div>
         <p>
-          {l(
-            "这将向真实集群提交作业，占用队列资源。",
-            "This runs on the live cluster and uses queue resources.",
-          )}
+          {review
+            ? l(
+                "这将向真实集群提交作业，占用队列资源。",
+                "This runs on the live cluster and uses queue resources.",
+              )
+            : l(
+                "先核对参数和输入，确认后才会提交到 YARN。",
+                "Review the settings and input before submitting to YARN.",
+              )}
         </p>
         {review ? (
           <div className="review">
@@ -248,21 +290,27 @@ export function LiveSetup({ binding, work, go }: Actions) {
                 <input
                   maxLength={64}
                   value={draft.queue}
+                  aria-invalid={!validQueue}
                   disabled={busy}
                   onChange={(e) => edit({ queue: e.target.value })}
                 />
               </label>
             </div>
+            {!draft.name.trim() && (
+              <p role="alert">{l("请输入作业名称。", "Enter a job name.")}</p>
+            )}
+            {!validQueue && <p role="alert">{problem(Error("BAD_QUEUE"))}</p>}
             <div className="studio-controls vertical">
               <div className="row input-heading">
                 <label htmlFor="job-input-version">{t("Input version")}</label>
                 <button
                   className="more"
-                  onClick={() => go("data")}
-                  disabled={busy}
+                  onClick={() => add(true)}
+                  disabled={busy || !loaded}
+                  aria-haspopup="dialog"
                 >
-                  <FolderOpen size={15} />
-                  {l("管理 HDFS 输入", "Manage HDFS inputs")}
+                  <Plus size={15} />
+                  {l("添加输入", "Add input")}
                 </button>
               </div>
               <select
@@ -274,7 +322,11 @@ export function LiveSetup({ binding, work, go }: Actions) {
                 <option disabled value="">
                   {!loaded && busy
                     ? t("Loading")
-                    : l("选择兼容版本", "Choose an input")}
+                    : !loaded
+                      ? l("读取失败", "Load failed")
+                      : !compatible.length
+                        ? l("暂无兼容版本", "No compatible inputs")
+                        : l("选择兼容版本", "Choose an input")}
                 </option>
                 {compatible.map((f) => (
                   <option key={f.id} value={f.id}>
@@ -291,10 +343,15 @@ export function LiveSetup({ binding, work, go }: Actions) {
               !busy &&
               !error && (
                 <p role="status">
-                  {l(
-                    "暂无兼容版本，请在「管理 HDFS 输入」中准备数据。",
-                    "No compatible version. Prepare data in Manage HDFS inputs.",
-                  )}
+                  {draft.input
+                    ? l(
+                        "原输入已不可用，请重新选择或添加输入。",
+                        "The previous input is unavailable. Select or add a version.",
+                      )
+                    : l(
+                        "点击「添加输入」即可为当前模板上传文件。",
+                        "Use Add input to upload a file for this template.",
+                      )}
                 </p>
               )
             )}
@@ -307,7 +364,7 @@ export function LiveSetup({ binding, work, go }: Actions) {
               </small>
               <button
                 className="primary"
-                disabled={!file || busy || !draft.name.trim() || !draft.queue}
+                disabled={!file || busy || !draft.name.trim() || !validQueue}
                 onClick={submit}
               >
                 {t("Review job")}
@@ -320,7 +377,24 @@ export function LiveSetup({ binding, work, go }: Actions) {
           <p role="status">{l("正在访问集群…", "Contacting cluster…")}</p>
         )}
         {error && <p role="alert">{error}</p>}
+        {!loaded && !busy && (
+          <button className="soft" onClick={() => retry(attempt + 1)}>
+            {l("重新读取输入", "Retry inputs")}
+          </button>
+        )}
       </section>
+      {adding && (
+        <AddInput
+          template={draft.template}
+          binding={binding}
+          close={() => add(false)}
+          written={(saved) => {
+            setFiles([saved, ...files.filter((f) => f.id !== saved.id)]);
+            edit({ input: saved.id });
+            add(false);
+          }}
+        />
+      )}
     </div>
   );
 }

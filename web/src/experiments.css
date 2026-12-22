@@ -10,6 +10,68 @@
   padding: 0;
   margin: 0;
 }
+.plan-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(288px, 29%);
+  gap: clamp(16px, 2vw, 32px);
+  align-items: start;
+}
+.plan-layout > div > .studio-controls:first-child {
+  margin-top: 0;
+}
+.plan-layout > div > .studio-controls:last-child {
+  margin-bottom: 0;
+}
+.plan-layout .exp-choices {
+  margin-top: 12px;
+}
+.plan-summary,
+.experiment-progress {
+  background: var(--track);
+  border-radius: 21px;
+  padding: 18px;
+}
+.plan-summary .studio-controls.exp-limits {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin: 14px 0;
+}
+.plan-summary .footer {
+  display: grid;
+  gap: 14px;
+  justify-content: stretch;
+  margin-top: 12px;
+}
+.plan-summary .footer .primary {
+  width: 100%;
+}
+.experiment-progress {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.experiment-progress > div:first-child {
+  flex: 1 1 250px;
+}
+.experiment-progress progress {
+  width: 100%;
+  height: 9px;
+  accent-color: var(--blue);
+}
+.experiment-progress .exp-stop {
+  flex-wrap: wrap;
+}
+@media (max-width: 1020px) {
+  .plan-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (min-width: 691px) and (max-width: 1020px) {
+  .plan-summary .studio-controls.exp-limits {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 .exp-toolbar,
 .exp-choices,
 .exp-caption,
@@ -61,6 +123,28 @@
 .exp-choices input {
   margin: 0;
   accent-color: var(--blue);
+}
+.exp-choices label:has(:disabled:not(:checked)) {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.choice-count {
+  margin-top: 10px;
+  color: var(--sub);
+  font-size: 13px;
+}
+.exp-line > div {
+  gap: 4px;
+}
+.exp-line > div button:first-child {
+  font-size: 13px;
+  gap: 4px;
+  padding: 7px 10px;
+}
+.exp-line select:disabled {
+  color: var(--sub);
+  background: var(--track);
+  opacity: 1;
 }
 .exp-inputs {
   display: grid;

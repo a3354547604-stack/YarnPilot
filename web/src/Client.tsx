@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { KeyRound, ShieldCheck } from "lucide-react";
 import { api, problem, say as l, type Binding, type Target } from "./work";
 import type { Check } from "./settings";
@@ -154,6 +154,9 @@ function Capabilities({
       </p>
       {enabled && !changed && (
         <div className="file-actions">
+          <a href="#jobs" className="more">
+            {l("新建作业 →", "New job →")}
+          </a>
           <a href="#data" className="more">
             {l("打开数据管理 →", "Open data →")}
           </a>
@@ -167,16 +170,22 @@ function Capabilities({
 }
 export function Client({
   url,
+  setup,
   active,
   check,
   onSaved,
 }: {
   url: string;
+  setup: boolean;
   active: Binding | null;
   check: Check | null;
   onSaved: (binding: Binding | null) => void;
 }) {
-  const [jobs, setJobs] = useState(!!active);
+  const [jobs, setJobs] = useState(setup || !!active);
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (setup) section.current?.scrollIntoView({ block: "start" });
+  }, [setup]);
   const [confirm, setConfirm] = useState(false);
   const [draft, setDraft] = useState<Target>(
     active?.target ?? {
@@ -256,7 +265,11 @@ export function Client({
     );
   }
   return (
-    <section data-glass=".55" className="panel studio work-client">
+    <section
+      ref={section}
+      data-glass=".55"
+      className="panel studio work-client"
+    >
       <div className="row">
         <h2>{l("② 接入方式", "② Access")}</h2>
         <div

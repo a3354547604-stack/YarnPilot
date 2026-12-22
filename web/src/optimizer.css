@@ -245,3 +245,12 @@
     flex: auto;
   }
 }
+.search-progress {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  color: var(--blue);
+  font-size: 14px;
+}

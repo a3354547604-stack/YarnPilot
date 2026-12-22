@@ -10,7 +10,7 @@ import {
   Star,
 } from "lucide-react";
 import { say as l, api, problem, type Binding } from "./work";
-import { type InputFile } from "./LiveData";
+import { AddInput, type InputFile } from "./InputWriter";
 import { templates, templateIds, type Template } from "./templates";
 import { stateLabel } from "./LiveJobs";
 import {
@@ -124,13 +124,23 @@ function source(template: Template, files: InputFile[]) {
 function preset(files: InputFile[]): Spec {
   const tasks = templateIds.map((template) => {
     const options = source(template, files);
-    const file = options.find((x) => x.generator === "seed-v1") ?? options[0];
+    const file = options[0];
     return { template, input: file?.id ?? "" };
   });
   const available = tasks.filter((x) => x.input);
-  const chosen = available.length >= 2 ? available.slice(-4) : tasks.slice(-4);
+  const chosen =
+    available.length >= 2
+      ? available.slice(-4)
+      : [
+          ...available,
+          ...tasks.filter(
+            (x) =>
+              !x.input &&
+              (x.template === "keywords" || x.template === "access"),
+          ),
+        ].slice(0, 2);
   return {
-    name: l("电商日报 · 串并发对照", "Daily report · Scheduling"),
+    name: l("串并发对照实验", "Serial vs parallel"),
     queue: "default",
     tasks: chosen,
     critical: chosen[chosen.length - 1].template,
@@ -140,7 +150,8 @@ function preset(files: InputFile[]): Spec {
     deadlineSeconds: null,
   };
 }
-type Editor = { spec: Spec; files: InputFile[]; key: string };
+export type ExperimentDraft = { spec: Spec; key: string };
+type Editor = ExperimentDraft & { files: InputFile[] };
 function PlanEditor({
   editor,
   change,
@@ -156,7 +167,8 @@ function PlanEditor({
 }) {
   const { files, spec } = editor;
   const { tasks, limit, critical } = spec;
-  const set = (patch: Partial<Spec>) => {
+  const [adding, add] = useState<Template>();
+  const set = (patch: Partial<Spec>, versions = files) => {
     const next = { ...spec, ...patch };
     if (planned(next) !== planned(spec)) {
       next.budget =
@@ -167,12 +179,24 @@ function PlanEditor({
     change({
       ...editor,
       spec: next,
+      files: versions,
       key: crypto.randomUUID().replaceAll("-", ""),
     });
   };
-  const missing = tasks.some(
+  const missing = tasks.filter(
     (x) => !source(x.template, files).some((f) => f.id === x.input),
   );
+  const incomplete = tasks.length < 2 || !!missing.length || !spec.name.trim();
+  function useInput(template: Template, input: string, versions = files) {
+    set(
+      {
+        tasks: tasks.map((x) =>
+          x.template === template ? { template, input } : x,
+        ),
+      },
+      versions,
+    );
+  }
   function move(i: number, offset: number) {
     const next = tasks.slice();
     next.splice(i + offset, 0, ...next.splice(i, 1));
@@ -185,9 +209,7 @@ function PlanEditor({
           ...tasks,
           {
             template,
-            input:
-              (options.find((x) => x.generator === "seed-v1") ?? options[0])
-                ?.id ?? "",
+            input: options[0]?.id ?? "",
           },
         ]
       : tasks.filter((x) => x.template !== template);
@@ -196,178 +218,233 @@ function PlanEditor({
       critical: next.some((x) => x.template === critical)
         ? critical
         : next[0].template,
-      limit: Math.min(limit, next.length),
+      limit: Math.max(2, Math.min(limit, next.length)),
     });
   }
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!busy && !missing) save();
-      }}
-    >
-      <h2>{l("设计串并发实验", "Compare serial and parallel runs")}</h2>
-      <p>
-        {l(
-          "选择 2 至 4 项，选满时可先取消一项再替换。每组先串行再并发，保持顺序、输入和队列一致。",
-          "Select 2–4 jobs. At the limit, deselect one to replace it. Each pair runs in sequence then in parallel, with the same order, inputs and queue.",
-        )}
-      </p>
-      <fieldset disabled={busy}>
-        <div className="studio-controls">
-          <label>
-            {l("实验名称", "Experiment name")}
-            <input
-              value={spec.name}
-              required
-              maxLength={40}
-              onChange={(e) => set({ name: e.target.value })}
-            />
-          </label>
-          <label>
-            {l("YARN 队列", "YARN queue")}
-            <input
-              required
-              value={spec.queue}
-              maxLength={64}
-              pattern="[a-zA-Z0-9_][a-zA-Z0-9_.\-]{0,63}"
-              onChange={(e) => set({ queue: e.target.value })}
-            />
-          </label>
-        </div>
-        <div className="exp-choices">
-          {templateIds.map((id) => {
-            const selected = tasks.some((x) => x.template === id);
-            return (
-              <label key={id}>
-                <input
-                  type="checkbox"
-                  checked={selected}
-                  disabled={selected ? tasks.length === 2 : tasks.length === 4}
-                  onChange={(e) => toggle(id, e.target.checked)}
-                />
-                {label(id)}
-              </label>
-            );
-          })}
-        </div>
-        <div className="exp-inputs">
-          {tasks.map(({ template, input }, i) => {
-            const options = source(template, files);
-            const present = options.some((x) => x.id === input);
-            return (
-              <div className="exp-line" key={template}>
-                <span>
-                  {i + 1}　{label(template)}
-                </span>
-                <select
-                  required
-                  aria-label={label(template) + l("输入版本", " input version")}
-                  value={present ? input : ""}
-                  onChange={(e) =>
-                    set({
-                      tasks: tasks.map((x) =>
-                        x.template === template
-                          ? { template, input: e.target.value }
-                          : x,
-                      ),
-                    })
-                  }
-                >
-                  {!present && (
-                    <option value="">
-                      {l("请选择有效版本", "Select an available version")}
-                    </option>
-                  )}
-                  {options.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name} · v{f.version} · {f.rows} {l("行", "rows")} ·{" "}
-                      {f.sha.slice(0, 8)}
-                    </option>
-                  ))}
-                </select>
-                <div>
-                  {[-1, 1].map((d) => (
-                    <button
-                      type="button"
-                      key={d}
-                      disabled={i + d < 0 || i + d >= tasks.length}
-                      aria-label={
-                        (d === 1
-                          ? l("下移 ", "Move down ")
-                          : l("上移 ", "Move up ")) + label(template)
-                      }
-                      onClick={() => move(i, d)}
-                    >
-                      {d === 1 ? (
-                        <ArrowDown size={16} />
-                      ) : (
-                        <ArrowUp size={16} />
-                      )}
-                    </button>
-                  ))}
-                </div>
+    <>
+      <form
+        className="plan-editor"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!busy && !incomplete) save();
+        }}
+      >
+        <fieldset disabled={busy}>
+          <div className="plan-layout">
+            <div>
+              <div className="studio-controls">
+                <label>
+                  {l("实验名称", "Experiment name")}
+                  <input
+                    value={spec.name}
+                    required
+                    maxLength={40}
+                    onChange={(e) => set({ name: e.target.value })}
+                  />
+                </label>
+                <label>
+                  {l("YARN 队列", "YARN queue")}
+                  <input
+                    required
+                    value={spec.queue}
+                    maxLength={64}
+                    pattern="[a-zA-Z0-9_][a-zA-Z0-9_.\-]{0,63}"
+                    onChange={(e) => set({ queue: e.target.value })}
+                  />
+                </label>
               </div>
-            );
-          })}
-        </div>
-        <div className="studio-controls">
-          <label>
-            {l(
-              "关键作业（单独比较交付时间）",
-              "Critical job for delivery time",
-            )}
-            <select
-              value={critical}
-              onChange={(e) => set({ critical: e.target.value as Template })}
-            >
-              {tasks.map((x) => (
-                <option key={x.template} value={x.template}>
-                  {label(x.template)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {l("每组 B 轮并发上限", "Parallel job limit")}
-            <select
-              value={limit}
-              onChange={(e) => set({ limit: Number(e.target.value) })}
-            >
-              {tasks.slice(1).map((_, i) => (
-                <option key={i}>{i + 2}</option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <Limits spec={spec} set={set} />
-        {missing && (
-          <p role="alert">
-            {l(
-              "部分输入版本不可用。请更换模板或到数据管理准备输入。",
-              "Change templates or prepare compatible inputs in Data.",
-            )}{" "}
-            <a href="#data" className="more">
-              {t("Data")} <ArrowUpRight size={14} />
-            </a>
-          </p>
-        )}
-        <small>
-          {binding.actor} · {binding.target.root} ·{" "}
-          {l("保存时不会提交作业。", "Saving does not submit jobs.")}
-        </small>
-        <div className="footer">
-          <button
-            className="primary"
-            disabled={missing || !spec.name.trim() || busy}
-          >
-            {busy
-              ? l("核对输入中…", "Checking inputs…")
-              : l("保存并核对", "Save for review")}
-          </button>
-        </div>
-      </fieldset>
-    </form>
+              <h3>{l("选择 2 至 4 项作业", "Choose 2–4 jobs")}</h3>
+              <div className="exp-choices">
+                {templateIds.map((id) => {
+                  const selected = tasks.some((x) => x.template === id);
+                  return (
+                    <label key={id}>
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        disabled={
+                          selected ? tasks.length === 1 : tasks.length === 4
+                        }
+                        onChange={(e) => toggle(id, e.target.checked)}
+                      />
+                      {label(id)}
+                    </label>
+                  );
+                })}
+              </div>
+              <div className="choice-count" role="status">
+                {l("已选 ", "Selected ")}
+                {tasks.length} / 4
+                {tasks.length === 4 &&
+                  l(" · 先取消一项即可替换", " · Deselect a job to replace it")}
+                {tasks.length === 1 &&
+                  l(
+                    " · 再选一项才能对比并发",
+                    " · Add a job to compare concurrency",
+                  )}
+              </div>
+              <div className="exp-inputs">
+                {tasks.map(({ template, input }, i) => {
+                  const options = source(template, files);
+                  const present = options.some((x) => x.id === input);
+                  return (
+                    <div className="exp-line" key={template}>
+                      <span>
+                        {i + 1}　{label(template)}
+                      </span>
+                      <select
+                        required
+                        aria-label={
+                          label(template) + l("输入版本", " input version")
+                        }
+                        value={present ? input : ""}
+                        disabled={!options.length}
+                        onChange={(e) => useInput(template, e.target.value)}
+                      >
+                        {!present && (
+                          <option value="">
+                            {!options.length
+                              ? l("需要添加输入", "Input needed")
+                              : l(
+                                  "请选择有效版本",
+                                  "Select an available version",
+                                )}
+                          </option>
+                        )}
+                        {options.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.name} · v{f.version} · {f.rows} {l("行", "rows")}{" "}
+                            · {f.sha.slice(0, 8)}
+                          </option>
+                        ))}
+                      </select>
+                      <div>
+                        <button
+                          type="button"
+                          className={present ? "more" : "soft"}
+                          aria-haspopup="dialog"
+                          aria-label={
+                            l("添加输入 · ", "Add input · ") + label(template)
+                          }
+                          onClick={() => add(template)}
+                        >
+                          <Plus size={15} />
+                          {l("添加输入", "Add input")}
+                        </button>
+                        {[-1, 1].map((d) => (
+                          <button
+                            type="button"
+                            key={d}
+                            disabled={i + d < 0 || i + d >= tasks.length}
+                            aria-label={
+                              (d === 1
+                                ? l("下移 ", "Move down ")
+                                : l("上移 ", "Move up ")) + label(template)
+                            }
+                            onClick={() => move(i, d)}
+                          >
+                            {d === 1 ? (
+                              <ArrowDown size={16} />
+                            ) : (
+                              <ArrowUp size={16} />
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="studio-controls">
+                <label>
+                  {l(
+                    "关键作业（单独比较交付时间）",
+                    "Critical job for delivery time",
+                  )}
+                  <select
+                    value={critical}
+                    onChange={(e) =>
+                      set({ critical: e.target.value as Template })
+                    }
+                  >
+                    {tasks.map((x) => (
+                      <option key={x.template} value={x.template}>
+                        {label(x.template)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {l("每组 B 轮并发上限", "Parallel job limit")}
+                  <select
+                    value={limit}
+                    disabled={tasks.length < 2}
+                    onChange={(e) => set({ limit: Number(e.target.value) })}
+                  >
+                    {tasks.length < 2 && (
+                      <option value={2}>
+                        {l("请再选一项作业", "Select one more job")}
+                      </option>
+                    )}
+                    {tasks.slice(1).map((_, i) => (
+                      <option key={i}>{i + 2}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </div>
+            <aside className="plan-summary">
+              <h3>{l("执行计划", "Execution plan")}</h3>
+              <p>
+                {l(
+                  "每组使用相同输入，先串行再并发。",
+                  "Each pair runs in sequence then in parallel on identical inputs.",
+                )}
+              </p>
+              {tasks.length >= 2 && <Limits spec={spec} set={set} />}
+              <div className="footer">
+                <small role="status">
+                  {tasks.length < 2
+                    ? l("还需选择 1 项作业。", "Select one more job.")
+                    : missing.length
+                      ? l("待补充输入 · ", "Inputs needed · ") +
+                        missing.map((x) => label(x.template)).join(" / ")
+                      : !spec.name.trim()
+                        ? l("请填写实验名称。", "Enter an experiment name.")
+                        : binding.actor +
+                          " · " +
+                          binding.target.root +
+                          l(
+                            " · 保存时不会提交作业。",
+                            " · Saving does not submit jobs.",
+                          )}
+                </small>
+                <button className="primary" disabled={incomplete || busy}>
+                  {busy
+                    ? l("核对输入中…", "Checking inputs…")
+                    : l("保存并核对", "Save for review")}
+                </button>
+              </div>
+            </aside>
+          </div>
+        </fieldset>
+      </form>
+      {adding && (
+        <AddInput
+          template={adding}
+          binding={binding}
+          close={() => add(undefined)}
+          written={(saved) => {
+            useInput(adding, saved.id, [
+              saved,
+              ...files.filter((f) => f.id !== saved.id),
+            ]);
+            add(undefined);
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -610,6 +687,44 @@ function Evidence({ item }: { item: Experiment }) {
     </details>
   );
 }
+function ExecutionProgress({ item }: { item: Experiment }) {
+  const index = item.rounds.findIndex((r) => !r.end);
+  const current = item.rounds[index];
+  const finished = item.rounds
+    .flatMap((r) => r.tasks)
+    .filter((x) => x.ended).length;
+  const active = current?.tasks.filter((x) => x.runId && !x.ended) ?? [];
+  return (
+    <div>
+      <div className="row" role="status">
+        <b>
+          {current
+            ? roundId(index) +
+              (index % 2
+                ? l(" · 并发", " · Parallel")
+                : l(" · 串行", " · Serial"))
+            : l("正在核对输出", "Verifying outputs")}
+        </b>
+        <small>
+          {l("已结束 ", "Finished ")}
+          {finished} / {planned(item.spec)}
+        </small>
+      </div>
+      <progress
+        aria-label={l("实验进度", "Experiment progress")}
+        value={finished}
+        max={planned(item.spec)}
+      />
+      {!!active.length && (
+        <small>
+          {active
+            .map((x) => label(x.template) + " · " + stateLabel(x.state))
+            .join(" / ")}
+        </small>
+      )}
+    </div>
+  );
+}
 function Report({
   item,
   binding,
@@ -699,7 +814,43 @@ function Report({
         </div>
       ) : (
         <>
-          <Overview item={item} />
+          {item.ended ? (
+            <Overview item={item} />
+          ) : (
+            <div className="experiment-progress">
+              <ExecutionProgress item={item} />
+              {item.state !== "STOPPING" &&
+                (confirm ? (
+                  <div className="exp-stop">
+                    <small>
+                      {l(
+                        "停止剩余提交并请求取消在途作业？",
+                        "Cancel remaining and in-flight jobs?",
+                      )}
+                    </small>
+                    <button className="soft" onClick={() => setConfirm(false)}>
+                      {l("返回", "Back")}
+                    </button>
+                    <button
+                      className="primary"
+                      disabled={busy}
+                      onClick={() => act("stop")}
+                    >
+                      {l("确认停止", "Confirm stop")}
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    className="soft"
+                    disabled={busy}
+                    onClick={() => setConfirm(true)}
+                  >
+                    <CircleStop size={16} />
+                    {l("停止实验", "Stop experiment")}
+                  </button>
+                ))}
+            </div>
+          )}
           <Allowance spec={item.spec} item={item} />
           {item.issue && item.issue !== "BUDGET_EXHAUSTED" && (
             <p role="alert">
@@ -732,7 +883,7 @@ function Report({
               <ArrowUpRight size={15} />
             </a>
           )}
-        {ready ? (
+        {ready && (
           <button
             className="primary"
             onClick={() => act("start")}
@@ -743,38 +894,6 @@ function Report({
             {item.spec.budget}
             {l(" 个作业", " jobs")}
           </button>
-        ) : (
-          !item.ended &&
-          item.state !== "STOPPING" &&
-          (confirm ? (
-            <div className="exp-stop">
-              <small>
-                {l(
-                  "停止剩余提交并请求取消在途作业？",
-                  "Cancel remaining and in-flight jobs?",
-                )}
-              </small>
-              <button className="soft" onClick={() => setConfirm(false)}>
-                {l("返回", "Back")}
-              </button>
-              <button
-                className="primary"
-                disabled={busy}
-                onClick={() => act("stop")}
-              >
-                {l("确认停止", "Confirm stop")}
-              </button>
-            </div>
-          ) : (
-            <button
-              className="soft"
-              disabled={busy}
-              onClick={() => setConfirm(true)}
-            >
-              <CircleStop size={16} />
-              {l("停止实验", "Stop experiment")}
-            </button>
-          ))
         )}
       </div>
     </>
@@ -783,7 +902,15 @@ function Report({
 const path = "/experiments";
 const query = () =>
   new URLSearchParams(location.search).get("experiment") ?? "";
-export function Experiments({ binding }: { binding: Binding }) {
+export function Experiments({
+  binding,
+  draft,
+  onDraft,
+}: {
+  binding: Binding;
+  draft?: ExperimentDraft;
+  onDraft: (draft?: ExperimentDraft) => void;
+}) {
   const [history, setHistory] = useState<Experiment[]>();
   const [id, setId] = useState(query);
   const [analysis, setAnalysis] = useState(
@@ -792,7 +919,9 @@ export function Experiments({ binding }: { binding: Binding }) {
   const [optimizing, setOptimizing] = useState(
     () => new URLSearchParams(location.search).get("view") === "optimize",
   );
-  const [editor, setEditor] = useState<Editor>();
+  const [files, setFiles] = useState<InputFile[]>();
+  const editor = draft && files && { ...draft, files };
+  const mounted = useRef(true);
   const [error, setError] = useState("");
   const [refreshError, setRefreshError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -800,13 +929,19 @@ export function Experiments({ binding }: { binding: Binding }) {
   const item = history?.find((x) => x.id === id);
   const active = history?.find((x) => x.started && !x.ended);
   const searching = history?.find((x) => x.optimizing);
+  useEffect(() => {
+    if (!item || query() || location.hash !== "#experiments") return;
+    const url = new URL(location.href);
+    url.searchParams.set("experiment", item.id);
+    window.history.replaceState(window.history.state, "", url);
+  }, [item?.id]);
   function choose(
     value: string,
     showAnalysis = analysis && !!history?.find((x) => x.id === value)?.ended,
     tune = false,
   ) {
     setError("");
-    setEditor(undefined);
+    onDraft(undefined);
     setId(value);
     setAnalysis(showAnalysis);
     setOptimizing(tune);
@@ -820,6 +955,13 @@ export function Experiments({ binding }: { binding: Binding }) {
     else url.searchParams.delete("experiment");
     window.history.replaceState(window.history.state, "", url);
   }
+  useEffect(() => {
+    mounted.current = true;
+    if (draft) loadInputs(draft);
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   useEffect(() => {
     let disposed = false,
       timer = 0;
@@ -841,7 +983,10 @@ export function Experiments({ binding }: { binding: Binding }) {
         if (!disposed) setRefreshError(problem(e));
       } finally {
         if (!disposed)
-          timer = window.setTimeout(fetchHistory, active ? 2000 : 9000);
+          timer = window.setTimeout(
+            fetchHistory,
+            active || searching ? 2000 : 9000,
+          );
       }
     }
     void fetchHistory();
@@ -849,7 +994,7 @@ export function Experiments({ binding }: { binding: Binding }) {
       disposed = true;
       clearTimeout(timer);
     };
-  }, [active?.id]);
+  }, [active?.id, searching?.id]);
   async function perform(fn: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -862,15 +1007,16 @@ export function Experiments({ binding }: { binding: Binding }) {
       setBusy(false);
     }
   }
-  function edit(spec?: Spec) {
+  function loadInputs(resume?: ExperimentDraft, spec?: Spec) {
     void perform(async () => {
       const files = await api<InputFile[]>("/data");
-      if (location.hash !== "#experiments") return;
-      setEditor({
-        spec: spec ?? preset(files),
-        key: crypto.randomUUID().replaceAll("-", ""),
-        files,
-      });
+      if (!mounted.current) return;
+      setFiles(files);
+      if (!resume)
+        onDraft({
+          spec: spec ?? preset(files),
+          key: crypto.randomUUID().replaceAll("-", ""),
+        });
     });
   }
   function act(action: "save" | "stop" | "start") {
@@ -891,7 +1037,7 @@ export function Experiments({ binding }: { binding: Binding }) {
           (a, b) => b.created.localeCompare(a.created),
         ),
       );
-      if (location.hash === "#experiments") choose(result.id);
+      if (mounted.current) choose(result.id, false);
     });
   }
   return (
@@ -901,7 +1047,7 @@ export function Experiments({ binding }: { binding: Binding }) {
       aria-busy={busy}
     >
       <div className="exp-toolbar">
-        {history?.length && !editor ? (
+        {history?.length && !draft ? (
           <select
             aria-label={l("实验历史", "Experiment history")}
             value={id}
@@ -921,10 +1067,12 @@ export function Experiments({ binding }: { binding: Binding }) {
               </option>
             ))}
           </select>
+        ) : draft ? (
+          <h2>{l("设计串并发实验", "Compare serial and parallel runs")}</h2>
         ) : (
           <b>{t("Experiments")}</b>
         )}
-        {!editor && item?.ended && (
+        {!draft && item?.ended && (
           <div
             className="analysis-switch exp-views"
             role="group"
@@ -947,13 +1095,13 @@ export function Experiments({ binding }: { binding: Binding }) {
             </button>
           </div>
         )}
-        {editor ? (
+        {draft ? (
           <button
             className="soft"
             disabled={busy}
             onClick={() => choose(id, analysis, optimizing)}
           >
-            {l("取消编辑", "Cancel")}
+            {l("放弃草稿", "Discard draft")}
           </button>
         ) : (
           <div className="plan-actions">
@@ -961,16 +1109,20 @@ export function Experiments({ binding }: { binding: Binding }) {
               <button
                 className="soft copy-plan"
                 disabled={busy}
-                onClick={() => edit(item.spec)}
+                onClick={() => loadInputs(undefined, item.spec)}
               >
                 <Copy size={15} />
-                {l("按此方案新建", "Copy plan")}
+                {item.state === "READY"
+                  ? l("修改并另存", "Edit as copy")
+                  : l("按此方案新建", "Copy plan")}
               </button>
             )}
             <button
-              className="primary"
+              className={
+                item && (!item.ended || optimizing) ? "soft" : "primary"
+              }
               disabled={!history || busy}
-              onClick={() => edit()}
+              onClick={() => loadInputs()}
             >
               <Plus size={16} />
               {l("新建实验", "New experiment")}
@@ -984,7 +1136,7 @@ export function Experiments({ binding }: { binding: Binding }) {
           {refreshError}
         </p>
       )}
-      {active && active.id !== id && !editor && (
+      {active && active.id !== id && !draft && (
         <button
           className="more"
           disabled={busy}
@@ -994,7 +1146,7 @@ export function Experiments({ binding }: { binding: Binding }) {
           <ArrowUpRight size={15} />
         </button>
       )}
-      {searching && !editor && !optimizing && (
+      {searching && !draft && !optimizing && (
         <button
           className="more"
           disabled={busy}
@@ -1007,11 +1159,21 @@ export function Experiments({ binding }: { binding: Binding }) {
       {editor ? (
         <PlanEditor
           editor={editor}
-          change={setEditor}
+          change={({ spec, key, files }) => {
+            setFiles(files);
+            onDraft({ spec, key });
+            setError("");
+          }}
           save={() => act("save")}
           busy={busy}
           binding={binding}
         />
+      ) : draft ? (
+        !busy && (
+          <button className="soft" onClick={() => loadInputs(draft)}>
+            {l("重新读取输入", "Retry inputs")}
+          </button>
+        )
       ) : item?.ended && optimizing ? (
         <Optimizer
           key={item.id}

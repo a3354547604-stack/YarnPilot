@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
@@ -33,7 +33,7 @@ import { pages, t, i18n, statusText } from "./locale";
 import { Glass, inspector, toggleGlass } from "./Glass";
 import { LiveSetup, LiveRuns, useJobs } from "./LiveJobs";
 import { HBasePanel } from "./HBasePanel";
-import { Experiments } from "./Experiments";
+import { Experiments, type ExperimentDraft } from "./Experiments";
 import { LiveData, useBinding } from "./LiveData";
 import { Client } from "./Client";
 import { Connection, Feedback } from "./Connection";
@@ -171,9 +171,23 @@ function Dashboard() {
     setPanel(null);
     if (dialog.open) dialog.close();
   }, [identity, profile?.id]);
-  const { binding, setBinding, checking } = useBinding(profile?.id);
-  const work = useJobs();
+  const { binding, setBinding, checking, clientError, retryClient } =
+    useBinding(profile?.id);
+  const [setupClient, setSetupClient] = useState(false);
+  const scope = JSON.stringify([profile?.id, binding?.checked]);
+  const work = useJobs(scope);
+  const [experimentDraft, setExperimentDraft] = useState<ExperimentDraft>();
+  const lastTab = useRef<Partial<Record<(typeof pages)[number], Route>>>({});
+  const experimentLocation = useRef<URLSearchParams | null>(null);
+  useEffect(() => {
+    setExperimentDraft(undefined);
+    lastTab.current = {};
+    experimentLocation.current = null;
+  }, [scope]);
   const section = sections[page];
+  useEffect(() => {
+    if (binding) lastTab.current[section] = page;
+  }, [scope, section, page]);
   const workPage =
     page === "jobs" ||
     page === "data" ||
@@ -264,21 +278,29 @@ function Dashboard() {
     initial: Filters = {},
     push = true,
     direction = "",
+    evidence?: URL,
   ) {
+    if (next !== "settings") setSetupClient(false);
     setEntry(direction);
     if (dialog.open) dialog.close();
     if (popovers.isOpen(inspector)) popovers.close(inspector);
     if (push) {
       const url = new URL(location.href);
+      if (page === "experiments")
+        experimentLocation.current = new URLSearchParams(url.search);
       if (next !== "runs") url.searchParams.delete("run");
       if (next !== "metrics") url.searchParams.delete("archive");
-      if (next !== "experiments") {
-        url.searchParams.delete("experiment");
-        url.searchParams.delete("view");
-        url.searchParams.delete("optimization");
+      for (const key of ["experiment", "view", "optimization"]) {
+        const saved =
+          next === "experiments" && experimentLocation.current?.get(key);
+        if (saved) url.searchParams.set(key, saved);
+        else url.searchParams.delete(key);
       }
       url.hash = next;
-      history.pushState(initial, "", url);
+      if (evidence) {
+        if (next === "runs") work.select(evidence.searchParams.get("run")!);
+        history.pushState({ fromExperiment: true }, "", evidence);
+      } else history.pushState(initial, "", url);
     } else if (next === "runs") {
       work.select(new URLSearchParams(location.search).get("run") ?? "");
     }
@@ -288,6 +310,33 @@ function Dashboard() {
     if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
     setPage(next);
     setFilters(initial);
+  }
+  // Keep normal links for sharing, opening a new tab and browser navigation.
+  function followEvidence(event: React.MouseEvent) {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey ||
+      !(event.target instanceof Element)
+    )
+      return;
+    const link = event.target.closest("a");
+    if (!link || link.target || link.hasAttribute("download")) return;
+    const url = new URL(link.href);
+    if (url.origin !== location.origin || url.pathname !== location.pathname)
+      return;
+    const next =
+      url.hash === "#runs" && url.searchParams.get("run")
+        ? "runs"
+        : url.hash === "#metrics" && url.searchParams.get("archive")
+          ? "metrics"
+          : null;
+    if (!next) return;
+    event.preventDefault();
+    navigate(next, {}, true, next === "runs" ? "left" : "right", url);
   }
   useEffect(() => {
     const back = () => navigate(locationPage(), history.state ?? {}, false);
@@ -308,6 +357,21 @@ function Dashboard() {
       {t("Go to settings")}
     </button>
   );
+  const clientAction = clientError ? (
+    <button className="soft" onClick={retryClient}>
+      {en ? "Retry client" : "重新读取客户端"}
+    </button>
+  ) : (
+    <button
+      className="soft"
+      onClick={() => {
+        setSetupClient(true);
+        navigate("settings");
+      }}
+    >
+      {en ? "Set up job client" : "配置作业客户端"} <ArrowRight size={15} />
+    </button>
+  );
   function content() {
     if (page === "settings")
       return (
@@ -320,15 +384,24 @@ function Dashboard() {
               </a>
             )}
           </Connection>
-          {profile && !checking && !config.dirty && (
-            <Client
-              key={profile.id}
-              url={profile.url}
-              active={binding}
-              check={config.check}
-              onSaved={setBinding}
-            />
-          )}
+          {profile &&
+            !checking &&
+            !config.dirty &&
+            (clientError ? (
+              <section className="panel studio">
+                <p role="alert">{clientError}</p>
+                {clientAction}
+              </section>
+            ) : (
+              <Client
+                key={profile.id}
+                url={profile.url}
+                setup={setupClient}
+                active={binding}
+                check={config.check}
+                onSaved={setBinding}
+              />
+            ))}
           <section className="panel config preferences" data-glass=".54">
             <h2>{t("Appearance")}</h2>
             <div className="row">
@@ -441,18 +514,32 @@ function Dashboard() {
         if (page === "metrics")
           return <HBasePanel key={binding.checked} binding={binding} />;
         if (page === "experiments")
-          return <Experiments key={binding.checked} binding={binding} />;
+          return (
+            <Experiments
+              key={binding.checked}
+              binding={binding}
+              draft={experimentDraft}
+              onDraft={setExperimentDraft}
+            />
+          );
         return <LiveRuns {...props} />;
       }
       return (
         <section className="panel studio empty" data-glass=".56">
-          <h2>{t("Job client required")}</h2>
+          <h2>
+            {clientError
+              ? en
+                ? "Could not read client"
+                : "读取客户端失败"
+              : t("Job client required")}
+          </h2>
           <p>
-            {t(
-              "This connection is read-only. Enable the job client in Settings.",
-            )}
+            {clientError ||
+              t(
+                "This connection is read-only. Enable the job client in Settings.",
+              )}
           </p>
-          {recover}
+          {reading.changed ? recover : clientAction}
         </section>
       );
     }
@@ -475,7 +562,22 @@ function Dashboard() {
     const props = { s, go: navigate, open };
     switch (page) {
       case "applications":
-        return <Applications {...props} filter={filters} set={setFilters} />;
+        return (
+          <>
+            {!binding && !checking && (
+              <div className="panel studio job-access">
+                <span>
+                  {clientError ||
+                    (en
+                      ? "Monitoring only. Set up a client to upload files, submit jobs and run experiments."
+                      : "当前仅监控。配置作业客户端后可上传文件、提交作业和做实验。")}
+                </span>
+                {clientAction}
+              </div>
+            )}
+            <Applications {...props} filter={filters} set={setFilters} />
+          </>
+        );
       case "nodes":
         return <Nodes {...props} />;
       case "queues":
@@ -530,7 +632,8 @@ function Dashboard() {
                 aria-current={section === name ? "page" : "false"}
                 onClick={() => {
                   const target =
-                    name === "Jobs" && binding ? "jobs" : navTargets[name];
+                    (binding && lastTab.current[name]) ??
+                    (name === "Jobs" && binding ? "jobs" : navTargets[name]);
                   switchTab(section === name ? page : target);
                 }}
               >
@@ -699,7 +802,21 @@ function Dashboard() {
             {recover}
           </div>
         )}
-        <div className="view-content" key={page} data-enter={entry}>
+        <div
+          className="view-content"
+          key={page}
+          data-enter={entry}
+          onClick={page === "experiments" ? followEvidence : undefined}
+        >
+          {(page === "runs" || page === "metrics") &&
+            history.state?.fromExperiment && (
+              <button
+                className="soft evidence-back"
+                onClick={() => history.back()}
+              >
+                {en ? "← Back to experiment" : "← 返回实验"}
+              </button>
+            )}
           {content()}
         </div>
       </main>

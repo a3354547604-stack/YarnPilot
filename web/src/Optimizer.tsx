@@ -110,10 +110,7 @@ function label(code: string) {
     ],
     UNSTABLE_BASELINE: ["基线不稳定，无法确认收益", "Unstable baseline"],
     NO_CANDIDATE: ["没有符合约束的候选方案", "No eligible candidate"],
-    KEEP_BASELINE: [
-      "保留基线，当前方案已是优选",
-      "Keep the baseline. It is already preferred.",
-    ],
+    KEEP_BASELINE: ["保留基线", "Keep the baseline"],
     LOAD_CHANGED: [
       "起点负载不一致，暂不推荐",
       "Starting loads differ. No recommendation.",
@@ -187,11 +184,13 @@ function Form({
   version,
   save,
   busy,
+  initial,
 }: {
   exp: Experiment;
   version?: Version;
   save: (rules: Rules, id: string) => void;
   busy: boolean;
+  initial?: Rules;
 }) {
   const options = exp.spec.tasks.map((_, i) => i + 1);
   const baseline = version?.limit ?? 1;
@@ -199,19 +198,25 @@ function Form({
     (x) => x !== 3 || options.length === 3 || baseline === 3,
   );
   const [id, setId] = useState(key);
-  const [r, set] = useState<Rules>({
-    baseline,
-    candidates: defaults,
-    goal: "BATCH",
-    repeats: 3,
-    deadlineSeconds: exp.spec.deadlineSeconds,
-    timeoutSeconds: 600,
-    totalSeconds: 3600,
-    maxRounds: defaults.length * 3 + 2,
-    thresholdPercent: 5,
-  });
+  const [r, set] = useState<Rules>(
+    initial ?? {
+      baseline,
+      candidates: defaults,
+      goal: "BATCH",
+      repeats: 3,
+      deadlineSeconds: exp.spec.deadlineSeconds,
+      timeoutSeconds: 600,
+      totalSeconds: 3600,
+      maxRounds: defaults.length * 3 + 2,
+      thresholdPercent: 5,
+    },
+  );
   const [editing, setEditing] = useState<Record<string, string>>({});
-  const [budget, setBudget] = useState<number>();
+  const [budget, setBudget] = useState<number | undefined>(
+    initial && initial.maxRounds < count(initial)
+      ? initial.maxRounds
+      : undefined,
+  );
   function change(delta: Partial<Rules>) {
     const next = { ...r, ...delta };
     if (count(next) !== count(r)) {
@@ -220,7 +225,7 @@ function Form({
       if (Number.isInteger(entered) && entered >= 1 && entered <= count(next)) {
         next.maxRounds = entered;
         setBudget(entered);
-        setEditing(previous => {
+        setEditing((previous) => {
           const remaining = { ...previous };
           delete remaining.maxRounds;
           return remaining;
@@ -257,7 +262,9 @@ function Form({
             } else {
               delete fields[field];
               setEditing(fields);
-              change({ [field]: input.value === "" ? null : input.valueAsNumber });
+              change({
+                [field]: input.value === "" ? null : input.valueAsNumber,
+              });
             }
           }}
         />
@@ -268,7 +275,8 @@ function Form({
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (r.candidates.length >= 2 && !Object.keys(editing).length) save(r, id);
+        if (r.candidates.length >= 2 && !Object.keys(editing).length)
+          save(r, id);
       }}
     >
       <fieldset disabled={busy}>
@@ -368,8 +376,15 @@ function Form({
         )}
         <div className="optimizer-line">
           {Object.keys(editing).length ? (
-            <span>{l("请补全有效参数后核对预算。", "Complete the fields to review the budget.")}</span>
-          ) : <Budget rules={r} exp={exp} />}
+            <span>
+              {l(
+                "请补全有效参数后核对预算。",
+                "Complete the fields to review the budget.",
+              )}
+            </span>
+          ) : (
+            <Budget rules={r} exp={exp} />
+          )}
           <button className="primary" disabled={r.candidates.length < 2}>
             {l("预览优化方案", "Review plan")} <ArrowUpRight size={16} />
           </button>
@@ -399,9 +414,15 @@ function exportResult(x: Result) {
     replay,
     state: x.search.state,
     issue: x.search.issue,
-    candidates: x.candidates.map(({ limit, count, elapsedMs, criticalMs, issue }) => ({
-      limit, count, elapsedMs, criticalMs, issue,
-    })),
+    candidates: x.candidates.map(
+      ({ limit, count, elapsedMs, criticalMs, issue }) => ({
+        limit,
+        count,
+        elapsedMs,
+        criticalMs,
+        issue,
+      }),
+    ),
     verdict: v && {
       reason: v.reason,
       winner: v.winner,
@@ -448,12 +469,38 @@ function exportResult(x: Result) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function RecordedUsage({ result }: { result: Result }) {
+  const runs = result.runs.flat().filter((run) => run.id);
+  const apps = new Set(runs.flatMap((run) => run.apps));
+  return (
+    <div className="optimizer-budget">
+      <span>
+        {l("已结束", "Finished")}{" "}
+        <strong>
+          {result.search.trials.filter((trial) => trial.ended).length}
+        </strong>{" "}
+        {l("轮", "rounds")}
+      </span>
+      <span>
+        {l("已记录", "Recorded")} <strong>{runs.length}</strong>{" "}
+        {l("次作业", "jobs")}
+      </span>
+      <span>
+        <strong>{apps.size}</strong> {l("个关联 YARN 应用", "linked YARN apps")}
+      </span>
+    </div>
+  );
+}
+
 function Results({ x, exp }: { x: Result; exp: Experiment }) {
   const { search: s, candidates, verdict: v, runs } = x;
   const r = s.draft.rules;
   const primary = (c: Measurement) =>
     r.goal === "CRITICAL" ? c.criticalMs : c.elapsedMs;
   const max = Math.max(1, ...candidates.map((c) => primary(c) ?? 0));
+  const eligible = candidates.filter((c) => !c.issue && primary(c) !== null);
+  const base = eligible.find((c) => c.limit === r.baseline);
+  const fastest = Math.min(...eligible.map((c) => primary(c)!));
   return (
     <>
       {v && (
@@ -466,6 +513,19 @@ function Results({ x, exp }: { x: Result; exp: Experiment }) {
                 : ""}
               {label(v.reason)}
             </b>
+            {v.reason === "KEEP_BASELINE" && base && fastest > 0 && (
+              <p>
+                {primary(base) === fastest
+                  ? l(
+                      "基线已达到合格档位中最短的目标中位数。",
+                      "The baseline ties or beats every eligible median.",
+                    )
+                  : l(
+                      `基线比最快合格档慢 ${((primary(base)! / fastest - 1) * 100).toFixed(2)}%，在 ${r.thresholdPercent}% 范围内，优先保留较低并发。`,
+                      `The baseline is ${((primary(base)! / fastest - 1) * 100).toFixed(2)}% slower than the fastest eligible median. Within ${r.thresholdPercent}%, the lower limit takes priority.`,
+                    )}
+              </p>
+            )}
             {v.gain !== null && (
               <p>
                 {l("中位数收益", "Median gain")} {gain(v.gain)} ·{" "}
@@ -593,6 +653,7 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
   const [selected, select] = useState<string | undefined>(
     () => new URLSearchParams(location.search).get("optimization") ?? undefined,
   );
+  const [copy, setCopy] = useState<Search>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [offline, setOffline] = useState(false);
@@ -635,7 +696,8 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
   useEffect(() => {
     if (confirm) confirmation.current?.querySelector("button")?.focus();
   }, [confirm]);
-  function choose(id: string) {
+  function choose(id: string, source?: Search) {
+    setCopy(source);
     select(id);
     if (!id && location.hash === "#experiments") {
       const url = new URL(location.href);
@@ -686,13 +748,14 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
           return { ...prev, versions: response.versions };
         const updated = response.search;
         const items = prev.items.some((x) => x.search.id === updated.id)
-          ? prev.items.map((x) => x.search.id === updated.id ? response : x)
+          ? prev.items.map((x) => (x.search.id === updated.id ? response : x))
           : [response, ...prev.items];
-        const activeExperiment = updated.started && !updated.ended
-          ? exp.id
-          : prev.activeExperiment === exp.id && updated.ended
-            ? null
-            : prev.activeExperiment;
+        const activeExperiment =
+          updated.started && !updated.ended
+            ? exp.id
+            : prev.activeExperiment === exp.id && updated.ended
+              ? null
+              : prev.activeExperiment;
         return { ...prev, items, activeExperiment };
       });
       if ("search" in response) choose(response.search.id);
@@ -724,16 +787,49 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
       name === "start" || name === "stop"
         ? api<Result>(path + "/" + s.id + "/" + name, "POST")
         : api<Pick<Page, "versions">>(
-          path + "/" + (version?.search ?? s.id) + "/versions",
-          "POST",
-          { revision, restore: version?.number ?? null },
-        ),
+            path + "/" + (version?.search ?? s.id) + "/versions",
+            "POST",
+            { revision, restore: version?.number ?? null },
+          ),
     );
   }
   const r = s?.draft.rules;
   const replay = s?.draft.replay;
   const stale = revision !== s?.draft.revision;
   const winner = current?.verdict?.winner;
+  const confirmationUI = r && confirm && (
+    <div ref={confirmation} className="optimizer-summary" role="group">
+      <p>
+        {confirm.action === "stop"
+          ? l(
+              "冻结后续投递并取消在途作业？",
+              "Freeze submissions and cancel running jobs?",
+            )
+          : l(
+              "仅更新本实验的并发方案。原版可恢复，不提交作业。",
+              "Change only this experiment’s policy. Reversible, no jobs submitted.",
+            ) +
+            " ×" +
+            (latest?.limit ?? r.baseline) +
+            " → ×" +
+            (confirm.version?.limit ?? winner)}
+      </p>
+      <button className="soft" onClick={() => ask(undefined)}>
+        {l("取消", "Cancel")}
+      </button>{" "}
+      <button
+        className="primary"
+        disabled={busy || (confirm.action !== "stop" && locked)}
+        onClick={() => action(confirm.action, confirm.version)}
+      >
+        {confirm.action === "stop"
+          ? l("确认停止", "Confirm stop")
+          : confirm.action === "restore"
+            ? l("确认恢复", "Confirm restore")
+            : l("确认采用", "Confirm adoption")}
+      </button>
+    </div>
+  );
   return (
     <div className="optimizer" aria-busy={busy}>
       <div className="optimizer-line">
@@ -759,7 +855,7 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
               ))}
             </select>
           )}
-          {s && eligible && (
+          {s && eligible && !active && !blocked && (
             <button className="soft" disabled={busy} onClick={() => choose("")}>
               {l("新建优化", "New search")}
             </button>
@@ -824,13 +920,40 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
           </button>
         </p>
       ) : !s && eligible ? (
-        <Form
-          key={revision}
-          exp={exp}
-          version={latest}
-          save={review}
-          busy={locked}
-        />
+        <>
+          {copy && (
+            <div className="optimizer-line">
+              <small>
+                {copy.draft.revision === revision
+                  ? l(
+                      "修改后重新预览，原方案保留在优化历史中。",
+                      "Review the changes as a new plan. The original stays in history.",
+                    )
+                  : l(
+                      "方案版本已更新，已恢复当前基线的默认参数。",
+                      "The policy changed. Current defaults have been restored.",
+                    )}
+              </small>
+              <button
+                className="more"
+                disabled={busy}
+                onClick={() => choose(copy.id)}
+              >
+                {l("返回原方案", "Back to original")}
+              </button>
+            </div>
+          )}
+          <Form
+            key={revision}
+            exp={exp}
+            version={latest}
+            initial={
+              copy?.draft.revision === revision ? copy.draft.rules : undefined
+            }
+            save={review}
+            busy={locked}
+          />
+        </>
       ) : null}
       {s && r && current && (
         <>
@@ -858,7 +981,30 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
                 </small>
               )}
             </div>
-            <Budget rules={r} exp={exp} replay={replay} />
+            {s.started && !s.ended && (
+              <div className="search-progress">
+                <b>
+                  {l("已结束 ", "Finished ")}
+                  {s.trials.filter((trial) => trial.ended).length} /{" "}
+                  {replay ? 1 : r.maxRounds} {l("轮", "rounds")}
+                </b>
+                {s.trials
+                  .filter((trial) => !trial.ended)
+                  .map((trial) => (
+                    <span key={trial.started}>
+                      {label(trial.phase)}
+                      {" · "}
+                      {l("并发 ", "Limit ")}
+                      {trial.limit}
+                    </span>
+                  ))}
+              </div>
+            )}
+            {s.ended ? (
+              <RecordedUsage result={current} />
+            ) : (
+              <Budget rules={r} exp={exp} replay={replay} />
+            )}
             <p>
               {!replay && (
                 <>
@@ -900,20 +1046,34 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
                   </p>
                 ))}
                 {stale && <p>{problem(Error("POLICY_CHANGED"))}</p>}
-                <button
-                  className="primary"
-                  disabled={locked || !eligible || stale}
-                  onClick={() => action("start")}
-                >
-                  <Play size={15} />
-                  {replay
-                    ? l("确认复跑", "Confirm replay")
-                    : l("确认启动优化", "Start search")}
-                </button>
+                <div className="plan-actions">
+                  {!replay && !stale && eligible && (
+                    <button
+                      className="soft"
+                      disabled={locked}
+                      onClick={() => choose("", s)}
+                    >
+                      {l("修改参数", "Edit parameters")}
+                    </button>
+                  )}
+                  <button
+                    className="primary"
+                    disabled={locked || !eligible || stale}
+                    onClick={() => action("start")}
+                  >
+                    <Play size={15} />
+                    {replay
+                      ? l("确认复跑", "Confirm replay")
+                      : l("确认启动优化", "Start search")}
+                  </button>
+                </div>
               </>
             ) : (
               !s.ended &&
-              s.state !== "STOPPING" && (
+              s.state !== "STOPPING" &&
+              (confirm?.action === "stop" ? (
+                confirmationUI
+              ) : (
                 <button
                   className="soft"
                   disabled={busy}
@@ -922,7 +1082,7 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
                   <CircleStop size={15} />
                   {l("停止优化", "Stop search")}
                 </button>
-              )
+              ))
             )}
           </div>
           {s.started && <Results key={s.id} exp={exp} x={current} />}
@@ -985,39 +1145,7 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
               ))}
             </div>
           )}
-          {confirm && (
-            <div ref={confirmation} className="optimizer-summary" role="group">
-              <p>
-                {confirm.action === "stop"
-                  ? l(
-                      "冻结后续投递并取消在途作业？",
-                      "Freeze submissions and cancel running jobs?",
-                    )
-                  : l(
-                      "仅更新本实验的并发方案。原版可恢复，不提交作业。",
-                      "Change only this experiment’s policy. Reversible, no jobs submitted.",
-                    ) +
-                    " ×" +
-                    (latest?.limit ?? r.baseline) +
-                    " → ×" +
-                    (confirm.version?.limit ?? winner)}
-              </p>
-              <button className="soft" onClick={() => ask(undefined)}>
-                {l("取消", "Cancel")}
-              </button>{" "}
-              <button
-                className="primary"
-                disabled={busy || (confirm.action !== "stop" && locked)}
-                onClick={() => action(confirm.action, confirm.version)}
-              >
-                {confirm.action === "stop"
-                  ? l("确认停止", "Confirm stop")
-                  : confirm.action === "restore"
-                    ? l("确认恢复", "Confirm restore")
-                    : l("确认采用", "Confirm adoption")}
-              </button>
-            </div>
-          )}
+          {confirm?.action !== "stop" && confirmationUI}
         </>
       )}
       {busy && (

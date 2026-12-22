@@ -110,6 +110,16 @@ test("自动优化预览不执行，刷新不重复提交，停止有确认，�
     rules: { repeats: 2, maxRounds: 6, candidates: [1, 2] },
   });
   expect(writes).toEqual(["optimizations"]);
+  await button("修改参数").click();
+  await expect(page.locator("[name=repeats]")).toHaveValue("2");
+  await expect(page.locator("[name=maxRounds]")).toHaveValue("6");
+  await page.locator("[name=maxRounds]").fill("4");
+  await button("返回原方案").click();
+  await expect(page.locator(".optimizer-summary")).toContainText("12");
+  await button("数据管理").click();
+  await button("作业中心").click();
+  await expect(page).toHaveURL(/optimization=search#experiments/);
+  expect(writes).toEqual(["optimizations"]);
   await button("确认启动优化").click();
   await expect(button("停止优化")).toBeVisible();
   await page.reload();
@@ -140,37 +150,112 @@ test("自动优化预览不执行，刷新不重复提交，停止有确认，�
 });
 
 const rules = {
-  candidates: [1, 2], baseline: 1, goal: "BATCH", repeats: 2,
-  deadlineSeconds: null, timeoutSeconds: 600, totalSeconds: 3600,
-  maxRounds: 6, thresholdPercent: 5,
+  candidates: [1, 2],
+  baseline: 1,
+  goal: "BATCH",
+  repeats: 2,
+  deadlineSeconds: null,
+  timeoutSeconds: 600,
+  totalSeconds: 3600,
+  maxRounds: 6,
+  thresholdPercent: 5,
 };
 
 function record(id: string, state = "FINISHED") {
   const ended = state === "FINISHED" ? checked : null;
   return {
     search: {
-      id, state, ended, created: checked, issue: "",
+      id,
+      state,
+      ended,
+      created: checked,
+      issue: "",
       started: state === "READY" ? null : checked,
       draft: { experiment: "exp", rules, revision: 0, replay: null },
-      trials: ended ? [{
-        phase: "SEARCH", started: checked, ended, issue: "",
-        limit: 1, elapsedMs: 2000, criticalMs: 1000,
-        ids: ["private-run-id"], load: { running: 0, user: "private-user" },
-      }] : [],
+      trials: ended
+        ? [
+            {
+              phase: "SEARCH",
+              started: checked,
+              ended,
+              issue: "",
+              limit: 1,
+              elapsedMs: 2000,
+              criticalMs: 1000,
+              ids: ["private-run-id"],
+              load: { running: 0, user: "private-user" },
+            },
+          ]
+        : [],
     },
     candidates: [],
-    verdict: ended ? { reason: "RECOMMENDED", winner: 2, gain: 0.5, retestGain: 0.4 } : null,
-    runs: ended ? [[{ id: "private-run-id", state: "SUCCEEDED", apps: ["application_123_456"] }]] : [],
+    verdict: ended
+      ? { reason: "RECOMMENDED", winner: 2, gain: 0.5, retestGain: 0.4 }
+      : null,
+    runs: ended
+      ? [
+          [
+            {
+              id: "private-run-id",
+              state: "SUCCEEDED",
+              apps: ["application_123_456"],
+            },
+          ],
+        ]
+      : [],
   };
 }
+
+test("已结束的优化显示记录数，并解释快慢接近时为何保留基线", async ({
+  page,
+}) => {
+  const { button } = await setup(page);
+  const item = {
+    ...record("kept"),
+    candidates: [
+      { limit: 1, count: 2, elapsedMs: 1050, criticalMs: 500, issue: "" },
+      { limit: 2, count: 2, elapsedMs: 1000, criticalMs: 520, issue: "" },
+      {
+        limit: 3,
+        count: 2,
+        elapsedMs: 800,
+        criticalMs: 420,
+        issue: "OUTPUT_MISMATCH",
+      },
+    ],
+    verdict: {
+      reason: "KEEP_BASELINE",
+      winner: null,
+      gain: null,
+      retestGain: null,
+    },
+  };
+  await page.route("**/work/optimizations?*", (route) =>
+    route.fulfill({
+      json: { items: [item], versions: [], activeExperiment: null },
+    }),
+  );
+  await page.goto(target + "#experiments");
+  await expect(page.locator(".optimizer-verdict")).toContainText("慢 5.00%");
+  await expect(page.locator(".optimizer-budget")).toContainText(
+    "1 个关联 YARN 应用",
+  );
+  await expect(page.locator(".optimizer-budget")).not.toContainText("预计");
+  await expect(button("采用建议")).toHaveCount(0);
+});
 
 test("重选优化标签和刷新保留历史，切换实验不沿用旧编号", async ({ page }) => {
   const { button, errors } = await setup(page);
   await page.route("**/work/optimizations?*", (route) =>
-    route.fulfill({ json: {
-      items: route.request().url().endsWith("=exp") ? [record("new"), record("old")] : [],
-      activeExperiment: null, versions: [],
-    } }),
+    route.fulfill({
+      json: {
+        items: route.request().url().endsWith("=exp")
+          ? [record("new"), record("old")]
+          : [],
+        activeExperiment: null,
+        versions: [],
+      },
+    }),
   );
   await page.goto(target + "&optimization=old#experiments");
   const history = page.getByRole("combobox", { name: "优化历史" });
@@ -186,12 +271,17 @@ test("重选优化标签和刷新保留历史，切换实验不沿用旧编号",
   expect(errors).toEqual([]);
 });
 
-test("重填每档重复次数、切换候选时保留手工预算，必填框清空不写入", async ({ page }) => {
+test("重填每档重复次数、切换候选时保留手工预算，必填框清空不写入", async ({
+  page,
+}) => {
   const { button } = await setup(page);
   const writes: unknown[] = [];
   await page.route("**/work/optimizations**", (route) => {
-    if (route.request().method() === "POST") writes.push(route.request().postDataJSON());
-    return route.fulfill({ json: { items: [], versions: [], activeExperiment: null } });
+    if (route.request().method() === "POST")
+      writes.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: { items: [], versions: [], activeExperiment: null },
+    });
   });
   await page.goto(target + "#experiments");
   const rounds = page.locator("[name=maxRounds]");
@@ -223,7 +313,9 @@ test("重填每档重复次数、切换候选时保留手工预算，必填框�
 
 test("启动已确认但列表断线时保留新状态，终态关闭停止确认", async ({ page }) => {
   const { button, errors } = await setup(page);
-  let state = "READY", online = true, starts = 0;
+  let state = "READY",
+    online = true,
+    starts = 0;
   await page.route("**/work/optimizations**", (route) => {
     if (route.request().method() === "POST") {
       starts++;
@@ -232,16 +324,21 @@ test("启动已确认但列表断线时保留新状态，终态关闭停止确�
       return route.fulfill({ json: record("search", state) });
     }
     if (!online) return route.fulfill({ status: 503, json: { code: "DOWN" } });
-    return route.fulfill({ json: {
-      items: [record("search", state)], versions: [],
-      activeExperiment: state === "RUNNING" ? "exp" : null,
-    } });
+    return route.fulfill({
+      json: {
+        items: [record("search", state)],
+        versions: [],
+        activeExperiment: state === "RUNNING" ? "exp" : null,
+      },
+    });
   });
   await page.goto(target + "#experiments");
   await button("确认启动优化").click();
   await expect(button("停止优化")).toBeVisible();
   await expect(button("确认启动优化")).toHaveCount(0);
-  await expect(page.locator(".optimizer [role=alert]")).toContainText("读取失败");
+  await expect(page.locator(".optimizer [role=alert]")).toContainText(
+    "读取失败",
+  );
   await button("停止优化").click();
   await expect(button("确认停止")).toBeVisible();
   state = "FINISHED";
@@ -252,25 +349,36 @@ test("启动已确认但列表断线时保留新状态，终态关闭停止确�
   expect(errors).toEqual([]);
 });
 
-test("版本采用后不可重复采用，旧预览失效，脱敏导出排除运行和扩展字段", async ({ page }) => {
+test("版本采用后不可重复采用，旧预览失效，脱敏导出排除运行和扩展字段", async ({
+  page,
+}) => {
   const { button, errors } = await setup(page);
   const writes: unknown[] = [];
   const versions = [1, 2].map((limit) => ({
-    number: limit, limit, search: "done", restoredFrom: null, created: checked,
+    number: limit,
+    limit,
+    search: "done",
+    restoredFrom: null,
+    created: checked,
   }));
   await page.route("**/work/optimizations**", (route) => {
     if (route.request().method() === "POST") {
       writes.push(route.request().postDataJSON());
       return route.fulfill({ json: { versions } });
     }
-    return route.fulfill({ json: {
-      items: [record("done"), record("old", "READY")],
-      versions: writes.length ? versions : [], activeExperiment: null,
-    } });
+    return route.fulfill({
+      json: {
+        items: [record("done"), record("old", "READY")],
+        versions: writes.length ? versions : [],
+        activeExperiment: null,
+      },
+    });
   });
   await page.goto(target + "#experiments");
   await button("采用建议").click();
-  await expect(page.locator('.optimizer [role="group"]')).toContainText("×1 → ×2");
+  await expect(page.locator('.optimizer [role="group"]')).toContainText(
+    "×1 → ×2",
+  );
   await button("确认采用").dblclick();
   await expect(button("采用建议")).toHaveCount(0);
   await expect(page.locator(".optimizer-policies")).toContainText("当前");
