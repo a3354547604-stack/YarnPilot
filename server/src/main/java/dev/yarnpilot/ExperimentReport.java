@@ -131,7 +131,9 @@ final class ExperimentReport {
             !review.draft().template().equals(choice.template())) return "RUN_MISMATCH";
         if(!choice.input().equals(review.draft().input()) || !choice.input().equals(slot.data().id()) ||
             !slot.data().id().equals(review.data().id()) || review.data().version()!=slot.data().version() ||
-            !review.data().sha().equals(slot.data().sha())) return "INPUT_CHANGED";
+            !review.data().sha().equals(slot.data().sha()) ||
+            !review.data().path().equals(slot.data().path()) || review.data().size()!=slot.data().size() ||
+            (slot.data().meta()!=null && !slot.data().equals(review.data()))) return "INPUT_CHANGED";
         if(!run.state().equals("SUCCEEDED"))return run.issue().isEmpty()?run.state():run.issue();
         if(run.apps().size()<(choice.template().equals("daily")?2:1))return "MISSING_APP";
         for(var app:run.apps()){

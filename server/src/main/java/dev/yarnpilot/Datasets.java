@@ -114,10 +114,11 @@ final class Datasets {
     @GetMapping("/data/browse")
     List<Entry> browse(@RequestParam(defaultValue="") String path){return directory(space.require(),path);}
 
-    private static Data external(Binding b,Entry e,Data prior){
-        var id="external-"+sha((b.storage()+"|"+e.name+"|"+e.modified+"|"+e.bytes).getBytes(UTF_8));
+    private static Data external(Binding b,Entry e,Data prior,String dir){
+        var id="external-"+sha((b.storage()+"|"+dir+"|"+e.name+"|"+e.modified+"|"+e.bytes).getBytes(UTF_8));
         return new Data(id,b.storage(),e.name,"",0,"",e.bytes,0,null,"external",null,Instant.ofEpochMilli(e.modified),false,
-            new Meta(prior==null?id:prior.identity(),"inputs/"+e.name,e.modified,prior==null?"external":"changed",e.owner,e.permission));
+            new Meta(prior==null?id:prior.identity(),dir+"/"+e.name,e.modified,e.folder?"folder":
+                !dir.equals("inputs")?"readonly":prior==null?"external":"changed",e.owner,e.permission));
     }
 
     List<Data> catalog(Binding b,boolean includeExternal){
@@ -127,26 +128,42 @@ final class Datasets {
         for(Data d:all(b)){
             if(d.meta==null){
                 var dir=entries.get(d.id);
-                if(dir!=null && dir.folder)older.add(d);
+                if(dir!=null && dir.folder){older.add(d);entries.remove(d.id);}
             }else{
                 var entry=entries.remove(d.name);
                 if(entry==null || entry.folder)continue;
                 if(entry.bytes==d.size && entry.modified==d.modified())result.add(d);
-                else if(includeExternal)result.add(external(b,entry,d));
+                else if(includeExternal)result.add(external(b,entry,d,"inputs"));
             }
         }
-        if(includeExternal) for(var entry:entries.values())if(!entry.folder)result.add(external(b,entry,null));
+        if(includeExternal) for(var entry:entries.values())result.add(external(b,entry,null,"inputs"));
         result.addAll(older);
         return result;
     }
 
     @GetMapping("/data")
     List<Data> list(){return catalog(space.require(),false);}
-    @GetMapping("/files")
-    List<Data> files(@RequestParam(defaultValue="0") int offset,@RequestParam(defaultValue="200") int limit){
-        check(offset>=0 && limit>0 && limit<=500,"BAD_SIZE");
-        return catalog(space.require(),true).stream().skip(offset).limit(limit).toList();
+    List<Data> folder(Binding b,String path){
+        if(path.equals("inputs"))return catalog(b,true);
+        check(relative(path)!=null,"BAD_ROOT");
+        return directory(b,path).stream().map(e->external(b,e,null,path)).toList();
     }
+    @GetMapping("/files")
+    List<Data> files(@RequestParam(defaultValue="inputs") String path,@RequestParam(defaultValue="0") int offset,@RequestParam(defaultValue="200") int limit){
+        check(offset>=0 && limit>0 && limit<=500,"BAD_SIZE");
+        return folder(space.require(),path).stream().skip(offset).limit(limit).toList();
+    }
+    @GetMapping("/files/conflict")
+    Map<String,Object> conflict(@RequestParam String name){
+        var b=space.require();
+        name(name);
+        for(var f:catalog(b,true)){
+            if(f.name.equals(name) && f.meta!=null)return Map.of("file",f,"busy",inputs.busy(b,f),
+                "managed",Set.of("upload","generated").contains(f.meta.source));
+        }
+        return Map.of();
+    }
+
     @GetMapping("/files/migration-preview")
     List<Candidate> migration(){
         var b=space.require();
@@ -404,8 +421,9 @@ final class Datasets {
         store.save("file",meta.fileId,data);
         return data;
     }
-    Data resolve(Binding b,String id){
-        if(id.startsWith("external-"))return catalog(b,true).stream().filter(d->d.id.equals(id)).findFirst()
+    Data resolve(Binding b,String id){return resolve(b,id,"inputs");}
+    Data resolve(Binding b,String id,String dir){
+        if(id.startsWith("external-"))return folder(b,dir).stream().filter(d->d.id.equals(id)).findFirst()
             .orElseThrow(()->new WorkError("FILE_CHANGED"));
         return get(b,id);
     }
@@ -417,9 +435,9 @@ final class Datasets {
     @GetMapping("/files/{id}")
     Data detail(@PathVariable String id){return resolve(space.require(),id);}
     @GetMapping({"/data/{id}","/files/{id}/preview"})
-    Preview preview(@PathVariable String id){
+    Preview preview(@PathVariable String id,@RequestParam(defaultValue="inputs") String dir){
         var b=space.require();
-        var d=resolve(b,id);
+        var d=resolve(b,id,dir);
         var response=call(b,"preview",token(d.path())).split("\n",2);
         var meta=response[0].split(" ");
         int available=Integer.parseInt(meta[2]);
@@ -434,9 +452,9 @@ final class Datasets {
             Integer.parseInt(meta[0]),Integer.parseInt(meta[1]),available<0?null:available,meta[3],modified,decode(meta[5]),size);
     }
     @GetMapping({"/data/{id}/file","/files/{id}/download"})
-    void download(@PathVariable String id,HttpServletResponse response)throws IOException{
+    void download(@PathVariable String id,@RequestParam(defaultValue="inputs") String dir,HttpServletResponse response)throws IOException{
         var b=space.require();
-        var d=resolve(b,id);
+        var d=resolve(b,id,dir);
         response.setContentType("application/octet-stream");
         response.setHeader("Content-Disposition",ContentDisposition.attachment().filename(d.name,UTF_8).build().toString());
         response.setContentLengthLong(d.size);

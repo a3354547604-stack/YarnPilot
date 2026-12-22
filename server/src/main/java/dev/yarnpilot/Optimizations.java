@@ -167,6 +167,8 @@ final class Optimizations {
             synchronized(data){
                 for(var slot:p.slots())
                     check(data.get(p.binding(),slot.data().id()).equals(slot.data()),"INPUT_CHANGED");
+                store.requireWorkspaceIdle(p.binding().profile());
+                data.protect("optimization",id,p.binding(),p.slots().stream().map(Experiments.Slot::data).toList());
                 synchronized(jobs){
                     synchronized(store){
                         current(p);
@@ -353,7 +355,8 @@ final class Optimizations {
                 if(run.ended()==null){live++;continue;}
             }
             var reason=ExperimentReport.verifyRun(p,i,id,run,runs,apps);
-            if(failure.isEmpty()&&!reason.isEmpty())failure=reason;
+            if("INPUT_CHANGED".equals(run.issue())||"INPUT_MISSING".equals(run.issue()))failure="INPUT_CHANGED";
+            else if(failure.isEmpty()&&!reason.isEmpty())failure=reason;
             long end=run.ended().toEpochMilli();
             last=Math.max(last,end);
             if(p.spec().tasks().get(i).template().equals(p.spec().critical()))critical=end;
@@ -362,6 +365,11 @@ final class Optimizations {
         if(stopping)failure=s.issue;
         else if(timeout && (live>0 || !pending.isEmpty() || last>t.started().plusSeconds(rules.timeoutSeconds()).toEpochMilli() ||
                  failure.equals("CANCELLED")))failure="ROUND_TIMEOUT";
+        if("INPUT_CHANGED".equals(failure) || "INPUT_MISSING".equals(failure)){
+            var invalid=s.round(t.finish(live==0?now:null,null,null,failure),true);
+            persist(invalid.change(live==0?"FAILED":"STOPPING","INPUT_CHANGED",live==0?now:null));
+            return;
+        }
         if(live>0 && !failure.isEmpty()){
             if(!failure.equals(t.issue()))persist(s.round(t.finish(null,null,null,failure),true));
             return;
@@ -375,7 +383,7 @@ final class Optimizations {
                 var name=p.spec().name()+" · "+s.trials.size()+" ×"+t.limit()+" · "+template;
                 var draft=new Jobs.Draft(name,template,slot.data().id(),p.spec().queue());
                 jobs.enqueue(new Jobs.Review(id,draft,slot.data(),p.binding(),
-                    p.binding().target().root()+"/runs/"+id+"/output",slot.expected(),null));
+                    p.binding().target().root()+"/"+Datasets.output(template,id,s.started()),slot.expected(),null,"optimization-"+s.id));
                 live++;
             }
             return;

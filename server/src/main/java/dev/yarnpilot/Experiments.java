@@ -181,6 +181,8 @@ final class Experiments {
                     check(data.sha().equals(slot.data.sha()),"INPUT_CHANGED");
                     refs.put(id+"-"+slot.serial,data.id());
                 }
+                store.requireIdle();
+                datasets.protect("experiment",id,plan.binding,plan.slots.stream().map(Slot::data).toList());
                 synchronized(store) {
                     sameClient(plan);
                     store.requireIdle();
@@ -282,7 +284,7 @@ final class Experiments {
                 String name=plan.spec.name+" · "+group+(serial?"A":"B")+(index+1)+" · "+template;
                 var draft=new Draft(name,template,slot.data.id(),plan.spec.queue);
                 var review=new Review(id,draft,slot.data,plan.binding,
-                    plan.binding.target().root()+"/runs/"+id+"/output",slot.expected,null);
+                    plan.binding.target().root()+"/"+Datasets.output(template,id,batch.started),slot.expected,null,"experiment-"+plan.id);
                 jobs.enqueue(review);
                 active++;
                 used++;

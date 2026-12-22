@@ -23,7 +23,7 @@ final class ExecutionInputs {
 
     boolean busy(Binding b,Data d){
         return store.list("execution_input",Pin.class).stream().anyMatch(p->p.storage.equals(b.storage()) &&
-            !Set.of("RELEASED","CLEANUP").contains(p.state) && p.files.stream().anyMatch(f->f.path().equals(d.path())));
+            !Set.of("RELEASED","CLEANUP").contains(p.state) && !finished(p) && p.files.stream().anyMatch(f->f.path().equals(d.path())));
     }
 
     private void save(Pin pin){store.save("execution_input",pin.kind+"-"+pin.owner,pin);}
