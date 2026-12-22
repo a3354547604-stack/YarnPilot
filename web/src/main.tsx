@@ -12,6 +12,7 @@ import {
   Settings,
   SlidersHorizontal,
   MountainSnow,
+  Palette,
   Waves,
   Moon,
   Sun,
@@ -31,11 +32,12 @@ import { LiveSetup, LiveRuns, useJobs } from "./LiveJobs";
 import { HBasePanel } from "./HBasePanel";
 import { Experiments, type ExperimentDraft } from "./Experiments";
 import { LiveData, useBinding } from "./LiveData";
-import { Client } from "./Client";
+import { Client, type ClientAction } from "./Client";
 import { Connection, Feedback } from "./Connection";
 import "./studio.css";
 import { useLive } from "./live";
-import { offline, useSettings } from "./settings";
+import { offline, useSettings, type Check } from "./settings";
+import type { Binding } from "./work";
 import {
   Overview,
   Applications,
@@ -111,28 +113,11 @@ function locationPage(): Route {
   const route = location.hash.slice(1);
   return Object.hasOwn(sections, route) ? (route as Route) : "overview";
 }
-const logo = (
-  <svg width="41" height="40" viewBox="0 0 41 40" aria-hidden="true">
-    <defs>
-      <linearGradient id="wing" x2=".9" y2="1">
-        <stop stopColor="#03c6ae" />
-        <stop offset="1" stopColor="#00518f" />
-      </linearGradient>
-    </defs>
-    <path
-      fill="url(#wing)"
-      d="M2 17 36 3q4-1 2 3L22 36q-2 3-3-1l-3-10L32 9 12 22 3 20Q-1 19 2 17Z"
-    />
-    <path d="m16 25 3 10 3-12L32 9Z" fill="#054d68" />
-  </svg>
-);
-
 function Dashboard() {
   const [page, setPage] = useState(locationPage);
   const [entry, setEntry] = useState("");
   const [dark, setDark] = useState(false);
   const tide = useTide(page === "settings");
-  const tideShell = tide.enabled || page === "settings";
   useEffect(() => {
     if (page === "settings" && tide.enabled) optics.preloadWallpaper();
   }, [page, tide.enabled]);
@@ -161,6 +146,13 @@ function Dashboard() {
   const reading = useLive(config, page === "settings");
   const { status, sample: s } = reading;
   const profile = config.profile;
+  const [findApp, setFindApp] = useState(false);
+  useEffect(() => {
+    if (!findApp || (page === "applications" && status === "loading")) return;
+    if (page === "applications" && s)
+      document.querySelector<HTMLInputElement>(".find input")?.focus();
+    setFindApp(false);
+  }, [findApp, page, status, s]);
   const identity = s?.clusterId ?? null;
   useEffect(() => {
     setFilters({});
@@ -169,9 +161,18 @@ function Dashboard() {
   }, [identity, profile?.id]);
   const { binding, setBinding, checking, clientError, retryClient } =
     useBinding(profile?.id);
-  const [setupClient, setSetupClient] = useState(false);
+  const [setupClient, setSetupClient] = useState<ClientAction>(null);
+  const [verified, setVerified] = useState<Pick<
+    Binding,
+    "profile" | "cluster" | "checked"
+  > | null>(null);
   const scope = JSON.stringify([profile?.id, binding?.checked]);
   const work = useJobs(scope);
+  const [returnTo, setReturnTo] = useState<{
+    profile: string;
+    page: Route;
+    template: typeof work.current;
+  } | null>(null);
   const [experimentDraft, setExperimentDraft] = useState<ExperimentDraft>();
   const lastTab = useRef<Partial<Record<(typeof pages)[number], Route>>>({});
   const experimentLocation = useRef<URLSearchParams | null>(null);
@@ -182,7 +183,7 @@ function Dashboard() {
   }, [scope]);
   const section = sections[page];
   useEffect(() => {
-    if (binding) lastTab.current[section] = page;
+    if (profile) lastTab.current[section] = page;
   }, [scope, section, page]);
   const workPage =
     page === "jobs" ||
@@ -190,10 +191,11 @@ function Dashboard() {
     page === "runs" ||
     page === "metrics" ||
     page === "experiments";
-  const tabs =
-    section === "Resources"
-      ? resourceTabs.filter(([id]) => id !== "metrics" || binding)
-      : section === "Jobs" && binding
+  const tabs = !profile
+    ? []
+    : section === "Resources"
+      ? resourceTabs
+      : section === "Jobs"
         ? jobTabs
         : [];
   const title = t(section === "Overview" ? "Cluster overview" : section);
@@ -201,11 +203,45 @@ function Dashboard() {
     identity &&
     binding &&
     identity !== binding.cluster &&
-    !reading.message &&
     !reading.changed
   );
+  const workClient =
+    clientChanged || reading.changed || status === "loading" ? null : binding;
+  const historyPage = page === "runs" || page === "experiments";
+  // The connection form and the client must describe the same observation.
+  // Editing a URL always shows its own test result, never the saved cluster's.
+  let latestCheck: Check | null = config.check;
+  let checkSource: "sample" | "client" | undefined;
+  if (!config.dirty && profile && !reading.changed) {
+    function newer(at: string) {
+      return !latestCheck || Date.parse(at) > Date.parse(latestCheck.checkedAt);
+    }
+    if (s && !reading.message && newer(s.sampledAt)) {
+      latestCheck = {
+        status: "READABLE",
+        clusterId: s.clusterId,
+        checkedAt: s.sampledAt,
+        httpStatus: null,
+      };
+      checkSource = "sample";
+    }
+    for (const observation of [binding, verified]) {
+      if (
+        !observation ||
+        observation.profile !== profile.id ||
+        !newer(observation.checked)
+      )
+        continue;
+      latestCheck = {
+        status: "READABLE",
+        clusterId: observation.cluster,
+        checkedAt: observation.checked,
+        httpStatus: null,
+      };
+      checkSource = "client";
+    }
+  }
   useLayoutEffect(() => {
-    document.body.classList.toggle("tide-shell", tideShell);
     document.title = "YarnPilot · " + title;
     document.documentElement.lang = en ? "en" : "zh-CN";
     document.body.classList.toggle("night", dark);
@@ -265,7 +301,10 @@ function Dashboard() {
     direction = "",
     evidence?: URL,
   ) {
-    if (next !== "settings") setSetupClient(false);
+    if (next !== "settings") {
+      setSetupClient(null);
+      setReturnTo(null);
+    }
     setEntry(direction);
     if (dialog.open) dialog.close();
     if (popovers.isOpen(inspector)) popovers.close(inspector);
@@ -354,18 +393,33 @@ function Dashboard() {
     <button
       className="soft"
       onClick={() => {
-        setSetupClient(true);
+        if (profile && workPage)
+          setReturnTo({ profile: profile.id, page, template: work.current });
+        setSetupClient(
+          config.dirty ? null : clientChanged ? "recheck" : "configure",
+        );
         navigate("settings");
       }}
     >
-      {en ? "Set up job client" : "配置作业客户端"} <ArrowRight size={15} />
+      {config.dirty
+        ? en
+          ? "Review unsaved connection"
+          : "处理未保存的连接"
+        : clientChanged
+          ? en
+            ? "Recheck client"
+            : "重新检查客户端"
+          : en
+            ? "Set up job client"
+            : "配置作业客户端"}{" "}
+      <ArrowRight size={15} />
     </button>
   );
   function content() {
     if (page === "settings")
       return (
         <div className="settings-grid" data-css-glass="">
-          <Connection config={config}>
+          <Connection config={config} check={latestCheck} source={checkSource}>
             {profile && (
               <a className="more source-link" href="#overview">
                 {t("Open live monitoring")}
@@ -387,12 +441,37 @@ function Dashboard() {
                 url={profile.url}
                 setup={setupClient}
                 active={binding}
-                check={config.check}
+                check={latestCheck}
+                profile={profile.id}
+                onHandled={() => setSetupClient(null)}
+                resume={
+                  returnTo?.profile === profile.id
+                    ? {
+                        title: t(
+                          [...jobTabs, ...resourceTabs].find(
+                            ([route]) => route === returnTo.page,
+                          )?.[1] ?? sections[returnTo.page],
+                        ),
+                        open: () => {
+                          // The previous entry keeps the exact experiment, report and run query.
+                          if (returnTo.page === "jobs")
+                            work.choose(returnTo.template);
+                          history.back();
+                        },
+                      }
+                    : undefined
+                }
                 onSaved={setBinding}
+                onVerified={({ profile, cluster, checked }) =>
+                  setVerified({ profile, cluster, checked })
+                }
               />
             ))}
           <section className="panel config preferences" data-glass=".54">
-            <h2>{t("Appearance")}</h2>
+            <h2>
+              <Palette size={20} aria-hidden="true" />
+              {t("Appearance")}
+            </h2>
             <div className="row">
               {t("Theme")}
               <div
@@ -455,7 +534,12 @@ function Dashboard() {
         </div>
       );
     if (config.loadFailed) return null;
-    if (config.loading || (workPage ? checking : status === "loading"))
+    if (
+      config.loading ||
+      (workPage
+        ? !historyPage && (checking || (binding && status === "loading"))
+        : status === "loading")
+    )
       return (
         <div className="skeleton" role="status" aria-label={t("Loading")}>
           <div />
@@ -487,48 +571,82 @@ function Dashboard() {
         </section>
       );
     if (workPage) {
-      if (binding) {
-        const props = { binding, work, go: navigate };
-        if (page === "data")
-          return (
-            <LiveData
-              binding={binding}
-              start={(template, input) => {
-                work.choose(template, input);
-                navigate("jobs");
-              }}
-            />
-          );
-        if (page === "jobs") return <LiveSetup {...props} />;
+      if (reading.changed) return null;
+      const props = { binding: workClient, work, go: navigate };
+      if (page === "runs")
+        return (
+          <LiveRuns {...props} key={profile.id} observedCluster={identity} />
+        );
+      if (page === "experiments")
+        return (
+          <Experiments
+            key={scope}
+            binding={workClient}
+            observedCluster={identity}
+            draft={workClient ? experimentDraft : undefined}
+            onDraft={setExperimentDraft}
+          />
+        );
+      if (page === "jobs")
+        return (
+          <LiveSetup
+            key={workClient?.checked ?? "preview"}
+            {...props}
+            access={
+              clientChanged ? null : (
+                <>
+                  <p role={clientError ? "alert" : undefined}>
+                    {clientError ||
+                      (en
+                        ? "To add inputs and submit this job, set up a client."
+                        : "配置作业客户端后，即可添加输入并提交作业。")}
+                  </p>
+                  {clientAction}
+                </>
+              )
+            }
+          />
+        );
+      if (workClient) {
         if (page === "metrics")
-          return <HBasePanel key={binding.checked} binding={binding} />;
-        if (page === "experiments")
-          return (
-            <Experiments
-              key={binding.checked}
-              binding={binding}
-              draft={experimentDraft}
-              onDraft={setExperimentDraft}
-            />
-          );
-        return <LiveRuns {...props} observedCluster={identity} />;
+          return <HBasePanel key={workClient.checked} binding={workClient} />;
+        return (
+          <LiveData
+            binding={workClient}
+            start={(template, input) => {
+              work.choose(template, input);
+              navigate("jobs");
+            }}
+          />
+        );
       }
+      if (clientChanged) return null;
       return (
-        <section className="panel studio empty" data-glass=".56">
+        <section className="panel studio empty client-needed" data-glass=".56">
           <h2>
             {clientError
               ? en
                 ? "Could not read client"
                 : "读取客户端失败"
-              : t("Job client required")}
+              : page === "metrics"
+                ? en
+                  ? "HBase metrics"
+                  : "HBase 指标"
+                : en
+                  ? "Manage HDFS files"
+                  : "管理 HDFS 文件"}
           </h2>
-          <p>
+          <p role={clientError ? "alert" : undefined}>
             {clientError ||
-              t(
-                "This connection is read-only. Enable the job client in Settings.",
-              )}
+              (page === "metrics"
+                ? en
+                  ? "Set up a job client first, then connect the HBase REST gateway to sync metrics."
+                  : "先配置作业客户端，再连接 HBase REST 网关，即可同步作业指标。"
+                : en
+                  ? "Set up a job client to browse, upload and manage input versions in your HDFS workspace."
+                  : "配置作业客户端后，即可在 HDFS 工作目录中查看、上传和管理输入文件。")}
           </p>
-          {reading.changed ? recover : clientAction}
+          {clientAction}
         </section>
       );
     }
@@ -560,27 +678,14 @@ function Dashboard() {
     switch (page) {
       case "applications":
         return (
-          <>
-            {!binding && !checking && (
-              <div className="panel studio job-access">
-                <span>
-                  {clientError ||
-                    (en
-                      ? "Monitoring only. Set up a client to upload files, submit jobs and run experiments."
-                      : "当前仅监控。配置作业客户端后可上传文件、提交作业和做实验。")}
-                </span>
-                {clientAction}
-              </div>
-            )}
-            <Applications
-              {...props}
-              filter={filters}
-              set={(next) => {
-                history.replaceState(next, "");
-                setFilters(next);
-              }}
-            />
-          </>
+          <Applications
+            {...props}
+            filter={filters}
+            set={(next) => {
+              history.replaceState(next, "");
+              setFilters(next);
+            }}
+          />
         );
       case "nodes":
         return <Nodes {...props} />;
@@ -597,21 +702,17 @@ function Dashboard() {
       {tide.backdrop && <TideBackdrop dark={dark} />}
       <header>
         <div className="brand">
-          {tideShell ? (
-            <svg
-              viewBox="0 0 36 36"
-              fill="currentColor"
-              width="35"
-              height="35"
-              aria-hidden="true"
-            >
-              <path d="M1 4h8q2 0 3 2l6 10-5 9z" />
-              <path d="M15 31 27 6q1-2 3-2h6L21 32q-1 1-2 1h-5z" />
-              <path opacity=".55" d="M15 4h9l-4.5 9z" />
-            </svg>
-          ) : (
-            logo
-          )}
+          <svg
+            viewBox="0 0 36 36"
+            fill="currentColor"
+            width="35"
+            height="35"
+            aria-hidden="true"
+          >
+            <path d="M1 4h8q2 0 3 2l6 10-5 9z" />
+            <path d="M15 31 27 6q1-2 3-2h6L21 32q-1 1-2 1h-5z" />
+            <path opacity=".55" d="M15 4h9l-4.5 9z" />
+          </svg>
           YarnPilot
         </div>
         <nav
@@ -636,7 +737,7 @@ function Dashboard() {
                 aria-current={section === name ? "page" : "false"}
                 onClick={() => {
                   const target =
-                    (binding && lastTab.current[name]) ??
+                    (profile && lastTab.current[name]) ??
                     (name === "Jobs" && binding ? "jobs" : navTargets[name]);
                   switchTab(section === name ? page : target);
                 }}
@@ -652,18 +753,14 @@ function Dashboard() {
         </nav>
         <div className="actions" data-glass=".08" data-lens="">
           <TideSurface kind="tool" />
-          {tideShell && s && (
+          {profile && !reading.changed && (
             <button
               className="quick-search"
               title={t("Search YARN applications")}
               aria-label={t("Search YARN applications")}
               onClick={() => {
                 if (page !== "applications") navigate("applications");
-                requestAnimationFrame(() =>
-                  document
-                    .querySelector<HTMLInputElement>(".find input")
-                    ?.focus(),
-                );
+                setFindApp(true);
               }}
             >
               <Search size={18} />
@@ -703,31 +800,33 @@ function Dashboard() {
         <div className="heading">
           <div className="heading-copy" data-enter={entry}>
             <h1 key={section}>{title}</h1>
-            {page !== "settings" &&
-              (profile && !reading.changed ? (
-                <ClusterContext
-                  profile={profile}
-                  reading={reading}
-                  binding={binding}
-                  checking={checking}
-                  clientError={clientError}
-                  monitor={!workPage}
-                  history={page === "runs"}
-                  settings={() => navigate("settings")}
-                />
-              ) : (
-                <div className="cluster">
-                  {config.loading
-                    ? t("Reading settings…")
-                    : offline || config.loadFailed
-                      ? t("Service unavailable")
-                      : reading.changed
-                        ? en
-                          ? "Connection changed"
-                          : "连接已变更"
-                        : t("Not connected")}
-                </div>
-              ))}
+            {profile && !reading.changed ? (
+              <ClusterContext
+                profile={profile}
+                reading={reading}
+                binding={binding}
+                checking={checking}
+                clientError={clientError}
+                monitor={page !== "settings" && !workPage}
+                history={page === "runs"}
+                settings={
+                  page === "settings" ? undefined : () => navigate("settings")
+                }
+                check={page === "settings" ? latestCheck : undefined}
+              />
+            ) : page === "settings" && !reading.changed ? null : (
+              <div className="cluster">
+                {config.loading
+                  ? t("Reading settings…")
+                  : offline || config.loadFailed
+                    ? t("Service unavailable")
+                    : reading.changed
+                      ? en
+                        ? "Connection changed"
+                        : "连接已变更"
+                      : t("Not connected")}
+              </div>
+            )}
           </div>
           {tabs.length > 0 && (
             <div
@@ -765,6 +864,28 @@ function Dashboard() {
             {recover}
           </div>
         )}
+        {historyPage &&
+          profile &&
+          !checking &&
+          !binding &&
+          !reading.changed && (
+            <div
+              className="panel studio job-access"
+              role={clientError ? "alert" : undefined}
+            >
+              <span>
+                {clientError ||
+                  (page === "runs"
+                    ? en
+                      ? "View saved runs here. Set up a client to submit new jobs."
+                      : "可查看已有运行记录。提交新作业需配置作业客户端。"
+                    : en
+                      ? "View saved experiments and reports. Set up a client to start experiments."
+                      : "可查看已有实验和报告。运行新实验需配置作业客户端。")}
+              </span>
+              {clientAction}
+            </div>
+          )}
         {workPage && clientChanged && (
           <div role="alert" className="warning row">
             <span>
@@ -776,7 +897,7 @@ function Dashboard() {
           </div>
         )}
         {workPage &&
-          (reading.changed || (binding && !checking && reading.message)) && (
+          (reading.changed || (workClient && !checking && reading.message)) && (
             <div role="alert" className="warning row">
               <span>
                 {reading.changed
@@ -811,7 +932,7 @@ function Dashboard() {
         panel && (
           <DetailView
             {...panel}
-            followRun={binding ? followEvidence : undefined}
+            followRun={profile && !reading.changed ? followEvidence : undefined}
             clusterId={identity}
             go={navigate}
             close={() => popovers.close(dialog)}

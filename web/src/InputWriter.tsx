@@ -22,7 +22,7 @@ export type InputFile = {
   seed: number | null;
   expected?: Record<string, { units: number; invalid: number; cents: number }>;
 };
-function formatHint(kind: Dataset) {
+export function formatHint(kind: Dataset) {
   switch (kind) {
     case "words":
       return l(

@@ -180,8 +180,7 @@ test("窄屏和桌面双语布局", async ({ page }) => {
           await page.evaluate(() => document.body.scrollWidth <= innerWidth),
           width + " " + lang + " " + i,
         ).toBeTruthy();
-        if (i === 4) await expect(page.locator(".cluster")).toHaveCount(0);
-        else {
+        {
           await expect(page.locator(".source-details summary")).toHaveText(
             "测试集群",
           );
@@ -1289,7 +1288,7 @@ test("潮汐滚动后更新折射，临时图层回收，减弱动态效果时�
     .toBe(0);
 });
 
-test("接入向导区分仅监控与作业能力，确认后才能停用", async ({ page }) => {
+test("连接按配置开放能力，在编辑配置中确认后才能停用", async ({ page }) => {
   let removed = 0;
   await page.route("**/api/v1/work/client", (route) => {
     if (route.request().method() !== "DELETE") return route.fallback();
@@ -1306,14 +1305,30 @@ test("接入向导区分仅监控与作业能力，确认后才能停用", async
   await expect(page.locator(".capabilities")).toContainText("未检测到");
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
-  await click("仅监控");
+  await expect(page.getByText(/仅监控|监控与作业管理/)).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "停用作业客户端" }),
+  ).toHaveCount(0);
+  await click("编辑配置");
+  await click("停用作业客户端");
+  await expect(page.locator(".client-confirm")).toContainText(
+    "运行记录和实验报告",
+  );
   await click("取消");
   expect(removed).toBe(0);
-  await click("仅监控");
+  await click("停用作业客户端");
+  await expect(page.locator(".client-confirm")).toContainText("草稿会清空");
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("button", { name: "停用作业客户端" }),
+  ).toBeFocused();
+  expect(removed).toBe(0);
+  await click("停用作业客户端");
   await click("确认停用");
   await expect(page.locator(".work-client form")).toHaveCount(0);
   expect(removed).toBe(1);
-  await click("监控与作业管理");
+  await expect(page.locator(".work-client .badge")).toHaveText("未配置");
+  await click("配置作业客户端");
   await expect(page.locator(".work-client form")).toBeVisible();
   expect(
     await page.evaluate(

@@ -31,9 +31,6 @@ const zh = {
   "Save the ResourceManager URL in Settings to monitor your cluster.":
     "在设置中保存 ResourceManager 地址即可监控集群。上传数据和运行实验还需启用作业客户端。",
   "Configure connection": "配置连接",
-  "Job client required": "请先启用作业客户端",
-  "This connection is read-only. Enable the job client in Settings.":
-    "当前连接仅支持只读监控。请在设置中检查并启用作业客户端。",
   "Word count": "通用词频统计",
   "Search terms": "电商搜索热词",
   "Access logs": "访问日志分析",

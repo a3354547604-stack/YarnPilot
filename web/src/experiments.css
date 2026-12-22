@@ -14,6 +14,10 @@
 }
 .experiment-context strong {
   color: var(--ink);
+  font-size: inherit;
+  line-height: inherit;
+  letter-spacing: normal;
+  font-weight: 600;
 }
 .experiment-context summary {
   color: var(--key);

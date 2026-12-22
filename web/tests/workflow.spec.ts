@@ -57,7 +57,7 @@ async function setup(page: Page) {
   return { files, writes };
 }
 
-test("读取失败、仅监控和客户端已启用分别引导，不会自动写入", async ({
+test("读取失败和未配置分别引导，查看应用不会要求配置客户端", async ({
   page,
 }) => {
   const { writes } = await setup(page);
@@ -72,13 +72,12 @@ test("读取失败、仅监控和客户端已启用分别引导，不会自动�
   retry = true;
   await button(page, "重新读取客户端").click();
   await button(page, "配置作业客户端").click();
-  await expect(button(page, "监控与作业管理")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await expect(page.locator(".work-client form")).toBeVisible();
   await expect(button(page, "检查并启用")).toBeVisible();
   await button(page, "作业中心").click();
-  await expect(page.locator(".job-access")).toContainText("当前仅监控");
+  await expect(page).toHaveURL(origin + "#applications");
+  await expect(page.locator(".job-access")).toHaveCount(0);
+  await expect(button(page, "运行记录")).toBeVisible();
   expect(writes).toEqual([]);
 });
 
@@ -104,6 +103,7 @@ test("重新启用客户端后丢弃旧作业和实验草稿", async ({ page }) 
   await button(page, "新建实验").click();
   await page.getByLabel("实验名称").fill("待重新确认");
   await button(page, "设置").click();
+  await button(page, "编辑配置").click();
   await page.locator('.work-client input[name="root"]').fill("/new");
   const response = page.waitForResponse(
     (r) => r.request().method() === "PUT" && r.url().endsWith("/work/client"),
@@ -470,9 +470,24 @@ test("当前集群 ID 变化后保留快照和应用编号，不引导访问另�
   );
   await expect(page.locator(".run-source a")).toHaveCount(0);
   await expect(button(page, "沿用参数新建作业")).toHaveCount(0);
-  await button(page, "配置作业客户端").click();
-  await expect(button(page, "检查并启用")).toBeVisible();
-  expect(writes).toEqual([]);
+  await page.route("**/work/client/check", (r) =>
+    r.fulfill({
+      json: {
+        ...binding,
+        profile: "test",
+        checked: new Date().toISOString(),
+        ready: true,
+        info: {},
+        cluster: "87654321",
+      },
+    }),
+  );
+  await button(page, "重新检查客户端").click();
+  await expect(button(page, "确认启用")).toBeVisible();
+  await expect(page.locator(".client-change code")).toHaveText(
+    "12345678 → 87654321",
+  );
+  expect(writes).toEqual(["check"]);
 });
 
 test("从历史作业复用参数前确认覆盖，取消保留原草稿，替换也不提交", async ({

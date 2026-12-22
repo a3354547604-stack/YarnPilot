@@ -1,3 +1,7 @@
+html {
+  /* Reserve native scrollbars only where the browser uses them. */
+  overflow-y: scroll;
+}
 .heading-copy {
   max-width: 100%;
 }
@@ -17,8 +21,8 @@
 }
 .source-details {
   position: relative;
-  min-width: 0;
-  max-width: 100%;
+  flex: none;
+  max-width: 268px;
 }
 .source-details summary,
 .monitor-readout,
@@ -53,7 +57,7 @@
   text-overflow: ellipsis;
   overflow: hidden;
   white-space: nowrap;
-  max-width: 28ch;
+  min-width: 0;
 }
 .source-details[open] summary svg:last-child {
   rotate: 180deg;
@@ -105,7 +109,8 @@
   top: calc(100% + 8px);
   left: 0;
   width: min(370px, 89vw);
-  max-height: max(160px, calc(100dvh - 242px));
+  max-height: clamp(156px, calc(100dvh - 255px), 440px);
+  overscroll-behavior: contain;
   overflow: auto;
   padding: 17px;
   border-radius: 23px;
@@ -128,6 +133,8 @@
 .context-title strong {
   font-size: 15px;
   font-weight: 640;
+  letter-spacing: normal;
+  line-height: 1.4;
 }
 .live-meta dl {
   display: grid;
@@ -162,9 +169,34 @@
 .context-links > :hover {
   background: var(--track);
 }
-@media (max-width: 700px) {
+@media (min-width: 980px) and (max-width: 1180px) {
+  .source-details {
+    max-width: min(268px, 19vw);
+  }
+  .cluster .timestamp span {
+    display: none;
+  }
+}
+@media (max-width: 979px) {
+  .heading {
+    flex-wrap: wrap;
+  }
   .heading-copy {
     width: 100%;
+  }
+  .heading .segments.sub-pages {
+    width: 100%;
+  }
+  .heading .segments.sub-pages button {
+    flex: 1;
+  }
+  .source-details .live-meta {
+    max-height: clamp(155px, calc(100dvh - 300px), 440px);
+  }
+}
+@media (max-width: 700px) {
+  .source-details {
+    max-width: min(268px, 50vw);
   }
   .heading .cluster {
     font-size: 12px;
@@ -180,6 +212,17 @@
   }
   .cluster .timestamp span {
     display: none;
+  }
+}
+@media (max-width: 540px) {
+  .cluster .timestamp {
+    display: none;
+  }
+  .source-details {
+    max-width: min(60vw, 268px);
+  }
+  :lang(en) .source-details {
+    max-width: min(268px, calc(92vw - 160px));
   }
 }
 @media (max-width: 390px) {

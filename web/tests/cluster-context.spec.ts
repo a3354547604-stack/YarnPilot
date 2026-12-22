@@ -6,7 +6,9 @@ test.beforeEach(async ({ page }) => {
   await serveMonitor(page, resolve("dist/index.html"));
 });
 
-test("切换子页保留标题和集群入口，设置只显示一次连接信息", async ({ page }) => {
+test("切换子页保留标题和集群入口，设置页不重复提供管理入口", async ({
+  page,
+}) => {
   await page.goto(entry + "#applications");
   const heading = page.locator(".heading");
   await expect(heading.locator(".signal:visible")).toHaveText("监控正常");
@@ -32,7 +34,15 @@ test("切换子页保留标题和集群入口，设置只显示一次连接信�
   await source.click();
   await page.getByRole("button", { name: "管理连接" }).click();
   await expect(page).toHaveURL(entry + "#settings");
-  await expect(heading.locator(".cluster")).toHaveCount(0);
+  await expect(heading.locator(".source-details summary")).toHaveText(
+    "测试集群",
+  );
+  expect(await original!.evaluate((e) => e.isConnected)).toBe(true);
+  await source.click();
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole("button", { name: "管理连接" })).toHaveCount(0);
+  await expect(panel.locator(".signal")).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await expect(page.locator(".connection")).toBeVisible();
 });
 
@@ -154,6 +164,32 @@ test("移动端三张监控列表可以完整阅读，不用横向滚动", async
       list.locator("tbody tr").first().locator("td").last(),
     ).toBeVisible();
   }
+});
+
+test("英文状态不会在单词中间断行，集群标题不沿用大号指标数字的字距", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(entry + "#applications");
+  await page.getByRole("button", { name: "English", exact: true }).click();
+  await expect(
+    page.locator(".listing .badge").filter({ hasText: "Succeeded" }).first(),
+  ).toBeVisible();
+  const wraps = await page.locator(".listing .badge").evaluateAll((items) =>
+    items
+      .filter((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length > 1;
+      })
+      .map((el) => el.textContent),
+  );
+  expect(wraps).toEqual([]);
+  await page.locator(".source-details summary").click();
+  await expect(page.locator(".context-title strong")).toHaveCSS(
+    "letter-spacing",
+    "normal",
+  );
 });
 
 test("动画开启时快速往返不更换页头，展开连接卡可中途收起再打开", async ({

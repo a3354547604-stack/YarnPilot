@@ -14,7 +14,8 @@ type Props = {
   clientError: string;
   monitor: boolean;
   history: boolean;
-  settings: () => void;
+  settings?: () => void;
+  check?: Config["check"];
 };
 
 function monitoring(reading: Reading) {
@@ -52,10 +53,12 @@ export function ClusterContext({
   monitor,
   history,
   settings,
+  check,
 }: Props) {
   const { sample, message } = reading;
   const [tone, status] = monitoring(reading);
-  const changed = binding && sample && sample.clusterId !== binding.cluster;
+  const clusterId = check?.clusterId ?? sample?.clusterId;
+  const changed = binding && clusterId && clusterId !== binding.cluster;
   const client = checking
     ? t("Loading")
     : clientError
@@ -78,21 +81,27 @@ export function ClusterContext({
         <div className="live-meta">
           <div className="context-title">
             <strong>{profile.name}</strong>
-            <span className="signal" data-tone={tone}>
-              {status}
-            </span>
+            {settings && (
+              <span className="signal" data-tone={tone}>
+                {status}
+              </span>
+            )}
           </div>
           <dl>
             <dt>ResourceManager</dt>
             <dd>{profile.url}</dd>
-            {sample && (
+            {clusterId && (
               <>
                 <dt>{l("集群 ID", "Cluster ID")}</dt>
                 <dd>
-                  <code>{sample.clusterId}</code>
+                  <code>{clusterId}</code>
                 </dd>
-                <dt>{t("Last sample")}</dt>
-                <dd>{exact(sample.sampledAt)}</dd>
+                {sample && sample.clusterId === clusterId && (
+                  <>
+                    <dt>{t("Last sample")}</dt>
+                    <dd>{exact(sample.sampledAt)}</dd>
+                  </>
+                )}
               </>
             )}
           </dl>
@@ -101,7 +110,7 @@ export function ClusterContext({
             <dd>{client}</dd>
             {binding && !changed && (
               <>
-                <dt>{l("上次检查", "Last check")}</dt>
+                <dt>{l("启用时间", "Enabled at")}</dt>
                 <dd>{exact(binding.checked)}</dd>
                 {binding.info?.hadoop && (
                   <>
@@ -118,10 +127,12 @@ export function ClusterContext({
             )}
           </dl>
           <div className="context-links">
-            <button type="button" onClick={settings}>
-              <Settings2 size={15} />
-              {l("管理连接", "Manage connection")}
-            </button>
+            {settings && (
+              <button type="button" onClick={settings}>
+                <Settings2 size={15} />
+                {l("管理连接", "Manage connection")}
+              </button>
+            )}
             <a
               href={profile.url + "/cluster/cluster"}
               target="_blank"

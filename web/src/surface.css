@@ -113,6 +113,10 @@ body:has(#inspector:not([hidden])) #tune {
   color: var(--key);
 }
 .heading { margin: 30px 0 20px; gap: 16px; align-items: center; }
+/* Canvas buffers are resized on the next frame. Keep the previous bitmap
+   inside its own track during a resize, including on the Alpine theme. */
+#plot { min-width: 0; overflow: clip; }
+:is(header nav, .heading .segments, .chart .segments) > canvas.lens { max-width: 100%; }
 .heading-copy { min-width: 0; }
 .heading .segments.sub-pages {
   margin: 0;

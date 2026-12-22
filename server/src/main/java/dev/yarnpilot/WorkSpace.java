@@ -77,16 +77,30 @@ final class WorkSpace {
     }
 
     @PutMapping("/client")
-    synchronized Binding save(@RequestBody Target target) {
+    synchronized Binding save(@RequestBody Target target,
+            @RequestHeader(value="X-YarnPilot-Profile", required=false) String expectedProfile,
+            @RequestHeader(value="X-YarnPilot-Cluster", required=false) String expectedCluster,
+            @RequestHeader(value=Datasets.CLIENT_HEADER, required=false) String checked) {
+        // The probe can take tens of seconds. Check the displayed configuration
+        // before contacting the client and again under the store lock.
+        verifySelection(expectedProfile,checked);
         Binding binding = test(target);
+        check(expectedCluster == null || expectedCluster.equals(binding.cluster()), "SOURCE_CHANGED");
         check(binding.ready(), "NOT_READY");
         verify(binding);
         synchronized(store) {
+            verifySelection(expectedProfile,checked);
             check(profile().id().equals(binding.profile()), "SOURCE_CHANGED");
             store.requireWorkspaceIdle(binding.profile());
             store.save("binding", "active", binding);
         }
         return binding;
+    }
+
+    private void verifySelection(String expectedProfile, String checked) {
+        if (expectedProfile == null && checked == null) return;
+        check(expectedProfile == null || expectedProfile.equals(profile().id()), "SOURCE_CHANGED");
+        check(Objects.equals(checked, client().map(b -> b.checked().toString()).orElse(null)), "SOURCE_CHANGED");
     }
 }
 

@@ -385,18 +385,22 @@ function PeakValue({ peak }: { peak: Peak }) {
 function Resources({
   rounds,
   item,
+  canReadArchive,
 }: {
   rounds: RoundResult[];
   item: Experiment;
+  canReadArchive: boolean;
 }) {
   return (
     <section className="an-resources">
       <div className="an-row">
         <h3>{l("资源观测峰值", "Observed peaks")}</h3>
-        <a href={"?archive=" + item.id + "#metrics"}>
-          {l("核对 HBase 指标", "Check HBase")}
-          <ArrowUpRight size={14} />
-        </a>
+        {canReadArchive && (
+          <a href={"?archive=" + item.id + "#metrics"}>
+            {l("核对 HBase 指标", "Check HBase")}
+            <ArrowUpRight size={14} />
+          </a>
+        )}
       </div>
       <div
         className="exp-load-grid"
@@ -509,10 +513,12 @@ export function ExperimentAnalysis({
   item,
   history,
   replay,
+  canReadArchive,
 }: {
   item: Experiment;
   history: Experiment[];
   replay: () => void;
+  canReadArchive: boolean;
 }) {
   const [data, setData] = useState<Report>();
   const [group, setGroup] = useState(item.spec.repeats > 1 ? -1 : 0);
@@ -622,7 +628,7 @@ export function ExperimentAnalysis({
           </small>
         </section>
       )}
-      <Resources rounds={rounds} item={item} />
+      <Resources rounds={rounds} item={item} canReadArchive={canReadArchive} />
       <EvidenceList data={data} group={comparable ? group : -1} />
       <button className="soft" onClick={replay}>
         <History size={15} />

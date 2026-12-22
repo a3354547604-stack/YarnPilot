@@ -1,6 +1,6 @@
 {
   "name": "yarnpilot-web",
-  "version": "0.5.1-alpha.4",
+  "version": "0.5.1-alpha.5",
   "private": true,
   "type": "module",
   "scripts": {

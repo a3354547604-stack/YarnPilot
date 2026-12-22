@@ -94,15 +94,39 @@ class JobsTest {
         assertEquals("RUN_ACTIVE",assertThrows(WorkError.class,()->controller.save(other)).getMessage());
         assertEquals("RUN_ACTIVE",assertThrows(WorkError.class,controller::clear).getMessage());
         doReturn(binding).when(space).test(target);
-        assertEquals("RUN_ACTIVE",assertThrows(WorkError.class,()->space.save(target)).getMessage());
+        assertEquals("RUN_ACTIVE",assertThrows(WorkError.class,()->space.save(target,null,null,null)).getMessage());
         assertEquals(original,controller.current().connection());
         verify(settings,never()).clear();
         verify(settings,never()).save(any(Settings.Draft.class));
         controller.save(new Settings.Draft("renamed",url));
         jobs.stop(id);
-        space.save(target);
+        space.save(target,null,null,null);
         controller.clear();
         assertNull(controller.current().connection());
+    }
+
+    @Test void enablingRequiresTheReviewedClusterAndCurrentClientVersion() {
+        doReturn(binding).when(space).test(target);
+        var version=binding.checked().toString();
+        for (var expected : List.of(
+                new String[]{"other","1234",version},
+                new String[]{"profile","9876",version},
+                new String[]{"profile","1234",null},
+                new String[]{"profile","1234","stale"})) {
+            var error=assertThrows(WorkError.class,()->space.save(target,expected[0],expected[1],expected[2]));
+            assertEquals("SOURCE_CHANGED",error.getMessage());
+            assertEquals(binding,space.client().orElseThrow());
+        }
+        assertEquals(binding,space.save(target,"profile","1234",version));
+        store.disableClient(binding.profile());
+        assertEquals(binding,space.save(target,"profile","1234",null));
+    }
+
+    @Test void disablingDuringClientProbeCannotBeOverwrittenByLateSave() {
+        doAnswer(call->{store.disableClient(binding.profile());return binding;}).when(space).test(target);
+        assertEquals("SOURCE_CHANGED",assertThrows(WorkError.class,()->
+            space.save(target,"profile","1234",binding.checked().toString())).getMessage());
+        assertTrue(space.client().isEmpty());
     }
 
     @Test void bindingCannotBeReplacedBetweenReviewCheckAndEnqueue() {

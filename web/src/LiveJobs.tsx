@@ -16,7 +16,13 @@ import {
   Plus,
 } from "lucide-react";
 import { templates, templateIds, type Template } from "./templates";
-import { AddInput, countLabel, type InputFile } from "./InputWriter";
+import {
+  AddInput,
+  countLabel,
+  formatHint,
+  formatLabel,
+  type InputFile,
+} from "./InputWriter";
 import {
   useVisibleChoice,
   api,
@@ -66,7 +72,7 @@ type Run = {
 };
 type Actions = {
   go: (page: "jobs" | "data" | "runs") => void;
-  binding: Binding;
+  binding: Binding | null;
   work: ReturnType<typeof useJobs>;
 };
 export function useJobs(scope: string) {
@@ -131,10 +137,41 @@ const locationName = (b: Binding) =>
 function format(d: InputFile) {
   return d.name + " · v" + d.version + " · " + d.rows + " " + l("行", "rows");
 }
+function outputHint(template: Template) {
+  switch (template) {
+    case "wordcount":
+      return l("统计每个单词出现的次数。", "Count occurrences of each word.");
+    case "keywords":
+      return l(
+        "将英文转为小写，统计每个搜索词出现的次数。",
+        "Lowercase and count each search term.",
+      );
+    case "access":
+      return l(
+        "按 HTTP 状态码统计请求数。",
+        "Count requests by HTTP status code.",
+      );
+    case "sales":
+      return l(
+        "按商品品类汇总订单数和销售额（分）。",
+        "Group order counts and sales in cents by category.",
+      );
+    case "daily":
+      return l(
+        "按日期汇总订单数和销售额（分）。需要安装 Hive CLI。",
+        "Group order counts and sales in cents by date. Requires Hive CLI.",
+      );
+  }
+}
 function time(value: string | number) {
   return new Date(value).toLocaleString("sv-SE", { hour12: false });
 }
-export function LiveSetup({ binding, work, go }: Actions) {
+export function LiveSetup({
+  binding,
+  work,
+  go,
+  access,
+}: Actions & { access: React.ReactNode }) {
   const [files, setFiles] = useState<InputFile[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(true);
@@ -153,7 +190,7 @@ export function LiveSetup({ binding, work, go }: Actions) {
   };
   const list = useVisibleChoice(draft.template + files.length);
   const item = templates[draft.template];
-  const unavailable = missingHive(binding, draft.template);
+  const unavailable = !!binding && missingHive(binding, draft.template);
   const compatible = files.filter((d) => d.kind === item.input);
   const file =
     compatible.find((f) => f.id === draft.input) ??
@@ -166,6 +203,7 @@ export function LiveSetup({ binding, work, go }: Actions) {
     };
   }, []);
   useEffect(() => {
+    if (!binding) return;
     setBusy(true);
     fail("");
     api<InputFile[]>("/data")
@@ -175,7 +213,7 @@ export function LiveSetup({ binding, work, go }: Actions) {
       })
       .catch((e) => fail(problem(e)))
       .finally(() => setBusy(false));
-  }, [attempt]);
+  }, [attempt, binding]);
   // Pin the default input before the form accepts edits. A deferred update
   // with an earlier draft could otherwise replace the first keystrokes.
   useLayoutEffect(() => {
@@ -188,7 +226,14 @@ export function LiveSetup({ binding, work, go }: Actions) {
     setReview(null);
   }
   async function submit() {
-    if (!file || unavailable || busy || !validQueue || !draft.name.trim())
+    if (
+      !binding ||
+      !file ||
+      unavailable ||
+      busy ||
+      !validQueue ||
+      !draft.name.trim()
+    )
       return;
     fail("");
     setBusy(true);
@@ -227,7 +272,7 @@ export function LiveSetup({ binding, work, go }: Actions) {
             <button
               key={id}
               aria-pressed={draft.template === id}
-              disabled={busy || !loaded}
+              disabled={!!binding && (busy || !loaded)}
               onClick={() => {
                 if (draft.template === id) return;
                 setReview(null);
@@ -243,199 +288,225 @@ export function LiveSetup({ binding, work, go }: Actions) {
                 <b>{t(templates[id].label)}</b>
                 <small>
                   {templates[id].engine} ·{" "}
-                  {missingHive(binding, id)
-                    ? l("未检测到 Hive CLI", "Hive CLI not found")
-                    : loaded
-                      ? files.filter((f) => f.kind === templates[id].input)
-                          .length + l(" 份输入", " inputs")
-                      : busy
-                        ? t("Loading")
-                        : "—"}
+                  {!binding
+                    ? formatLabel(templates[id].input)
+                    : missingHive(binding, id)
+                      ? l("未检测到 Hive CLI", "Hive CLI not found")
+                      : loaded
+                        ? files.filter((f) => f.kind === templates[id].input)
+                            .length + l(" 份输入", " inputs")
+                        : busy
+                          ? t("Loading")
+                          : "—"}
                 </small>
               </span>
               <ChevronRight size={15} />
             </button>
           ))}
         </div>
-        <details className="work-location">
-          <summary>{locationName(binding)}</summary>
-          <code>
-            {binding.fs}
-            {binding.target.root}
-          </code>
-        </details>
-      </section>
-      <section className="panel studio" data-glass=".61">
-        <div className="row">
-          <h2>{review ? t("Review settings") : t("New job")}</h2>
-          <small>{item.engine}</small>
-        </div>
-        <p>
-          {review
-            ? l(
-                "这将向真实集群提交作业，占用队列资源。",
-                "This runs on the live cluster and uses queue resources.",
-              )
-            : l(
-                "先核对参数和输入，确认后才会提交到 YARN。",
-                "Review the settings and input before submitting to YARN.",
-              )}
-        </p>
-        {unavailable && (
-          <p role="alert">
-            {l(
-              "此模板需要 Hive CLI。请在客户端安装 Hive 后重新检查并启用，或选择 MapReduce 模板。",
-              "Install Hive CLI and verify the client again, or choose a MapReduce template.",
-            )}
-          </p>
+        {binding && (
+          <details className="work-location">
+            <summary>{locationName(binding)}</summary>
+            <code>
+              {binding.fs}
+              {binding.target.root}
+            </code>
+          </details>
         )}
-        {review ? (
-          <div className="review">
-            {fields([
-              [t("Job name"), review.draft.name],
-              [t("Templates"), t(item.label)],
-              [l("执行端", "Client"), locationName(review.binding)],
-              [l("集群 ID", "Cluster ID"), review.binding.cluster],
-              [t("Queue"), review.draft.queue],
-              [t("Input version"), format(review.data)],
-              ["SHA-256", review.data.sha],
-              [l("输出目录", "Output"), review.output],
-              [
-                countLabel(draft.template) +
-                  l(" / 跳过行数", " / rejected rows"),
-                review.expected.units + " / " + review.expected.invalid,
-              ],
-            ])}
-            <div className="footer">
-              <button className="more" onClick={() => edit({})} disabled={busy}>
-                {t("Edit settings")}
-              </button>
-              <button className="primary" onClick={submit} disabled={busy}>
-                <Play size={16} />
-                {expired
-                  ? l("重新核对作业", "Review again")
-                  : l("确认提交到 YARN", "Submit to YARN")}
-              </button>
-            </div>
+      </section>
+      {!binding ? (
+        <section className="panel studio template-preview" data-glass=".61">
+          <div className="row">
+            <h2>{t(item.label)}</h2>
+            <small>{item.engine}</small>
           </div>
-        ) : (
-          <>
-            <div className="studio-controls">
-              <label>
-                {t("Job name")}
-                <input
-                  maxLength={64}
-                  value={draft.name}
-                  disabled={busy}
-                  onChange={(e) => edit({ name: e.target.value })}
-                />
-              </label>
-              <label>
-                {t("Queue")}
-                <input
-                  maxLength={64}
-                  value={draft.queue}
-                  aria-invalid={!validQueue}
-                  disabled={busy}
-                  onChange={(e) => edit({ queue: e.target.value })}
-                />
-              </label>
-            </div>
-            {!draft.name.trim() && (
-              <p role="alert">{l("请输入作业名称。", "Enter a job name.")}</p>
-            )}
-            {!validQueue && <p role="alert">{problem(Error("BAD_QUEUE"))}</p>}
-            <div className="studio-controls vertical">
-              <div className="row input-heading">
-                <label htmlFor="job-input-version">{t("Input version")}</label>
+          <h3>
+            {l("输入格式", "Input format")} · {formatLabel(item.input)}
+          </h3>
+          <p>{formatHint(item.input)}</p>
+          <h3>{l("统计结果", "Output")}</h3>
+          <p>{outputHint(draft.template)}</p>
+          {access}
+        </section>
+      ) : (
+        <section className="panel studio" data-glass=".61">
+          <div className="row">
+            <h2>{review ? t("Review settings") : t("New job")}</h2>
+            <small>{item.engine}</small>
+          </div>
+          <p>
+            {review
+              ? l(
+                  "这将向真实集群提交作业，占用队列资源。",
+                  "This runs on the live cluster and uses queue resources.",
+                )
+              : l(
+                  "先核对参数和输入，确认后才会提交到 YARN。",
+                  "Review the settings and input before submitting to YARN.",
+                )}
+          </p>
+          {unavailable && (
+            <p role="alert">
+              {l(
+                "此模板需要 Hive CLI。请在客户端安装 Hive 后重新检查并启用，或选择 MapReduce 模板。",
+                "Install Hive CLI and verify the client again, or choose a MapReduce template.",
+              )}
+            </p>
+          )}
+          {review ? (
+            <div className="review">
+              {fields([
+                [t("Job name"), review.draft.name],
+                [t("Templates"), t(item.label)],
+                [l("执行端", "Client"), locationName(review.binding)],
+                [l("集群 ID", "Cluster ID"), review.binding.cluster],
+                [t("Queue"), review.draft.queue],
+                [t("Input version"), format(review.data)],
+                ["SHA-256", review.data.sha],
+                [l("输出目录", "Output"), review.output],
+                [
+                  countLabel(draft.template) +
+                    l(" / 跳过行数", " / rejected rows"),
+                  review.expected.units + " / " + review.expected.invalid,
+                ],
+              ])}
+              <div className="footer">
                 <button
                   className="more"
-                  onClick={() => add(true)}
-                  disabled={busy || !loaded}
-                  aria-haspopup="dialog"
+                  onClick={() => edit({})}
+                  disabled={busy}
                 >
-                  <Plus size={15} />
-                  {l("添加输入", "Add input")}
+                  {t("Edit settings")}
+                </button>
+                <button className="primary" onClick={submit} disabled={busy}>
+                  <Play size={16} />
+                  {expired
+                    ? l("重新核对作业", "Review again")
+                    : l("确认提交到 YARN", "Submit to YARN")}
                 </button>
               </div>
-              <GlassSelect
-                id="job-input-version"
-                value={file?.id ?? ""}
-                disabled={busy || !compatible.length}
-                onChange={(input) => edit({ input })}
-                placeholder={
-                  !loaded && busy
-                    ? t("Loading")
-                    : !loaded
-                      ? l("读取失败", "Load failed")
-                      : !compatible.length
-                        ? l("暂无兼容版本", "No compatible inputs")
-                        : l("选择兼容版本", "Choose an input")
-                }
-                options={compatible.map((f) => ({
-                  value: f.id,
-                  label: format(f),
-                }))}
-              />
             </div>
-            {file ? (
-              <details className="input-check">
-                <summary>
-                  {l("查看输入校验值", "Input checksum")} · SHA-256
-                </summary>
-                <code>{file.sha}</code>
-              </details>
-            ) : (
-              !busy &&
-              !error && (
-                <p role="status">
-                  {draft.input
-                    ? l(
-                        "原输入已不可用，请重新选择或添加输入。",
-                        "The previous input is unavailable. Select or add a version.",
-                      )
-                    : l(
-                        "点击「添加输入」即可为当前模板上传文件。",
-                        "Use Add input to upload a file for this template.",
-                      )}
-                </p>
-              )
-            )}
-            <div className="footer">
-              <small>
-                {l(
-                  "确认前检查权限、文件摘要和输出路径",
-                  "Checks access, input digest and output path",
-                )}
-              </small>
-              <button
-                className="primary"
-                disabled={
-                  !file ||
-                  unavailable ||
-                  busy ||
-                  !draft.name.trim() ||
-                  !validQueue
-                }
-                onClick={submit}
-              >
-                {t("Review job")}
-                <ArrowRight size={16} />
-              </button>
-            </div>
-          </>
-        )}
-        {busy && (
-          <p role="status">{l("正在访问集群…", "Contacting cluster…")}</p>
-        )}
-        {error && <p role="alert">{error}</p>}
-        {!loaded && !busy && (
-          <button className="soft" onClick={() => retry(attempt + 1)}>
-            {l("重新读取输入", "Retry inputs")}
-          </button>
-        )}
-      </section>
-      {adding && (
+          ) : (
+            <>
+              <div className="studio-controls">
+                <label>
+                  {t("Job name")}
+                  <input
+                    maxLength={64}
+                    value={draft.name}
+                    disabled={busy}
+                    onChange={(e) => edit({ name: e.target.value })}
+                  />
+                </label>
+                <label>
+                  {t("Queue")}
+                  <input
+                    maxLength={64}
+                    value={draft.queue}
+                    aria-invalid={!validQueue}
+                    disabled={busy}
+                    onChange={(e) => edit({ queue: e.target.value })}
+                  />
+                </label>
+              </div>
+              {!draft.name.trim() && (
+                <p role="alert">{l("请输入作业名称。", "Enter a job name.")}</p>
+              )}
+              {!validQueue && <p role="alert">{problem(Error("BAD_QUEUE"))}</p>}
+              <div className="studio-controls vertical">
+                <div className="row input-heading">
+                  <label htmlFor="job-input-version">
+                    {t("Input version")}
+                  </label>
+                  <button
+                    className="more"
+                    onClick={() => add(true)}
+                    disabled={busy || !loaded}
+                    aria-haspopup="dialog"
+                  >
+                    <Plus size={15} />
+                    {l("添加输入", "Add input")}
+                  </button>
+                </div>
+                <GlassSelect
+                  id="job-input-version"
+                  value={file?.id ?? ""}
+                  disabled={busy || !compatible.length}
+                  onChange={(input) => edit({ input })}
+                  placeholder={
+                    !loaded && busy
+                      ? t("Loading")
+                      : !loaded
+                        ? l("读取失败", "Load failed")
+                        : !compatible.length
+                          ? l("暂无兼容版本", "No compatible inputs")
+                          : l("选择兼容版本", "Choose an input")
+                  }
+                  options={compatible.map((f) => ({
+                    value: f.id,
+                    label: format(f),
+                  }))}
+                />
+              </div>
+              {file ? (
+                <details className="input-check">
+                  <summary>
+                    {l("查看输入校验值", "Input checksum")} · SHA-256
+                  </summary>
+                  <code>{file.sha}</code>
+                </details>
+              ) : (
+                !busy &&
+                !error && (
+                  <p role="status">
+                    {draft.input
+                      ? l(
+                          "原输入已不可用，请重新选择或添加输入。",
+                          "The previous input is unavailable. Select or add a version.",
+                        )
+                      : l(
+                          "点击「添加输入」即可为当前模板上传文件。",
+                          "Use Add input to upload a file for this template.",
+                        )}
+                  </p>
+                )
+              )}
+              <div className="footer">
+                <small>
+                  {l(
+                    "确认前检查权限、文件摘要和输出路径",
+                    "Checks access, input digest and output path",
+                  )}
+                </small>
+                <button
+                  className="primary"
+                  disabled={
+                    !file ||
+                    unavailable ||
+                    busy ||
+                    !draft.name.trim() ||
+                    !validQueue
+                  }
+                  onClick={submit}
+                >
+                  {t("Review job")}
+                  <ArrowRight size={16} />
+                </button>
+              </div>
+            </>
+          )}
+          {busy && (
+            <p role="status">{l("正在访问集群…", "Contacting cluster…")}</p>
+          )}
+          {error && <p role="alert">{error}</p>}
+          {!loaded && !busy && (
+            <button className="soft" onClick={() => retry(attempt + 1)}>
+              {l("重新读取输入", "Retry inputs")}
+            </button>
+          )}
+        </section>
+      )}
+      {binding && adding && (
         <AddInput
           template={draft.template}
           binding={binding}
@@ -725,11 +796,12 @@ export function LiveRuns({
     return (
       <section className="panel studio empty" data-glass=".61">
         <h2>{l("暂无运行记录", "No jobs yet")}</h2>
-        <p />
-        <button className="primary" onClick={() => go("jobs")}>
-          {t("New job")}
-          <ArrowRight size={15} />
-        </button>
+        {binding && (
+          <button className="primary" onClick={() => go("jobs")}>
+            {t("New job")}
+            <ArrowRight size={15} />
+          </button>
+        )}
       </section>
     );
   return (
@@ -839,7 +911,8 @@ export function LiveRuns({
         <RunDetails
           key={run.plan.id}
           run={run}
-          cluster={observedCluster ?? binding.cluster}
+          cluster={observedCluster ?? binding?.cluster ?? null}
+          readOnly={!binding}
           runs={runs}
           work={work}
           go={go}
@@ -926,6 +999,7 @@ function RunDiagnosis({ run }: { run: Run }) {
 
 function RunDetails({
   cluster,
+  readOnly,
   run,
   runs,
   work,
@@ -934,7 +1008,8 @@ function RunDetails({
   error,
   reload,
 }: Omit<Actions, "binding"> & {
-  cluster: string;
+  cluster: string | null;
+  readOnly: boolean;
   run: Run;
   runs: Run[];
   onCompare: (id: string) => void;
@@ -946,7 +1021,7 @@ function RunDetails({
   const [sending, setSending] = useState(false);
   const [stopError, fail] = useState("");
   const { plan } = run;
-  const oldCluster = plan.binding.cluster !== cluster;
+  const oldCluster = !!cluster && plan.binding.cluster !== cluster;
   function copyDraft() {
     work.setDraft(plan.draft);
     go("jobs");
@@ -996,7 +1071,9 @@ function RunDetails({
         <br />
         {time(run.submitted)} {run.ended && " → " + time(run.ended)}
       </p>
-      {run.origin && <ParentLink origin={run.origin} active={!run.ended} />}
+      {run.origin && (
+        <ParentLink origin={run.origin} active={!readOnly && !run.ended} />
+      )}
       {oldCluster && (
         <p className="history-note">
           {l(
@@ -1005,80 +1082,85 @@ function RunDetails({
           )}
         </p>
       )}
-      <div className="row run-actions">
-        {run.ended ? (
-          !oldCluster &&
-          !run.origin &&
-          (confirmCopy ? (
+      {!readOnly && !oldCluster && (
+        <div className="row run-actions">
+          {run.ended ? (
+            !run.origin &&
+            (confirmCopy ? (
+              <>
+                <small>
+                  {l(
+                    "此模板已有不同的草稿。替换后仍需核对并确认提交。",
+                    "This template has a different draft. You will still need to review and confirm submission.",
+                  )}
+                </small>
+                <button className="soft" onClick={() => setConfirmCopy(false)}>
+                  {l("保留原草稿", "Keep current draft")}
+                </button>
+                <button className="primary" onClick={copyDraft}>
+                  {l("替换草稿", "Replace draft")}
+                </button>
+              </>
+            ) : (
+              <button
+                className="primary"
+                onClick={() => {
+                  if (work.wouldReplace(plan.draft)) setConfirmCopy(true);
+                  else copyDraft();
+                }}
+              >
+                <RotateCcw size={15} />
+                {l("沿用参数新建作业", "New job with these settings")}
+              </button>
+            ))
+          ) : run.origin ? null : stopId === plan.id ? (
             <>
               <small>
                 {l(
-                  "此模板已有不同的草稿。替换后仍需核对并确认提交。",
-                  "This template has a different draft. You will still need to review and confirm submission.",
+                  "将请求终止本次作业关联的全部 YARN 应用。",
+                  "This requests termination of all YARN applications for this run.",
                 )}
               </small>
-              <button className="soft" onClick={() => setConfirmCopy(false)}>
-                {l("保留原草稿", "Keep current draft")}
+              <button
+                className="more"
+                disabled={sending}
+                onClick={() => ask("")}
+              >
+                {l("取消", "Cancel")}
               </button>
-              <button className="primary" onClick={copyDraft}>
-                {l("替换草稿", "Replace draft")}
+              <button
+                className="primary"
+                disabled={sending}
+                onClick={async () => {
+                  fail("");
+                  setSending(true);
+                  try {
+                    await api("/runs/" + plan.id + "/stop", "POST");
+                    ask("");
+                    reload();
+                  } catch (e) {
+                    fail(problem(e));
+                    setSending(false);
+                  }
+                }}
+              >
+                {l("确认停止关联应用", "Confirm stop")}
               </button>
             </>
           ) : (
             <button
-              className="primary"
-              onClick={() => {
-                if (work.wouldReplace(plan.draft)) setConfirmCopy(true);
-                else copyDraft();
-              }}
+              className="soft"
+              disabled={run.stopping || sending}
+              onClick={() => ask(plan.id)}
             >
-              <RotateCcw size={15} />
-              {l("沿用参数新建作业", "New job with these settings")}
+              <Square size={14} />
+              {run.stopping || sending
+                ? l("正在停止…", "Stopping…")
+                : l("停止作业", "Stop job")}
             </button>
-          ))
-        ) : run.origin ? null : stopId === plan.id ? (
-          <>
-            <small>
-              {l(
-                "将请求终止本次作业关联的全部 YARN 应用。",
-                "This requests termination of all YARN applications for this run.",
-              )}
-            </small>
-            <button className="more" disabled={sending} onClick={() => ask("")}>
-              {l("取消", "Cancel")}
-            </button>
-            <button
-              className="primary"
-              disabled={sending}
-              onClick={async () => {
-                fail("");
-                setSending(true);
-                try {
-                  await api("/runs/" + plan.id + "/stop", "POST");
-                  ask("");
-                  reload();
-                } catch (e) {
-                  fail(problem(e));
-                  setSending(false);
-                }
-              }}
-            >
-              {l("确认停止关联应用", "Confirm stop")}
-            </button>
-          </>
-        ) : (
-          <button
-            className="soft"
-            disabled={run.stopping || sending}
-            onClick={() => ask(plan.id)}
-          >
-            <Square size={14} />
-            {run.stopping || sending
-              ? l("正在停止…", "Stopping…")
-              : l("停止作业", "Stop job")}
-          </button>
-        )}
-      </div>
+          )}
+        </div>
+      )}
       <div className="job-stats">
         <div>
           <small>{l("输入行数", "Input rows")}</small>
@@ -1114,7 +1196,7 @@ function RunDetails({
       </details>
       {run.apps.map((app) => (
         <div className="run-source" key={app.id}>
-          {oldCluster ? (
+          {oldCluster || !cluster ? (
             <code>{app.id}</code>
           ) : (
             <a

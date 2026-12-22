@@ -651,7 +651,7 @@ function Results({ x, exp }: { x: Result; exp: Experiment }) {
 
 type Props = {
   experiment: Experiment;
-  binding: Binding;
+  binding: Binding | null;
   blocked: boolean;
   open: (id: string) => void;
 };
@@ -684,7 +684,9 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
   const active = history?.activeExperiment;
   const locked = busy || offline || blocked || !!active;
   const different =
-    exp.checked !== binding.checked || exp.cluster !== binding.cluster;
+    !binding ||
+    exp.checked !== binding.checked ||
+    exp.cluster !== binding.cluster;
   const eligible = exp.state === "SUCCEEDED" && !different;
   const endpoint = path + "?experiment=" + exp.id;
   const confirmation = useRef<HTMLDivElement>(null);
@@ -775,6 +777,7 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
     }
   }
   function review(rules: Rules, id: string, replay: number | null = null) {
+    if (!binding || !eligible) return;
     void submit(() =>
       api<Result>(
         path,
@@ -789,7 +792,7 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
     name: "start" | "stop" | "adopt" | "restore",
     version?: Version,
   ) {
-    if (!s) return;
+    if (!s || !eligible) return;
     void submit(() =>
       name === "start" || name === "stop"
         ? api<Result>(path + "/" + s.id + "/" + name, "POST")
@@ -880,7 +883,7 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
           </>
         )}
       </p>
-      {different ? (
+      {!binding ? null : different ? (
         <p role="status">
           {l(
             "当前客户端与实验记录不一致。可查看历史结果，如需重新优化，请用当前客户端完成一次实验。",
@@ -911,7 +914,7 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
           {l("查看运行中的优化", "View active search")}
         </button>
       )}
-      {blocked && (
+      {binding && blocked && (
         <p>
           {l("请等待当前实验结束后再启动。", "Wait for the active experiment.")}
         </p>
@@ -966,6 +969,13 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
             busy={locked}
           />
         </>
+      ) : !s && !binding ? (
+        <p>
+          {l(
+            "此实验暂无优化记录。",
+            "No optimization history for this experiment.",
+          )}
+        </p>
       ) : null}
       {s && r && current && (
         <>
@@ -1032,7 +1042,7 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
             {s.issue && s.issue !== s.state && (
               <p role="alert">{label(s.issue)}</p>
             )}
-            {!s.started ? (
+            {!eligible ? null : !s.started ? (
               <>
                 {!replay && r.maxRounds < count(r) && (
                   <p role="alert">
@@ -1128,36 +1138,42 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
                     >
                       {l("查看依据", "Evidence")}
                     </button>
-                    <button
-                      className="soft"
-                      disabled={locked || !eligible}
-                      onClick={() =>
-                        review(
-                          list.find((x) => x.search.id === v.search)!.search
-                            .draft.rules,
-                          key(),
-                          v.number,
-                        )
-                      }
-                    >
-                      {l("预览复跑", "Review replay")}
-                    </button>
-                    {v.number !== revision && (
-                      <button
-                        className="soft"
-                        disabled={locked || !eligible}
-                        onClick={() => ask({ action: "restore", version: v })}
-                      >
-                        <RotateCcw size={14} />
-                        {l("恢复", "Restore")}
-                      </button>
+                    {eligible && (
+                      <>
+                        <button
+                          className="soft"
+                          disabled={locked || !eligible}
+                          onClick={() =>
+                            review(
+                              list.find((x) => x.search.id === v.search)!.search
+                                .draft.rules,
+                              key(),
+                              v.number,
+                            )
+                          }
+                        >
+                          {l("预览复跑", "Review replay")}
+                        </button>
+                        {v.number !== revision && (
+                          <button
+                            className="soft"
+                            disabled={locked || !eligible}
+                            onClick={() =>
+                              ask({ action: "restore", version: v })
+                            }
+                          >
+                            <RotateCcw size={14} />
+                            {l("恢复", "Restore")}
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
               ))}
             </div>
           )}
-          {confirm?.action !== "stop" && confirmationUI}
+          {eligible && confirm?.action !== "stop" && confirmationUI}
         </>
       )}
       {busy && (

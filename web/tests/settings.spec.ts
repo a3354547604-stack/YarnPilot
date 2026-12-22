@@ -271,10 +271,19 @@ test("只读采集、无权限、空集群与旧书签始终使用已保存的�
         await expect(page.locator(".monitor-readout .signal")).toHaveText(
           "监控正常",
         );
-      await expect(page.locator(".sub-pages")).toHaveCount(0);
+      await expect(page.locator(".sub-pages button")).toHaveCount(
+        hash === "jobs" || hash === "applications" ? 4 : 0,
+      );
       if (hash === "data" || hash === "jobs") {
-        await expect(page.locator("main")).toContainText("只读监控");
-        await expect(page.locator(".studio-list, .studio form")).toHaveCount(0);
+        await expect(
+          page.getByRole("button", { name: "配置作业客户端" }),
+        ).toBeVisible();
+        await expect(
+          page.locator(".studio form, .studio input, .studio .primary"),
+        ).toHaveCount(0);
+        await expect(page.locator(".studio-list button")).toHaveCount(
+          hash === "jobs" ? 5 : 0,
+        );
       } else {
         await expect(page.locator("main")).toContainText("暂无应用");
       }

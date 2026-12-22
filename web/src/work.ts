@@ -31,6 +31,7 @@ export async function api<T>(
   body?: unknown,
   client?: Binding,
   key?: string,
+  expected?: { profile: string; cluster?: string },
 ): Promise<T> {
   const response = await fetch("/api/v1/work" + path, {
     method,
@@ -39,6 +40,8 @@ export async function api<T>(
       "X-YarnPilot": "1",
       "Content-Type": "application/json",
       ...(client && { "X-YarnPilot-Client": client.checked }),
+      ...(expected && { "X-YarnPilot-Profile": expected.profile }),
+      ...(expected?.cluster && { "X-YarnPilot-Cluster": expected.cluster }),
       ...(key && { "Idempotency-Key": key }),
     },
     body: body === undefined ? undefined : JSON.stringify(body),

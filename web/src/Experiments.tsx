@@ -742,12 +742,14 @@ function ExecutionProgress({ item }: { item: Experiment }) {
 function Report({
   item,
   binding,
+  observedCluster,
   blocked,
   busy,
   act,
 }: {
   item: Experiment;
-  binding: Binding;
+  binding: Binding | null;
+  observedCluster: string | null;
   blocked: boolean;
   busy: boolean;
   act: (action: "stop" | "start") => void;
@@ -762,7 +764,11 @@ function Report({
   const ready = item.state === "READY";
   const late =
     item.state === "SUCCEEDED" && item.rounds.some((r) => r.onTime === false);
-  const sameClient = item.checked === binding.checked;
+  const sameClient =
+    !!binding &&
+    item.checked === binding.checked &&
+    item.cluster === binding.cluster;
+  const cluster = observedCluster ?? binding?.cluster;
   return (
     <>
       <div className="row">
@@ -792,7 +798,7 @@ function Report({
           {stamp(item.created)} · {l("队列 ", "Queue ")}
           {item.spec.queue}
         </span>
-        {item.cluster !== binding.cluster && (
+        {cluster && item.cluster !== cluster && (
           <strong>{l("来自其他集群", "Different cluster")}</strong>
         )}
         <details className="work-location" open={ready}>
@@ -828,14 +834,18 @@ function Report({
             {l("串行上限 1，并发上限 ", "Serial limit 1, parallel limit ")}
             {item.spec.limit} · {l("关键作业 ", "Critical job ")}
             {label(item.spec.critical)}
-            <br />
-            {l(
-              "确认后将向真实集群提交作业，每次使用独立输出目录。Hive 可能启动多个 YARN 应用。",
-              "Confirmation submits real jobs, each with a separate output. Hive may launch multiple applications.",
+            {sameClient && (
+              <>
+                <br />
+                {l(
+                  "确认后将向真实集群提交作业，每次使用独立输出目录。Hive 可能启动多个 YARN 应用。",
+                  "Confirmation submits real jobs, each with a separate output. Hive may launch multiple applications.",
+                )}
+              </>
             )}
           </p>
           <Allowance spec={item.spec} />
-          {(!sameClient || blocked) && (
+          {binding && (!sameClient || blocked) && (
             <p role="alert">
               {problem(
                 Error(!sameClient ? "SOURCE_CHANGED" : "EXPERIMENT_ACTIVE"),
@@ -850,7 +860,8 @@ function Report({
           ) : (
             <div className="experiment-progress">
               <ExecutionProgress item={item} />
-              {item.state !== "STOPPING" &&
+              {sameClient &&
+                item.state !== "STOPPING" &&
                 (confirm ? (
                   <div className="exp-stop">
                     <small>
@@ -907,14 +918,16 @@ function Report({
       )}
       <Evidence item={item} />
       <div className="footer">
-        {item.ended &&
+        {binding &&
+          binding.cluster === item.cluster &&
+          item.ended &&
           item.rounds.some((r) => r.tasks.some((t) => t.apps.length > 0)) && (
             <a className="more" href={"?archive=" + item.id + "#metrics"}>
               {l("查看本次 HBase 指标", "View HBase metrics")}
               <ArrowUpRight size={15} />
             </a>
           )}
-        {ready && (
+        {ready && binding && (
           <button
             className="primary"
             onClick={() => act("start")}
@@ -935,10 +948,12 @@ const query = () =>
   new URLSearchParams(location.search).get("experiment") ?? "";
 export function Experiments({
   binding,
+  observedCluster,
   draft,
   onDraft,
 }: {
-  binding: Binding;
+  binding: Binding | null;
+  observedCluster: string | null;
   draft?: ExperimentDraft;
   onDraft: (draft?: ExperimentDraft) => void;
 }) {
@@ -1042,6 +1057,7 @@ export function Experiments({
     }
   }
   function loadInputs(resume?: ExperimentDraft, spec?: Spec) {
+    if (!binding) return;
     void perform(async () => {
       setReadingInputs(true);
       const files = await api<InputFile[]>("/data").finally(() =>
@@ -1057,6 +1073,7 @@ export function Experiments({
     });
   }
   function act(action: "save" | "stop" | "start") {
+    if (!binding) return;
     void perform(async () => {
       const result =
         action === "save" && editor
@@ -1143,7 +1160,7 @@ export function Experiments({
           >
             {l("放弃草稿", "Discard draft")}
           </button>
-        ) : optimizing && item?.ended ? null : (
+        ) : !binding || (optimizing && item?.ended) ? null : (
           <div className="plan-actions">
             {item && (
               <button
@@ -1231,7 +1248,7 @@ export function Experiments({
           <ArrowUpRight size={15} />
         </button>
       )}
-      {readingInputs ? null : editor ? (
+      {readingInputs ? null : editor && binding ? (
         <PlanEditor
           editor={editor}
           change={({ spec, key, files }) => {
@@ -1261,11 +1278,13 @@ export function Experiments({
         <ExperimentAnalysis
           key={item.id}
           item={item}
+          canReadArchive={!!binding && binding.cluster === item.cluster}
           history={history ?? []}
           replay={() => choose(id, false)}
         />
       ) : item ? (
         <Report
+          observedCluster={observedCluster}
           key={item.id}
           item={item}
           binding={binding}
@@ -1276,6 +1295,8 @@ export function Experiments({
       ) : history ? (
         id ? (
           <p role="alert">{problem(Error("PLAN_MISSING"))}</p>
+        ) : !binding ? (
+          <h2>{l("暂无实验记录", "No experiments yet")}</h2>
         ) : (
           <>
             <h2>

@@ -34,13 +34,17 @@ export function Feedback({ config: c }: { config: Config }) {
 
 export function Connection({
   config: c,
+  check,
+  source,
   children,
 }: {
   config: Config;
+  check: Config["check"];
+  source?: "client" | "sample";
   children?: ReactNode;
 }) {
   const [confirm, setConfirm] = useState(false);
-  const { profile, draft, check, dirty, error, busy } = c;
+  const { profile, draft, dirty, error, busy } = c;
   const locked = !!busy || c.loading || c.loadFailed;
   const failure =
     error?.field === "name"
@@ -50,13 +54,18 @@ export function Connection({
             "Enter an HTTP or HTTPS root URL without credentials, path or query.",
           )
         : error?.code === "RUN_ACTIVE"
-          ? l("仍有作业未结束，请在「运行记录」核对状态后再更换或清除连接。",
-              "Check Run history and wait for all jobs to finish before changing or clearing the connection.")
+          ? l(
+              "仍有作业未结束，请在「运行记录」核对状态后再更换或清除连接。",
+              "Check Run history and wait for all jobs to finish before changing or clearing the connection.",
+            )
           : error?.code === "EXPERIMENT_ACTIVE"
-          ? l("请先停止实验或自动优化，或等待执行结束。", "Stop the experiment or optimization, or wait for it to finish.")
-          : error?.code === "STORAGE_UNAVAILABLE"
-            ? t("Database unavailable. Check the data directory and retry.")
-            : t("Service unavailable. Check YarnPilot and retry.");
+            ? l(
+                "请先停止实验或自动优化，或等待执行结束。",
+                "Stop the experiment or optimization, or wait for it to finish.",
+              )
+            : error?.code === "STORAGE_UNAVAILABLE"
+              ? t("Database unavailable. Check the data directory and retry.")
+              : t("Service unavailable. Check YarnPilot and retry.");
   const success = check?.status === "READABLE";
   return (
     <section className="panel connection" data-glass=".56">
@@ -98,17 +107,10 @@ export function Connection({
             if (!locked) void c.submit("save");
           }}
         >
-          <ol className="connect-steps">
-            <li data-ready={!!profile && !dirty && success}>
-              {l("集群地址", "Cluster URL")}
-            </li>
-            <li>{l("接入方式", "Access")}</li>
-            <li>{l("能力检查", "Capabilities")}</li>
-          </ol>
           <p className="description">
             {l(
-              "先保存集群地址，查看节点、队列和应用。需要上传数据或运行实验时，再启用作业客户端。",
-              "Save a cluster to monitor nodes, queues and apps. Enable a job client to upload data or run experiments.",
+              "保存 ResourceManager 地址即可查看节点、队列和 YARN 应用。",
+              "Save the ResourceManager URL to monitor nodes, queues and YARN applications.",
             )}
           </p>
           <div className="connection-inputs">
@@ -200,7 +202,14 @@ export function Connection({
               <div>
                 <b>{t(descriptions[check.status])}</b>
                 <small>
-                  {c.tested ? t("Test only") : t("Checked")} ·{" "}
+                  {source === "sample"
+                    ? l("最近采样", "Last sample")
+                    : source === "client"
+                      ? l("客户端检查", "Client check")
+                      : c.tested
+                        ? t("Test only")
+                        : t("Checked")}{" "}
+                  ·{" "}
                   {new Date(check.checkedAt).toLocaleString(
                     i18n.language === "en" ? "en-GB" : "zh-CN",
                     { hour12: false },

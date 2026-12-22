@@ -207,6 +207,53 @@ function record(id: string, state = "FINISHED") {
   };
 }
 
+test("停用客户端后仍可回看和导出优化结果，不能重新启动、采用或恢复", async ({
+  page,
+}) => {
+  const { button, errors } = await setup(page);
+  const writes: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() !== "GET") writes.push(r.method());
+  });
+  await page.route("**/work/client", (r) =>
+    r.fulfill({ contentType: "application/json", body: "null" }),
+  );
+  await page.route("**/work/optimizations?*", (r) =>
+    r.fulfill({
+      json: {
+        items: r.request().url().endsWith("=exp")
+          ? [record("finished"), record("plan", "READY")]
+          : [],
+        versions: [
+          { search: "finished", limit: 2, number: 1 },
+          { search: "finished", limit: 1, number: 2 },
+        ],
+        activeExperiment: null,
+      },
+    }),
+  );
+  await page.goto(target + "#experiments");
+  await expect(page.locator(".optimizer-verdict")).toBeVisible();
+  await expect(button("导出脱敏结果")).toBeVisible();
+  for (const name of [
+    "新建实验",
+    "新建优化",
+    "预览复跑",
+    "恢复",
+    "采用建议",
+    "停止优化",
+  ])
+    await expect(button(name)).toHaveCount(0);
+  await chooseOption(page.getByRole("combobox", { name: "优化历史" }), "plan");
+  await expect(page.locator(".optimizer")).toContainText("待确认");
+  await expect(button("确认启动优化")).toHaveCount(0);
+  await chooseOption(page.getByRole("combobox", { name: "实验历史" }), "exp2");
+  await expect(page.locator(".optimizer")).toContainText("此实验暂无优化记录");
+  await expect(button("预览优化方案")).toHaveCount(0);
+  expect(writes).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test("已结束的优化显示记录数，并解释快慢接近时为何保留基线", async ({
   page,
 }) => {

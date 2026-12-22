@@ -11,6 +11,9 @@
   .settings-grid .connection {
     grid-column: 1;
   }
+  .settings-grid :is(.connection, .preferences) {
+    align-self: stretch;
+  }
   .settings-grid .preferences {
     grid-column: 2;
     grid-row: 1;
@@ -164,37 +167,6 @@
   }
 }
 
-.connect-steps {
-  counter-reset: stage;
-  display: flex;
-  gap: 10px;
-  list-style: none;
-  padding: 0;
-  margin: 22px 0 14px;
-  font-size: 13px;
-  flex-wrap: wrap;
-  color: var(--sub);
-}
-.connect-steps li {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  counter-increment: stage;
-}
-.connect-steps li:before {
-  content: counter(stage);
-  border-radius: 50%;
-  background: var(--track);
-  width: 24px;
-  line-height: 24px;
-  text-align: center;
-  font-weight: 650;
-}
-.connect-steps li:first-child:before,
-.connect-steps:has([data-ready="true"]) li:before {
-  background: var(--selected);
-  color: var(--key);
-}
 .access-hints {
   margin: 0 0 16px;
   color: var(--sub);
@@ -213,18 +185,91 @@
   flex-wrap: wrap;
   gap: 12px;
 }
-.work-client .workspace-switch {
-  max-width: 100%;
+.work-client:focus {
+  outline: none;
 }
-.work-client .workspace-switch button {
-  padding: 8px 14px;
-  border-radius: inherit;
+.settings-grid h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.work-client .file-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-block: 14px 0;
+}
+.work-client .file-actions :is(button, a) {
+  min-height: 38px;
+}
+.client-summary,
+.client-summary div {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+.client-summary {
+  gap: 14px;
+}
+.client-summary dt {
   font-size: 13px;
   color: var(--sub);
 }
-.work-client .workspace-switch button[aria-pressed="true"] {
-  color: var(--key);
-  font-weight: 650;
+.client-summary dd {
+  margin: 0;
+  font-size: 15px;
+}
+.client-summary code {
+  font-size: 13px;
+}
+.client-change, .client-confirm {
+  display: grid;
+  padding: 14px 16px;
+  background: var(--track);
+  border-radius: 16px;
+  gap: 6px;
+  font-size: 14px;
+  margin-bottom: 16px;
+}
+.client-change p, .client-confirm p, .client-confirm .file-actions {
+  margin: 0;
+}
+.client-disable {
+  margin-block-start: 28px;
+}
+.client-disable .more {
+  min-height: 38px;
+}
+.client-confirm .remove {
+  margin-inline-start: 0;
+}
+.work-client .access-layout > div > p:first-child {
+  margin-top: 0;
+}
+.work-client .access-layout :is(input, .glass-select) {
+  width: 100%;
+  min-width: 0;
+}
+.template-preview h3 {
+  margin-block-start: 20px;
+}
+.client-needed {
+  text-align: center;
+}
+.job-access > span {
+  flex: 1 1 23em;
+  line-height: 1.6;
+  color: var(--sub);
+}
+.panel.job-access {
+  padding: 10px 14px 10px 20px;
+  background: color-mix(in srgb, var(--paper) 72%, transparent);
+  border-radius: 21px;
+  box-shadow: var(--glaze), var(--lift);
+}
+.panel.job-access .soft {
+  font-size: 13px;
 }
 .access-layout {
   display: grid;
@@ -232,6 +277,29 @@
   gap: 28px;
   align-items: start;
   margin-top: 20px;
+}
+.compact-client {
+  display: block;
+  margin-top: 12px;
+}
+.compact-client > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+.compact-client > div > p {
+  margin: 0;
+  flex: 1 1 30em;
+}
+.compact-client [role] {
+  flex-basis: 100%;
+}
+.client-hints b {
+  font-size: 13px;
+}
+.client-hints p {
+  margin-top: 5px;
 }
 .access-layout h3 {
   font-size: 16px;
@@ -288,16 +356,6 @@
 }
 @media (max-width: 560px) {
   .access-layout .studio-controls {
-    grid-template-columns: 1fr;
-  }
-  .work-client .workspace-switch button {
-    padding: 9px;
-  }
-  .connect-steps {
-    gap: 6px;
-    font-size: 12px;
-  }
-  .connect-steps li {
-    gap: 3px;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
