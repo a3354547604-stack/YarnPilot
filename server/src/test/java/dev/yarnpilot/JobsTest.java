@@ -184,6 +184,25 @@ class JobsTest {
         assertEquals(failed,jobs.confirm(id));
     }
 
+    @Test void monitorOnlyLinksRecordedApplicationsInTheSameClusterAndProfile() throws Exception {
+        String id = prepare("wordcount");
+        jobs.confirm(id);
+        when(client.execute(eq(target), anyString(), eq(60))).thenReturn("OK");
+        jobs.reconcile(id);
+        response(id, 1, "apple\t1");
+        var app = (com.fasterxml.jackson.databind.node.ObjectNode)
+            rm.read(url, "apps?applicationTags=yp-" + id).at("/apps/app/0");
+        assertNull(jobs.monitorRun("profile", "1234", app));
+        jobs.reconcile(id);
+        assertEquals(new Snapshot.RunRef(id, "test"), jobs.monitorRun("profile", "1234", app));
+        assertNull(jobs.monitorRun("other", "1234", app));
+        assertNull(jobs.monitorRun("profile", "9999", app));
+        assertNull(jobs.monitorRun("profile", "1234", app.deepCopy().put("user", "someone")));
+        assertNull(jobs.monitorRun("profile", "1234", app.deepCopy().put("applicationTags", "")));
+        assertNull(jobs.monitorRun("profile", "1234", app.deepCopy().put("id", "application_1234_9999")));
+        assertNull(jobs.monitorRun("profile", "1234", app.deepCopy().put("name", "external")));
+    }
+
     @Test void hiveRequiresBothApplications() throws Exception {
         var id=prepare("daily");
         jobs.confirm(id);

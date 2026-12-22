@@ -2,7 +2,7 @@ import { FolderOpen, ChevronLeft } from "lucide-react";
 import { templates, templateIds, type Template } from "./templates";
 import { t } from "./locale";
 import { useEffect, useState } from "react";
-import { Database, Download, Trash2, RefreshCw, FileText } from "lucide-react";
+import { Download, Trash2, RefreshCw, FileText } from "lucide-react";
 import {
   missingHive,
   useVisibleChoice,
@@ -221,6 +221,8 @@ export function LiveData({
           </button>
         </div>
         <p>
+          {l("执行用户", "User")} · {binding.actor}
+          <br />
           {binding.fs}
           {binding.target.root}
         </p>
@@ -325,10 +327,6 @@ export function LiveData({
       <section className="panel studio" data-glass=".61">
         <div className="row">
           <h2>{current?.name ?? l("文件预览", "Preview")}</h2>
-          <span className="badge green">
-            <Database size={13} />
-            HDFS
-          </span>
         </div>
         {busy && <p role="status">{l("正在访问 HDFS…", "Accessing HDFS…")}</p>}
         {!busy && preview && current ? (
@@ -351,7 +349,7 @@ export function LiveData({
                     onClick={() => start(id, current.id)}
                   >
                     {l("配置作业 · ", "Set up · ")}
-                    {t(templates[id].label)} ↗
+                    {t(templates[id].label)} →
                   </button>
                 ))}
             </div>
@@ -456,12 +454,29 @@ export function LiveData({
             )}
           </>
         ) : (
-          <p>
-            {l(
-              "选择输入版本，预览内容或用它配置作业。",
-              "Select an input to preview it or configure a job.",
-            )}
-          </p>
+          !busy && (
+            <p>
+              {error
+                ? l(
+                    "读取失败，请重新读取输入。",
+                    "Could not load the preview. Retry inputs.",
+                  )
+                : !files.length
+                  ? l(
+                      "添加文件后可在这里预览内容。",
+                      "Add a file to preview its contents.",
+                    )
+                  : !visible.length
+                    ? l(
+                        "当前筛选没有匹配的文件。",
+                        "No files match the current filter.",
+                      )
+                    : l(
+                        "选择输入版本，预览内容或用它配置作业。",
+                        "Select an input to preview it or configure a job.",
+                      )}
+            </p>
+          )
         )}
       </section>
     </div>

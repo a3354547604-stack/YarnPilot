@@ -18,6 +18,7 @@ type Summary = {
   queues: Queue[];
 };
 export type App = {
+  run?: { id: string; name: string } | null;
   id: string;
   name: string;
   type: string | null;

@@ -87,6 +87,22 @@ test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({
   await side.getByRole("link", { name: /CSV/ }).click();
   const csv = await saving;
   expect(await readFile(await csv.path(), "utf8")).toContain('"blue","2"');
+  // A real RM response must link back to this exact recorded run.
+  await page.goto(url.origin + "/#applications");
+  const search = page.getByRole("searchbox");
+  const appId = link!.split("/").pop()!;
+  await search.fill(appId);
+  const app = page.locator(".listing .app").first();
+  await expect(app).toHaveText("Web · WordCount", { timeout: 18000 });
+  await app.click();
+  await expect(page.locator("dialog")).toContainText("yp-" + run);
+  await page
+    .getByRole("link", { name: /查看作业运行记录|View job run/ })
+    .click();
+  await expect(page).toHaveURL(url.origin + "/?run=" + run + "#runs");
+  await expect(side.locator(".run-source a")).toHaveAttribute("href", link!);
+  await page.goBack();
+  await expect(search).toHaveValue(appId);
   expect(errors).toEqual([]);
   console.log("Run", run, "YARN", link);
 });

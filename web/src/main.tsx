@@ -4,10 +4,6 @@ import { createRoot } from "react-dom/client";
 import {
   ArrowRight,
   Cable,
-  ExternalLink,
-  ChevronDown,
-  Clock,
-  Layers,
   FolderOpen,
   LayoutDashboard,
   Search,
@@ -28,8 +24,8 @@ import "../../docs/design/alpine.css";
 import "../../docs/design/motion.css";
 import "../../docs/design/popovers.css";
 import "./styles.css";
-import { time } from "./model";
-import { pages, t, i18n, statusText } from "./locale";
+import { ClusterContext } from "./ClusterContext";
+import { pages, t, i18n } from "./locale";
 import { Glass, inspector, toggleGlass } from "./Glass";
 import { LiveSetup, LiveRuns, useJobs } from "./LiveJobs";
 import { HBasePanel } from "./HBasePanel";
@@ -65,6 +61,7 @@ import "./surface.css";
 import "./tide.css";
 import "./settings.css";
 import "./glass-select.css";
+import "./cluster-context.css";
 
 // Old bookmarks may still carry a source selector. Keep the route and record IDs.
 const initialUrl = new URL(location.href);
@@ -79,8 +76,6 @@ const icons = [LayoutDashboard, List, FolderOpen, Server, Settings].map(
 const tuneIcon = <SlidersHorizontal size={18} />;
 const moonIcon = <Moon size={19} />;
 const sunIcon = <Sun size={19} />;
-const layersIcon = <Layers size={15} />;
-const chevronIcon = <ChevronDown size={14} />;
 const sections = {
   overview: "Overview",
   applications: "Jobs",
@@ -209,50 +204,6 @@ function Dashboard() {
     !reading.message &&
     !reading.changed
   );
-  function pageSource() {
-    if (page === "settings") return en ? "Connection settings" : "连接配置";
-    if (workPage) {
-      if (checking) return t("Loading");
-      if (clientError) return en ? "Client unavailable" : "客户端读取失败";
-      if (!binding) return en ? "Monitoring only" : "仅监控";
-      switch (page) {
-        case "runs":
-          return en ? "YarnPilot run history" : "YarnPilot 运行记录";
-        case "experiments":
-          return en ? "YarnPilot experiments" : "YarnPilot 实验记录";
-        case "data":
-          return en ? "HDFS workspace" : "HDFS 工作目录";
-        case "jobs":
-          return en ? "Job submission" : "作业提交";
-        case "metrics":
-          return en ? "HBase archive" : "HBase 归档";
-      }
-    }
-    if (reading.message) {
-      if (s) return en ? "Last snapshot" : "上次采样";
-      return en ? "No sample" : "暂无采样";
-    }
-    return s ? t("Live data") : t("Loading");
-  }
-  const sourceLabel = pageSource();
-  const hasDetails = page !== "settings" && profile && !reading.changed;
-  const clock = profile && page !== "settings" && !workPage && (
-    <div className="timestamp">
-      {s && tide.enabled && page === "overview" ? (
-        <>
-          <time dateTime={s.sampledAt}>{time(s.sampledAt)}</time>{" "}
-          <small>{t("Last sample")} · UTC+8</small>
-        </>
-      ) : (
-        <>
-          <Clock size={15} />
-          {s
-            ? t("Last sample") + " " + time(s.sampledAt) + " UTC+8"
-            : t("No sample")}
-        </>
-      )}
-    </div>
-  );
   useLayoutEffect(() => {
     document.body.classList.toggle("tide-shell", tideShell);
     document.title = "YarnPilot · " + title;
@@ -333,7 +284,11 @@ function Dashboard() {
       url.hash = next;
       if (evidence) {
         if (next === "runs") work.select(evidence.searchParams.get("run")!);
-        history.pushState({ fromExperiment: true }, "", evidence);
+        history.pushState(
+          page === "experiments" ? { fromExperiment: true } : {},
+          "",
+          evidence,
+        );
       } else history.pushState(initial, "", url);
     } else if (next === "runs") {
       work.select(new URLSearchParams(location.search).get("run") ?? "");
@@ -580,7 +535,15 @@ function Dashboard() {
     if (!s)
       return (
         <section data-glass=".6" className="panel empty" role="alert">
-          <h2>{t("Cluster unavailable")}</h2>
+          <h2>
+            {reading.changed
+              ? en
+                ? "Connection changed"
+                : "连接已变更"
+              : en
+                ? "Monitoring unavailable"
+                : "暂时无法获取监控数据"}
+          </h2>
           <p>
             {t(
               reading.message ??
@@ -609,7 +572,14 @@ function Dashboard() {
                 {clientAction}
               </div>
             )}
-            <Applications {...props} filter={filters} set={setFilters} />
+            <Applications
+              {...props}
+              filter={filters}
+              set={(next) => {
+                history.replaceState(next, "");
+                setFilters(next);
+              }}
+            />
           </>
         );
       case "nodes":
@@ -688,7 +658,7 @@ function Dashboard() {
               title={t("Search YARN applications")}
               aria-label={t("Search YARN applications")}
               onClick={() => {
-                navigate("applications");
+                if (page !== "applications") navigate("applications");
                 requestAnimationFrame(() =>
                   document
                     .querySelector<HTMLInputElement>(".find input")
@@ -731,81 +701,35 @@ function Dashboard() {
       </header>
       <main data-page={page}>
         <div className="heading">
-          <div className="heading-copy" key={page} data-enter={entry}>
-            <div className="headline">
-              <h1>{title}</h1>
-              {binding &&
-                !clientChanged &&
-                (page === "jobs" || page === "data") && (
-                  <span className="badge green">
-                    {en ? "Client" : "当前客户端"} ·{" "}
-                    {binding.target.mode === "ssh"
-                      ? "SSH"
-                      : en
-                        ? "Local"
-                        : "本地"}{" "}
-                    · {binding.actor}
-                  </span>
-                )}
-              {profile && page !== "settings" && !workPage && (
-                <span
-                  className={
-                    "badge " +
-                    (status === "online"
-                      ? "green"
-                      : status === "offline"
-                        ? "red"
-                        : status === "stale"
-                          ? "amber"
-                          : "blue")
-                  }
-                >
-                  {t(statusText[status])}
-                </span>
-              )}
-            </div>
-            <div className="cluster">
-              {hasDetails ? (
-                <details className="source-details">
-                  <summary title={t("Cluster details")}>
-                    {layersIcon}
-                    {profile.name} · {sourceLabel}
-                    {chevronIcon}
-                  </summary>
-                  <div className="live-meta">
-                    {identity && <code>Cluster ID · {identity}</code>}
-                    {s && !workPage && (
-                      <span>
-                        {t("Missing or inapplicable values appear as —.")}
-                      </span>
-                    )}
-                    <a
-                      href={profile.url + "/cluster/cluster"}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {t("Open YARN")} <ExternalLink size={14} />
-                    </a>
-                  </div>
-                </details>
+          <div className="heading-copy" data-enter={entry}>
+            <h1 key={section}>{title}</h1>
+            {page !== "settings" &&
+              (profile && !reading.changed ? (
+                <ClusterContext
+                  profile={profile}
+                  reading={reading}
+                  binding={binding}
+                  checking={checking}
+                  clientError={clientError}
+                  monitor={!workPage}
+                  history={page === "runs"}
+                  settings={() => navigate("settings")}
+                />
               ) : (
-                <>
-                  {layersIcon}
-                  {profile && !reading.changed
-                    ? profile.name + " · " + sourceLabel
-                    : config.loading
-                      ? t("Reading settings…")
-                      : offline || config.loadFailed
-                        ? t("Service unavailable")
-                        : reading.changed
-                          ? t("Reload")
-                          : t("Not connected")}
-                </>
-              )}
-              {tabs.length > 0 && clock}
-            </div>
+                <div className="cluster">
+                  {config.loading
+                    ? t("Reading settings…")
+                    : offline || config.loadFailed
+                      ? t("Service unavailable")
+                      : reading.changed
+                        ? en
+                          ? "Connection changed"
+                          : "连接已变更"
+                        : t("Not connected")}
+                </div>
+              ))}
           </div>
-          {tabs.length > 0 ? (
+          {tabs.length > 0 && (
             <div
               className="segments sub-pages"
               data-glass=".1"
@@ -824,8 +748,6 @@ function Dashboard() {
                 </button>
               ))}
             </div>
-          ) : (
-            clock
           )}
         </div>
         <Feedback config={config} />
@@ -889,6 +811,7 @@ function Dashboard() {
         panel && (
           <DetailView
             {...panel}
+            followRun={binding ? followEvidence : undefined}
             clusterId={identity}
             go={navigate}
             close={() => popovers.close(dialog)}

@@ -219,40 +219,8 @@ html:has(body.tide-shell) {
   font-weight: 555;
   letter-spacing: -0.05em;
 }
-.tide .headline .badge {
-  letter-spacing: 0.02em;
-}
-.tide-shell .cluster {
-  font-size: 14px;
-  gap: 9px;
-  color: var(--sub);
-  margin-top: 9px;
-}
-.tide .cluster,
-.tide-shell .heading h1,
-.tide .timestamp {
+.tide-shell .heading h1 {
   text-shadow: 0 1px 10px color-mix(in srgb, var(--paper) 28%, transparent);
-}
-.tide-shell .heading > .timestamp:has(time) {
-  display: grid;
-  box-shadow: none;
-  background: none;
-  backdrop-filter: none;
-  text-align: right;
-  padding: 0;
-  gap: 4px;
-  font-weight: 400;
-}
-.tide .timestamp time {
-  font-size: clamp(31px, 2.72vw, 40px);
-  font-weight: 405;
-  line-height: 1.15;
-  letter-spacing: -0.044em;
-}
-.tide .timestamp small {
-  font-size: 12px;
-  color: var(--sub);
-  letter-spacing: 0.02em;
 }
 .tide .view-content [data-glass] {
   --panel-radius: 30px;
@@ -562,17 +530,6 @@ html:has(body.tide-shell) {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  /* Keep the glass and native inputs stationary. Reveal each group once,
-     with directional motion on the heading instead of every label. */
-  .tide-shell .heading-copy {
-    animation: tide-heading 340ms cubic-bezier(0.19, 0.8, 0.24, 1) backwards;
-  }
-  @keyframes tide-heading {
-    from {
-      opacity: 0.4;
-      transform: translate3d(var(--entry-x, 0px), 5px, 0);
-    }
-  }
   .tide .view-content > :not(.metrics, .pair, .studio-grid, .settings-grid),
   .tide
     .view-content
@@ -722,22 +679,12 @@ html:has(body.tide-shell) {
   .tide [data-page="overview"] h1 {
     font-size: 30px;
   }
-  .tide-shell .cluster {
-    font-size: 12px;
-    gap: 6px;
-  }
   .tide-shell .brand {
     font-size: 20px;
     gap: 4px;
   }
   .tide-shell .brand svg {
     width: 27px;
-  }
-  .tide .timestamp time {
-    font-size: 23px;
-  }
-  .tide .timestamp small {
-    font-size: 10px;
   }
   .tide .view-content .metric,
   .tide .view-content .pair > .panel {
@@ -795,15 +742,6 @@ html:has(body.tide-shell) {
 @media (max-width: 390px) {
   .tide-shell #workspace > header {
     top: -52px;
-  }
-  .tide-shell .heading .timestamp:has(time) {
-    display: flex;
-    gap: 9px;
-    align-items: center;
-  }
-  .tide .timestamp time {
-    font-size: 17px;
-    font-weight: 540;
   }
   .tide .view-content .metric {
     padding: 14px 12px;

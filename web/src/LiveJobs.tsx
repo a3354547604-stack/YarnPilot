@@ -221,7 +221,6 @@ export function LiveSetup({ binding, work, go }: Actions) {
       <section className="panel studio" data-glass=".56">
         <div className="row">
           <h2>{t("Choose template")}</h2>
-          <span className="badge green">YARN</span>
         </div>
         <div className="studio-list" ref={list}>
           {templateIds.map((id) => (
@@ -269,7 +268,7 @@ export function LiveSetup({ binding, work, go }: Actions) {
       <section className="panel studio" data-glass=".61">
         <div className="row">
           <h2>{review ? t("Review settings") : t("New job")}</h2>
-          <span className="badge green">{item.engine}</span>
+          <small>{item.engine}</small>
         </div>
         <p>
           {review
@@ -461,6 +460,10 @@ export function stateLabel(state: string) {
     QUEUED: "待提交",
     SUBMITTING: "提交中",
     WAITING: "等待 YARN 调度",
+    ACCEPTED: "等待调度",
+    SUBMITTED: "已提交",
+    FINISHED: "已结束",
+    KILLED: "已终止",
     RUNNING: "运行中",
     STOPPING: "停止中",
     CANCELLED: "已取消",
@@ -1123,7 +1126,7 @@ function RunDetails({
             </a>
           )}
           <span>
-            {app.finished ? app.result : app.state} ·{" "}
+            {stateLabel(app.finished ? app.result : app.state)} ·{" "}
             {app.finished
               ? ((app.finished - app.started) / 1000).toFixed(2) + " s"
               : Math.round(app.progress) + "%"}

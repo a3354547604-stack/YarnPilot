@@ -2,6 +2,26 @@
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
+.experiment-context {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 12px 0 16px;
+  color: var(--sub);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.experiment-context strong {
+  color: var(--ink);
+}
+.experiment-context summary {
+  color: var(--key);
+  cursor: pointer;
+}
+.experiment-context details[open] {
+  flex-basis: 100%;
+}
 .experiments :is(fieldset, .glass-select) {
   min-width: 0;
   border: 0;

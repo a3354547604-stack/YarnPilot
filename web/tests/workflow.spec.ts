@@ -317,7 +317,7 @@ test("按来源查找运行，批量作业只能跳回对应任务管理", async
   );
   await page.goto(origin + "#runs");
   const source = page.getByLabel("作业来源");
-  await expect(page.locator(".cluster")).toContainText("运行记录");
+  await expect(page.locator(".source-note")).toHaveText("本机记录");
   await expect(button(page, "停止作业")).toBeVisible();
   await button(page, "停止作业").click();
   await chooseOption(source, "OPTIMIZATION");

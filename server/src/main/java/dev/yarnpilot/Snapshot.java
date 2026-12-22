@@ -14,11 +14,12 @@ record Snapshot(String source, Settings.Profile profile, String clusterId, Insta
                    Double used, Double memory, List<Queue> queues) {}
     record Queue(String name, Double used, Double limit, Long running, Long waiting) {}
     record Node(String name, String state, String report, Long memoryMiB, Long totalMiB, Long cores, Long totalCores) {}
+    record RunRef(String id, String name) {}
     record App(String id, String name, String type, String queue, String state, String finalStatus,
-               Long startedTime, Long elapsedMs, Long memoryMiB, Long cores, Double progress) {}
+               Long startedTime, Long elapsedMs, Long memoryMiB, Long cores, Double progress, RunRef run) {}
 
     static Snapshot from(Settings.Profile profile, String cluster, JsonNode metrics, JsonNode workers,
-                         JsonNode scheduler, JsonNode apps) {
+                         JsonNode scheduler, JsonNode apps, java.util.function.Function<JsonNode, RunRef> link) {
         var m = metrics.path("clusterMetrics");
         var root = scheduler.at("/scheduler/schedulerInfo");
         if (!m.isObject() || !root.isObject() || root.isEmpty()) throw invalid();
@@ -47,7 +48,7 @@ record Snapshot(String source, Settings.Profile profile, String clusterId, Insta
             String name = text(a, "name");
             applications.add(new App(id, name == null ? id : name, text(a, "applicationType"), text(a, "queue"),
                 state, result, count(a, "startedTime"), count(a, "elapsedTime"), count(a, "allocatedMB"), count(a, "allocatedVCores"),
-                progress.isNumber() && progress.asDouble() >= 0 && progress.asDouble() <= 100 ? progress.asDouble() : null));
+                progress.isNumber() && progress.asDouble() >= 0 && progress.asDouble() <= 100 ? progress.asDouble() : null, link.apply(a)));
         }
         applications.sort(Comparator.comparing(App::startedTime, Comparator.nullsLast(Comparator.reverseOrder()))
             .thenComparing(App::id));

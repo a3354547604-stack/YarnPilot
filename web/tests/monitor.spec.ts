@@ -50,7 +50,9 @@ test("按队列定位等待应用，保留筛选与连接来源", async ({ page 
   );
   await page.keyboard.press("Escape");
   await button("Queues").click();
-  await expect(page.locator(".cluster")).toContainText("Live data");
+  await expect(page.locator(".monitor-readout .signal")).toHaveText(
+    "Monitoring live",
+  );
   await expect(page.locator("tbody tr")).toHaveCount(3);
 });
 test("拒绝错误来源，不能把非实时响应当成集群读数", async ({ page }) => {
@@ -178,19 +180,18 @@ test("窄屏和桌面双语布局", async ({ page }) => {
           await page.evaluate(() => document.body.scrollWidth <= innerWidth),
           width + " " + lang + " " + i,
         ).toBeTruthy();
-        await expect(page.locator(".cluster")).toContainText(
-          lang === "en"
-            ? [
-                "Live data",
-                "Job submission",
-                "HDFS workspace",
-                "Live data",
-                "Connection settings",
-              ][i]
-            : ["实时数据", "作业提交", "HDFS 工作目录", "实时数据", "连接配置"][
-                i
-              ],
-        );
+        if (i === 4) await expect(page.locator(".cluster")).toHaveCount(0);
+        else {
+          await expect(page.locator(".source-details summary")).toHaveText(
+            "测试集群",
+          );
+          const monitor = page.locator(".monitor-readout .signal");
+          if (i === 0 || i === 3)
+            await expect(monitor).toHaveText(
+              lang === "en" ? "Monitoring live" : "监控正常",
+            );
+          else await expect(monitor).toHaveCount(0);
+        }
       }
     }
   }
@@ -464,7 +465,7 @@ test("无后端的 Vite 预览只提示启动本机服务，不发配置或采�
           "本机服务不可用",
         );
         await expect(page.getByRole("alert")).toHaveCount(0);
-        await expect(page.locator(".cluster")).toContainText("本机服务不可用");
+        await expect(page.locator(".cluster")).toHaveCount(0);
       }
       expect(calls).toEqual([]);
     } finally {
@@ -742,7 +743,7 @@ test("潮汐顶栏滚动时保持可见，读数和搜索入口与应用页相�
   await input.fill("SalesByCategory");
   await expect(page.locator("main tbody tr")).toHaveCount(1);
   await expect(page.locator("main tbody")).toContainText("SalesByCategory");
-  await expect(page.locator(".cluster")).toContainText("实时数据");
+  await expect(page.locator(".monitor-readout .signal")).toHaveText("监控正常");
 });
 
 test("潮汐透镜在标签下方移动，停止后恢复选中态，减少动态效果时不位移", async ({
@@ -1110,7 +1111,9 @@ test("切换主题保留外观模式与数据来源，刷新保留主题", async
     await expect(page.locator("#tide-art")).toHaveCount(
       label === "潮汐" ? 1 : 0,
     );
-    await expect(page.locator(".cluster")).toContainText("实时数据");
+    await expect(page.locator(".monitor-readout .signal")).toHaveText(
+      "监控正常",
+    );
     await expect(page.locator("nav button")).toHaveCount(5);
   }
 });

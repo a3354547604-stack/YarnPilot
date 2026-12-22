@@ -149,7 +149,16 @@ export function HBasePanel({ binding }: { binding: Binding }) {
   if (!data)
     return (
       <section className="panel studio" data-glass=".56">
-        {offline || l("正在读取同步记录…", "Loading sync history…")}
+        {offline ? (
+          <>
+            <p role="alert">{offline}</p>
+            <button className="soft" onClick={() => void refresh()}>
+              {l("重新读取同步状态", "Retry status")}
+            </button>
+          </>
+        ) : (
+          <p role="status">{l("正在读取同步记录…", "Loading sync history…")}</p>
+        )}
       </section>
     );
   const setup = (
@@ -217,7 +226,11 @@ export function HBasePanel({ binding }: { binding: Binding }) {
           <h2>
             <Database size={20} /> HBase {l("同步", "sync")}
           </h2>
-          {config && (
+          {offline ? (
+            <span className="badge amber">
+              {l("状态未知", "Status unknown")}
+            </span>
+          ) : config ? (
             <span
               className={
                 "badge " +
@@ -230,6 +243,8 @@ export function HBasePanel({ binding }: { binding: Binding }) {
                   ? l("等待重试", "Retrying")
                   : l("已启用", "Enabled")}
             </span>
+          ) : (
+            <small>{l("未配置", "Not configured")}</small>
           )}
         </div>
         {(issue || offline) && <p role="alert">{offline || issue}</p>}

@@ -53,6 +53,14 @@ svg.lucide {
   color: #ffdc99;
   background: #8a530a66;
 }
+.wait.running {
+  color: var(--key);
+  background: color-mix(in srgb, var(--key) 11%, transparent);
+}
+.filters .more:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
 .settings-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -167,7 +175,6 @@ progress {
     max-width: 48%;
     padding-inline: 9px;
   }
-  .headline,
   .warning {
     flex-wrap: wrap;
   }
@@ -204,32 +211,7 @@ progress {
     font-size: 11px;
   }
 }
-.cluster,
-.live-meta {
-  flex-wrap: wrap;
-  overflow-wrap: anywhere;
-}
-.source-link,
-.live-meta a {
-  color: var(--blue);
-  font-weight: 600;
-}
-.live-meta {
-  display: flex;
-  gap: 6px 16px;
-  align-items: center;
-  margin: -6px 0 16px;
-  font-size: 12px;
-  color: var(--sub);
-}
-.live-meta span {
-  margin-left: auto;
-  color: var(--ink);
-  background: color-mix(in srgb, var(--paper) 68%, transparent);
-  padding: 3px 9px;
-  border-radius: 12px;
-}
-.live-meta a:hover,
+.source-link { color: var(--blue); font-weight: 600; }
 .source-link:hover {
   text-decoration: underline;
 }
@@ -248,4 +230,101 @@ progress {
   color: var(--ink);
   font-size: 13px;
   border-radius: 15px;
+}
+
+.native-application {
+  display: grid;
+  gap: 4px;
+  background: var(--track);
+  border-radius: 13px;
+  padding: 10px 12px;
+  color: var(--sub);
+  font-size: 12px;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.native-application code { color: var(--ink); }
+dialog .follow-run {
+  margin-top: 14px;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  color: var(--key);
+  text-decoration: none;
+}
+dialog .follow-run:hover { background: var(--track); }
+.listing .row { flex-wrap: wrap; gap: 8px; }
+.listing .app {
+  max-width: min(32vw, 420px);
+  white-space: normal;
+  text-align: start;
+}
+.listing .appIcon { flex: none; }
+@media (max-width: 760px) {
+  .listing table, .listing tbody { display: block; white-space: normal; }
+  .listing thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .listing tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0,1fr));
+    align-items: center;
+    gap: 9px 10px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--rule);
+  }
+  .listing tbody td {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border: 0;
+    padding: 0;
+    font-size: 12px;
+    text-align: start;
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+  .listing .app { max-width: 100%; font-weight: 600; min-height: 32px; }
+  .listing tbody td:nth-child(n+3)::before,
+  .listing[data-list="queues"] td:nth-child(2)::before {
+    content: attr(data-label) / "";
+    color: var(--sub);
+    font-size: 11px;
+  }
+  .listing:not([data-list="queues"]) td:nth-child(2) { justify-content: end; }
+  .listing[data-list="apps"] td:nth-child(5),
+  .listing[data-list="nodes"] td:last-child,
+  .listing[data-list="queues"] td:first-child {
+    grid-column: 1/-1;
+  }
+  .listing[data-list="apps"] tbody tr {
+    grid-template-columns: repeat(3,minmax(0,1fr));
+  }
+  .listing[data-list="apps"] td:first-child { grid-column: span 2; }
+  .listing[data-list="apps"] td:nth-child(5) { order: 1; }
+  .listing[data-list="apps"] td:nth-child(5) code { color: var(--sub); font-size: 11px; }
+  .listing[data-list="apps"] td:nth-child(5)::before,
+  .listing[data-list="queues"] td:last-child::before { content: none; }
+  .listing[data-list="apps"] td:nth-child(4) { text-align: center; }
+  .listing[data-list="apps"] td:nth-child(6) { text-align: right; }
+  .listing[data-list="apps"] td:is(:nth-child(3), :nth-child(4), :nth-child(6)),
+  .listing[data-list="nodes"] td:is(:nth-child(3), :nth-child(4)),
+  .listing[data-list="queues"] td:not(:first-child, :last-child) {
+    flex-direction: column;
+    align-items: start;
+    gap: 3px;
+  }
+  .listing[data-list="apps"] td:nth-child(4) { align-items: center; }
+  .listing[data-list="apps"] td:nth-child(6) { align-items: end; }
+  .listing .badge { max-width: 100%; white-space: normal; }
+  .listing[data-list="queues"] .more { text-align: start; }
+  .listing .usage { max-width: 100%; }
+  .listing .usage progress { min-width: 0; }
+  .filters .more:disabled {
+    display: none;
+  }
 }

@@ -1,4 +1,4 @@
-# YarnPilot 本机服务 · v0.5.1-alpha.3
+# YarnPilot 本机服务 · v0.5.1-alpha.4
 
 运行列表支持可选的 `includeOrigin=true`，由 RunHistory 关联当前连接的实验和优化轮次。[接口文档](../docs/architecture/06-API接口文档.md)列出字段含义。原列表格式、存储和作业写接口保持不变。
 
@@ -57,7 +57,7 @@ java -jar server/target/yarnpilot.jar
 维护者需要 Python 3.11 以上、Docker BuildKit、Compose 和已经核准的原生 ZIP 及同名 `.sha256`。从仓库根目录执行以下命令，按实际发布版本替换文件名。
 
 ```sh
-python3 deploy/package-image.py server/target/YarnPilot-0.5.1-alpha.3.zip
+python3 deploy/package-image.py server/target/YarnPilot-0.5.1-alpha.4.zip
 ```
 
 脚本核对 ZIP 摘要、JAR 和页面版本，只向 Docker 发送必要的镜像配置、原版 JAR 和第三方声明。运行镜像在随机项目、回环端口和临时卷中通过健康检查后才生成离线包。发布使用独立的 `YarnPilot-版本-docker-linux-架构.zip` 和同名 `.sha256`。如需从其他受信源取得基础镜像，可设置 `BASE_REGISTRY`。已有同名离线包时请先归档。只发布经过真实测试的架构，上传后重新核对 GitHub 附件的 SHA-256。

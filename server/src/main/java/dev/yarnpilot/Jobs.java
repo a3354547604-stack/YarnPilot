@@ -163,6 +163,20 @@ final class Jobs {
             Arrays.asList(node.path("applicationTags").asText().split(",")).contains(tag);
     }
 
+    // Only expose a name for an application independently recorded by the job tracker.
+    // A YARN application name alone is neither a local run ID nor evidence of ownership.
+    Snapshot.RunRef monitorRun(String profile, String cluster, com.fasterxml.jackson.databind.JsonNode app) {
+        String name = app.path("name").asText();
+        if (!name.startsWith("yp-")) return null;
+        Run run = runs.get(name.substring(3));
+        if (run == null) return null;
+        Binding binding = run.plan.binding;
+        if (!profile.equals(binding.profile()) || !cluster.equals(binding.cluster()) ||
+            !matches(app, binding, name) ||
+            run.apps.stream().noneMatch(a -> a.id().equals(app.path("id").asText()))) return null;
+        return new Snapshot.RunRef(run.plan.id, run.plan.draft.name());
+    }
+
     private List<App> applications(Review plan) {
         String tag="yp-"+plan.id;
         var result=new TreeMap<String,App>();

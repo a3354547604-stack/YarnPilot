@@ -19,7 +19,7 @@ class SnapshotTest {
                 {"scheduler":{"schedulerInfo":{"queues":{"queue":[{"queueName":"parent",
                   "queues":{"queue":[{"queueName":"leaf","resourcesUsed":{"memory":512},
                   "capacities":{"queueCapacitiesByPartition":[{"partitionName":"","effectiveMinResource":{"memory":2048}}]}}]}}]}}}}
-                """), json.readTree(apps));
+                """), json.readTree(apps), ignored -> null);
     }
 
     @Test

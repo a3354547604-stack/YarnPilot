@@ -30,7 +30,7 @@ class MonitorTest {
     void start() throws Exception {
         var rm = new ResourceManager(new ObjectMapper());
         settings = new SettingsController(new SettingsStore(temp), rm, new WorkStore(temp, new ObjectMapper()));
-        monitor = new MonitorController(settings, rm);
+        monitor = new MonitorController(settings, rm, org.mockito.Mockito.mock(Jobs.class));
         replies.put("info", "{\"clusterInfo\":{\"id\":101}}");
         replies.put("metrics", "{\"clusterMetrics\":{\"appsRunning\":0,\"totalMB\":4096}}");
         replies.put("nodes", "{\"nodes\":null}");

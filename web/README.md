@@ -1,4 +1,6 @@
-# YarnPilot Web · v0.5.1-alpha.3
+# YarnPilot Web · v0.5.1-alpha.4
+
+[ClusterContext](src/ClusterContext.tsx) 显示当前连接、最近采样及客户端配置。它复用已有采样，不主动探测服务。应用列表从监控响应的可选 `run` 获取作业名与运行 ID。运行 `npx playwright test cluster-context.spec.ts` 检查标题、菜单、历史返回和窄屏列表。
 
 工作台的下拉菜单使用 [GlassSelect](src/GlassSelect.tsx) 和 [共享样式](src/glass-select.css)。用 `value`、`options` 和 `onChange` 传递字符串或数值，缺失时提供 `placeholder`。空字符串可作为「全部」的真实选项。用原生标签或 `aria-label` 命名控件。构建后运行 `npx playwright test glass-select.spec.ts` 验证键盘、触屏和视口定位。
 

@@ -96,7 +96,8 @@ test("独立数据库和本机只读端点，重启重新探测、保存与清�
     const base = await start(data);
     await page.goto(base + "/#settings");
     await expect(name).toBeEnabled();
-    await expect(page.locator(".cluster")).toContainText("未连接集群");
+    await expect(page.locator(".cluster")).toHaveCount(0);
+    await expect(name).toHaveValue("");
     await name.fill("课程实验");
     await url.fill(root + "/invalid");
     await button("保存并检查").click();
@@ -231,7 +232,9 @@ test("只读采集、无权限、空集群与旧书签始终使用已保存的�
     await expect(page.locator(".live-meta")).toContainText("12345678", {
       timeout: 9000,
     });
-    await expect(page.locator(".cluster")).toContainText("实时数据");
+    await expect(page.locator(".monitor-readout .signal")).toHaveText(
+      "监控正常",
+    );
     await page.locator(".source-details summary").click();
     await expect(
       page.getByRole("link", { name: "打开原生 YARN" }),
@@ -259,11 +262,15 @@ test("只读采集、无权限、空集群与旧书签始终使用已保存的�
     for (const hash of ["overview", "applications", "data", "jobs"]) {
       await page.goto(base + "/?source=mock#" + hash);
       await expect(page).toHaveURL(base + "/#" + hash);
-      await expect(page.locator(".cluster")).toContainText(
-        hash === "data" || hash === "jobs"
-          ? "测试集群 · 仅监控"
-          : "测试集群 · 实时数据",
+      await expect(page.locator(".source-details summary")).toHaveText(
+        "测试集群",
       );
+      if (hash === "data" || hash === "jobs")
+        await expect(page.locator(".monitor-readout")).toHaveCount(0);
+      else
+        await expect(page.locator(".monitor-readout .signal")).toHaveText(
+          "监控正常",
+        );
       await expect(page.locator(".sub-pages")).toHaveCount(0);
       if (hash === "data" || hash === "jobs") {
         await expect(page.locator("main")).toContainText("只读监控");
@@ -353,17 +360,23 @@ test("运行状态差异、连续三次掉线、恢复、换地址与旧页面�
     expect(await plot.getAttribute("aria-valuetext")).toEqual(first);
     await plot.press("ArrowRight");
     expect(await plot.getAttribute("aria-valuetext")).not.toEqual(first);
-    const last = await stamp.innerText();
+    const last = await stamp.getAttribute("datetime");
     dropped = true;
     const alert = page.getByRole("alert");
     for (const expected of ["1/3", "2/3", "连续 3 次"]) {
       await expect(alert).toContainText(expected, { timeout: 8500 });
-      await expect(stamp).toHaveText(last);
+      await expect(stamp).toHaveAttribute("datetime", last!);
+      await expect(page.locator(".monitor-readout .signal")).toHaveText(
+        expected === "连续 3 次" ? "数据已过期" : "采样中断",
+      );
       await expect(page.locator(".cluster")).toContainText("上次采样");
     }
     dropped = false;
     await expect(alert).toHaveCount(0, { timeout: 8500 });
-    await expect(stamp).not.toHaveText(last);
+    await expect(stamp).not.toHaveAttribute("datetime", last!);
+    await expect(page.locator(".monitor-readout .signal")).toHaveText(
+      "监控正常",
+    );
     await page.locator(".legend button").click();
     await expect(page.locator("dialog")).toContainText("采集中断时段");
     await page.keyboard.press("Escape");

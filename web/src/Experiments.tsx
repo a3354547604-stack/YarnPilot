@@ -787,12 +787,26 @@ function Report({
             : stateLabel(item.state)}
         </span>
       </div>
-      <p>
-        {stamp(item.created)}　·　{l("队列 ", "Queue ")}
-        {item.spec.queue}　·　{item.mode.toUpperCase()} / {item.actor}　·　
-        {item.root}　·　{l("集群 ", "Cluster ")}
-        {item.cluster}
-      </p>
+      <div className="experiment-context">
+        <span>
+          {stamp(item.created)} · {l("队列 ", "Queue ")}
+          {item.spec.queue}
+        </span>
+        {item.cluster !== binding.cluster && (
+          <strong>{l("来自其他集群", "Different cluster")}</strong>
+        )}
+        <details className="work-location" open={ready}>
+          <summary>{l("运行环境", "Run environment")}</summary>
+          <code>
+            {item.mode.toLowerCase() === "local"
+              ? l("本地", "Local")
+              : item.mode.toUpperCase()}{" "}
+            · {item.actor} · {l("集群 ID", "Cluster ID")} {item.cluster}
+            <br />
+            {item.root}
+          </code>
+        </details>
+      </div>
       {ready ? (
         <div>
           <h3>

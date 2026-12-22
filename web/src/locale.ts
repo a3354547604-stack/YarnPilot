@@ -100,7 +100,7 @@ const zh = {
   Theme: "主题",
   Glass: "玻璃调节",
   "Active nodes": "活跃节点",
-  "Running apps": "运行中应用",
+  "Running apps": "运行中的应用",
   "Allocated vCores": "已分配 vCore",
   "Allocated memory": "已分配内存",
   "Resource allocation": "资源分配趋势",
@@ -108,8 +108,8 @@ const zh = {
   "Queue memory": "队列内存",
   Free: "可用",
   Details: "详情",
-  "Recent applications": "最近应用",
-  "View all": "查看全部应用",
+  "Recent applications": "最近运行的 YARN 应用",
+  "View all": "查看应用列表",
   Application: "应用名称",
   Status: "状态",
   Type: "类型",
@@ -122,7 +122,7 @@ const zh = {
   "All queues": "全部队列",
   "All states": "全部状态",
   "Clear filters": "清除筛选",
-  "Search by name or ID": "搜索名称或应用 ID",
+  "Search by name or ID": "搜索作业名、应用名或应用 ID",
   "No matching applications": "没有符合筛选条件的应用",
   "No YARN applications": "YARN 暂无应用记录",
   Node: "节点",
@@ -226,12 +226,6 @@ const zh = {
   "Inner shadow": "内阴影",
   Tint: "染色强度",
 };
-export const statusText = {
-  online: "Online",
-  stale: "Stale",
-  offline: "Offline",
-  loading: "Loading",
-} as const;
 export const statuses = {
   RUNNING: "Running",
   ACCEPTED: "Waiting",

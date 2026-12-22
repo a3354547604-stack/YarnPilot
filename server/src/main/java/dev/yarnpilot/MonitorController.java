@@ -8,7 +8,10 @@ final class MonitorController {
     private final SettingsController settings;
     private final ResourceManager rm;
 
-    MonitorController(SettingsController settings, ResourceManager rm) {
+    private final Jobs jobs;
+
+    MonitorController(SettingsController settings, ResourceManager rm, Jobs jobs) {
+        this.jobs = jobs;
         this.settings = settings;
         this.rm = rm;
     }
@@ -37,7 +40,8 @@ final class MonitorController {
         var queues = rm.read(url, "scheduler");
         var apps = rm.read(url, "apps?limit=100");
         if (!cluster.equals(rm.id(url))) return null;
-        return Snapshot.from(profile, cluster, metrics, nodes, queues, apps);
+        return Snapshot.from(profile, cluster, metrics, nodes, queues, apps,
+            app -> jobs.monitorRun(profile.id(), cluster, app));
     }
 
     private ResponseEntity<?> changed() {

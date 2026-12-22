@@ -1,5 +1,11 @@
 # 06 API 接口文档
 
+## v0.5.1-alpha.4 应用关联
+
+`GET /api/v1/clusters/{id}/overview` 中的 `applications[].name` 保留原值。新增可空字段 `applications[].run`，仅包含本机运行 `id` 和作业 `name` 两个字符串。旧响应缺省时按未关联处理。
+
+仅在 `yp-<运行 ID>` 能定位本机运行、连接 ID 与集群 ID 一致、YARN 应用名称与标签及用户通过原有跟踪校验、该应用 ID 已记入运行快照时返回关联。其他情况返回 `null`。监控先于跟踪器看到应用时暂时显示原名，后续采样可补齐。多个应用可以关联同一运行。无额外集群请求，无日志、路径或执行凭据进入该字段。
+
 ## v0.5.1-alpha.2 运行来源
 
 `GET /api/v1/work/runs?includeOrigin=true` 保留当前连接的列表顺序和原字段，每条记录额外带有 `origin`。单次作业为 null，批量作业的对象如下。

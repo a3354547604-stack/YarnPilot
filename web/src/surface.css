@@ -114,66 +114,6 @@ body:has(#inspector:not([hidden])) #tune {
 }
 .heading { margin: 30px 0 20px; gap: 16px; align-items: center; }
 .heading-copy { min-width: 0; }
-.headline { flex-wrap: wrap; gap: 12px; }
-.headline .badge {
-  padding: 5px 11px;
-  background: color-mix(in srgb, var(--paper) 70%, transparent);
-  box-shadow: var(--glaze), 0 2px 8px #173c5d0b;
-}
-.cluster {
-  gap: 7px 14px;
-  margin: 7px 0 0;
-  font-size: 13px;
-  color: var(--ink);
-  font-weight: 510;
-}
-.source-details { position: relative; max-width: 100%; }
-.source-details summary, .live-meta a {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  text-decoration: none;
-  cursor: pointer;
-  list-style: none;
-}
-.source-details summary::-webkit-details-marker { display: none; }
-.source-details summary svg { flex: none; }
-.source-details[open] summary svg:last-child { rotate: 180deg; }
-.source-details summary:hover { color: var(--key); }
-.source-details .live-meta {
-  position: absolute;
-  z-index: 6;
-  left: 0;
-  top: calc(100% + 10px);
-  width: min(300px, 88vw);
-  padding: 12px;
-  margin: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
-  background: color-mix(in srgb, var(--paper) 92%, transparent);
-  backdrop-filter: blur(22px) saturate(135%);
-  box-shadow: var(--glaze), 0 6px 24px #13294229, 0 25px 68px #17364730;
-  border-radius: 21px;
-}
-.live-meta code, .cluster .live-meta span { padding: 4px 8px; }
-.cluster .live-meta span { opacity: 1; margin: 0; background: transparent; }
-.cluster .live-meta a {
-  justify-content: space-between;
-  padding: 10px;
-  border-radius: 11px;
-  background: var(--well);
-  font-size: 13px;
-}
-.timestamp {
-  font-size: 13px;
-  width: fit-content;
-  color: var(--ink);
-  background: color-mix(in srgb, var(--paper) 67%, transparent);
-  backdrop-filter: blur(15px);
-  box-shadow: var(--glaze), var(--lift);
-}
-.cluster .timestamp { font-size: 12px; padding: 3px 9px; }
 .heading .segments.sub-pages {
   margin: 0;
   flex-shrink: 0;
@@ -331,11 +271,6 @@ body:has(#inspector:not([hidden])) #tune {
 @media (max-width: 700px) {
   header nav button { padding: 10px 3px; }
   .heading { display: flex; }
-  .headline { gap: 8px; }
-  .headline .badge { font-size: 11px; padding: 4px 8px; }
-  .cluster, .timestamp { font-size: 12px; }
-  .cluster { gap: 7px; }
-  .cluster .timestamp { padding: 0; background: none; backdrop-filter: none; box-shadow: none; }
   .segments.sub-pages button { font-size: 12px; padding: 9px 4px; }
   .heading .segments.sub-pages { gap: 0; padding: 4px; }
   .view-content .metric, .view-content .panel:not(.listing) { padding: 15px; border-radius: 21px; }
@@ -357,7 +292,6 @@ body:has(#inspector:not([hidden])) #tune {
   .exp-toolbar .plan-actions, .experiments .analysis-switch.exp-views { width: 100%; }
   .plan-actions button { flex: 1; }
   .plan-actions button:only-child { flex: none; }
-  .heading .timestamp { font-size: 11px; }
   .an-barrow { grid-template-columns: 70px minmax(0, 1fr) max-content; }
   .live-work .job-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .live-work .job-stats div { font-size: 12px; padding: 10px 8px; overflow-wrap: anywhere; }
@@ -400,7 +334,7 @@ body:has(#inspector:not([hidden])) #tune {
   :where(body:not(.tide)) .view-content :is(.metrics > .metric, .studio-grid > .panel) > :not(.cover),
   :where(body:not(.tide)) .view-content :is(.analysis, .exp-toolbar, .exp-timeline, .listing > .row, .job-stats),
   :where(body:not(.tide)) .view-content .pair > .panel > *, .rep-options:not([hidden]), .export-status:not(:empty),
-  .source-details[open] .live-meta, .run-diagnosis details[open] code {
+  .run-diagnosis details[open] code {
     animation: settle-content 410ms var(--rest) backwards;
     animation-delay: var(--delay, 0ms);
   }

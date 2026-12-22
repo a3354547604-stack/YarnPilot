@@ -12,7 +12,11 @@ const errors = {
   ...descriptions,
   SOURCE_CHANGED: "The connection changed. Reload to continue.",
 } as const;
-type Result = Monitor & { key: string; error?: keyof typeof errors };
+type Result = Monitor & {
+  key: string;
+  error?: keyof typeof errors;
+  resuming?: boolean;
+};
 const initial = (key: string): Result => ({
   key,
   ...waiting,
@@ -25,7 +29,13 @@ export function useLive(config: Config, paused: boolean) {
   useEffect(() => {
     // Configuration checks are explicit. Preserve the last reading on return
     // only when the saved profile is still the same.
-    set((old) => (old.key === key ? old : initial(key)));
+    set((old) =>
+      old.key !== key
+        ? initial(key)
+        : paused && old.sample
+          ? { ...old, resuming: true }
+          : old,
+    );
     if (!profile || paused) return;
     const controller = new AbortController();
     let pending = false;
@@ -69,6 +79,7 @@ export function useLive(config: Config, paused: boolean) {
       set((old) => ({
         ...sampleFailed(error === "SOURCE_CHANGED" ? initial(key) : old),
         key,
+        resuming: false,
         error,
       }));
     }

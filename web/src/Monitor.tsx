@@ -1,6 +1,11 @@
 import { GlassSelect } from "./GlassSelect";
 import { TideContext, TideSurface } from "./Tide";
-import { useContext, type ReactNode, type CSSProperties } from "react";
+import {
+  useContext,
+  type MouseEventHandler,
+  type ReactNode,
+  type CSSProperties,
+} from "react";
 import {
   Activity,
   ArrowRight,
@@ -24,6 +29,7 @@ import {
   time,
 } from "./model";
 import { t, statuses } from "./locale";
+import { say as l } from "./work";
 import { Trend } from "./Trend";
 
 export type Detail =
@@ -40,12 +46,15 @@ export type Props = Actions & { s: Sample };
 
 const show = (n: number | null | undefined) =>
   n == null ? "—" : String(+n.toFixed(3));
+const engine = (name: string | null) =>
+  name === "MAPREDUCE" ? "MapReduce" : (name ?? "—");
 const gib = (v: number | null | undefined) =>
   v == null ? "—" : show(v / 1024);
 const statusText = (state: string) =>
   Object.hasOwn(statuses, state)
     ? t(statuses[state as keyof typeof statuses])
     : state;
+const appName = (app: App) => app.run?.name || app.name;
 const health = (n: NodeInfo) =>
   n.report === "Healthy"
     ? t("Healthy")
@@ -86,12 +95,14 @@ function More({
   );
 }
 function Listing({
+  kind,
   title,
   head,
   rows,
   extra,
   empty,
 }: {
+  kind: "apps" | "nodes" | "queues";
   title: string;
   head: string[];
   rows: ReactNode[][];
@@ -99,7 +110,7 @@ function Listing({
   empty?: ReactNode;
 }) {
   return (
-    <section className="panel listing" data-glass=".61">
+    <section className="panel listing" data-list={kind} data-glass=".61">
       <div className="row">
         <h2>{title}</h2>
         {extra}
@@ -120,7 +131,9 @@ function Listing({
               {rows.map((r, i) => (
                 <tr key={i}>
                   {r.map((c, j) => (
-                    <td key={j}>{c}</td>
+                    <td key={j} data-label={head[j]}>
+                      {c}
+                    </td>
                   ))}
                 </tr>
               ))}
@@ -145,6 +158,7 @@ export function Applications({
     | { compact: true; filter?: never; set?: never }
     | { compact?: false; filter: Filters; set: (f: Filters) => void }
   )) {
+  const filtered = Boolean(filter.search || filter.state || filter.queue);
   const query = filter.search?.toLowerCase().trim() || "";
   const queueNames = [
     ...new Set(
@@ -168,7 +182,10 @@ export function Applications({
         (app) =>
           (!filter.queue || app.queue === filter.queue) &&
           (!filter.state || app.state === filter.state) &&
-          (app.name + " " + app.id).toLowerCase().includes(query),
+          [app.name, app.run?.name, app.id]
+            .join(" ")
+            .toLowerCase()
+            .includes(query),
       );
   return (
     <>
@@ -205,30 +222,53 @@ export function Applications({
               ...appStates.map((st) => ({ value: st, label: statusText(st) })),
             ]}
           />
-          <button className="more" onClick={() => set({})}>
+          <button
+            disabled={!filtered}
+            className="more"
+            onClick={(e) => {
+              set({});
+              e.currentTarget
+                .closest(".filters")
+                ?.querySelector("input")
+                ?.focus({ preventScroll: true });
+            }}
+          >
             {t("Clear filters")}
           </button>
         </section>
       )}
       <Listing
+        kind="apps"
         title={
           compact
             ? t("Recent applications")
-            : t("Applications") + " · " + jobs.length
+            : t("Applications") + (filtered ? "" : " · " + jobs.length)
         }
         extra={
           compact ? (
             <More action={() => go("applications")}>{t("View all")}</More>
-          ) : (
-            <small>{t("Up to 100 applications from YARN")}</small>
-          )
+          ) : filtered || s.applications.length >= 100 ? (
+            <small>
+              {filtered && (
+                <>
+                  {l("匹配", "Matched")} {jobs.length} / {s.applications.length}
+                </>
+              )}
+              {s.applications.length >= 100 && (
+                <>
+                  {filtered && " · "}
+                  {t("Up to 100 applications from YARN")}
+                </>
+              )}
+            </small>
+          ) : null
         }
         head={[
           t("Application"),
           t("Status"),
           t("Type"),
           t("Queue"),
-          "Application ID",
+          l("应用 ID", "Application ID"),
           t("Elapsed"),
         ]}
         empty={
@@ -248,10 +288,10 @@ export function Applications({
             >
               {job.type === "Hive" ? <Box size={16} /> : <Database size={15} />}
             </span>
-            {job.name}
+            {appName(job)}
           </button>,
           <Status job={job} />,
-          job.type ?? "—",
+          engine(job.type),
           job.queue ?? "—",
           <code>{job.id}</code>,
           duration(job.elapsedMs),
@@ -389,17 +429,15 @@ export function Overview(
                 </div>
               )}
             </div>
-            {(i < 2 || tide) && (
-              <button
-                className="cover"
-                aria-label={label}
-                onClick={(e) => {
-                  if (i === 0) go("nodes");
-                  else if (i === 1) go("applications", { state: "RUNNING" });
-                  else open(e.currentTarget, { rows: s.history });
-                }}
-              />
-            )}
+            <button
+              className="cover"
+              aria-label={label}
+              onClick={(e) => {
+                if (i === 0) go("nodes");
+                else if (i === 1) go("applications", { state: "RUNNING" });
+                else open(e.currentTarget, { rows: s.history });
+              }}
+            />
           </section>
         ))}
       </div>
@@ -496,6 +534,7 @@ export function Overview(
 export function Nodes({ s, open }: Props) {
   return (
     <Listing
+      kind="nodes"
       title={t("Workers")}
       empty={t("No workers reported")}
       head={[
@@ -516,7 +555,7 @@ export function Nodes({ s, open }: Props) {
         <span
           className={"badge " + (node.state === "RUNNING" ? "green" : "amber")}
         >
-          {node.state}
+          {statusText(node.state)}
         </span>,
         nodeMemory(node),
         nodeCores(node),
@@ -528,6 +567,7 @@ export function Nodes({ s, open }: Props) {
 export function Queues({ s, open, go }: Props) {
   return (
     <Listing
+      kind="queues"
       title={t("Capacity and allocation")}
       empty={t("No leaf queue data from this scheduler")}
       head={[
@@ -557,9 +597,22 @@ export function Queues({ s, open, go }: Props) {
         ) : (
           "—"
         ),
-        show(queue.running),
+        queue.running ? (
+          <button
+            className="wait running"
+            onClick={() =>
+              go("applications", { queue: queue.name, state: "RUNNING" })
+            }
+            aria-label={queue.name + " · " + t("Running") + " " + queue.running}
+          >
+            {queue.running}
+          </button>
+        ) : (
+          show(queue.running)
+        ),
         queue.waiting ? (
           <button
+            aria-label={queue.name + " · " + t("Waiting") + " " + queue.waiting}
             className="wait"
             onClick={() =>
               go("applications", { queue: queue.name, state: "ACCEPTED" })
@@ -583,7 +636,9 @@ export function DetailView({
   close,
   stamp,
   clusterId,
+  followRun,
 }: {
+  followRun?: MouseEventHandler<HTMLAnchorElement>;
   clusterId: string | null;
   detail: Detail;
   go: Actions["go"];
@@ -612,6 +667,17 @@ export function DetailView({
           {field(t("Running apps"), q.running)}
           {field(t("Waiting applications"), q.waiting)}
           <div className="flex flex-wrap gap-3 mt-4">
+            {(q.running ?? 0) > 0 && (
+              <button
+                className="soft"
+                onClick={() =>
+                  go("applications", { queue: q.name, state: "RUNNING" })
+                }
+              >
+                {l("查看运行中的应用", "View running apps")}
+                <ArrowRight size={15} />
+              </button>
+            )}
             {(q.waiting ?? 0) > 0 && (
               <button
                 className="primary"
@@ -642,7 +708,7 @@ export function DetailView({
           </p>
           {field(t("Status"), <Status job={a} />)}
           {field(t("Queue"), a.queue)}
-          {field(t("Type"), a.type)}
+          {field(t("Type"), engine(a.type))}
           {field(t("Elapsed"), duration(a.elapsedMs))}
           {field(
             t("Progress"),
@@ -650,10 +716,40 @@ export function DetailView({
           )}
           {field(
             t("Resource usage"),
-            gib(a.memoryMiB) + " GiB · " + show(a.cores) + " vCore",
+            a.memoryMiB == null && a.cores == null
+              ? t("Not reported by this cluster")
+              : [
+                  a.memoryMiB == null ? null : gib(a.memoryMiB) + " GiB",
+                  a.cores == null ? null : show(a.cores) + " vCore",
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
           )}
           {a.state === "ACCEPTED" &&
-            field(t("Requested memory"), gib(a.requestedMiB) + " GiB")}
+            field(
+              t("Requested memory"),
+              a.requestedMiB == null
+                ? t("Not reported by this cluster")
+                : gib(a.requestedMiB) + " GiB",
+            )}
+          {a.run && (
+            <>
+              <div className="native-application">
+                {l("YARN 原始名称", "YARN name")}
+                <code>{a.name}</code>
+              </div>
+              {followRun && (
+                <a
+                  className="soft follow-run"
+                  href={"?run=" + encodeURIComponent(a.run.id) + "#runs"}
+                  onClick={followRun}
+                >
+                  {l("查看作业运行记录", "View job run")}{" "}
+                  <ArrowRight size={15} />
+                </a>
+              )}
+            </>
+          )}
         </>
       );
     }
@@ -661,7 +757,7 @@ export function DetailView({
       const n = detail.node;
       return (
         <>
-          {field(t("Status"), n.state)}
+          {field(t("Status"), statusText(n.state))}
           {field(t("Health report"), health(n))}
           {field(t("Allocated memory"), nodeMemory(n))}
           {field(t("Allocated vCores"), nodeCores(n))}
@@ -696,7 +792,7 @@ export function DetailView({
       <div className="row">
         <h2 id="detail-title">
           {"job" in detail
-            ? detail.job.name
+            ? appName(detail.job)
             : "node" in detail
               ? detail.node.name
               : "queue" in detail
@@ -709,7 +805,7 @@ export function DetailView({
       </div>
       {body()}
       <p className="sub">
-        {t("Live data")}
+        {l("采样快照", "Snapshot")}
         {clusterId && " · " + clusterId} · {time(stamp)} UTC+8
       </p>
     </>
