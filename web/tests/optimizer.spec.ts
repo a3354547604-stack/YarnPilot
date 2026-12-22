@@ -1,3 +1,4 @@
+import { chooseOption } from "./choose";
 import { test, expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -259,12 +260,12 @@ test("重选优化标签和刷新保留历史，切换实验不沿用旧编号",
   );
   await page.goto(target + "&optimization=old#experiments");
   const history = page.getByRole("combobox", { name: "优化历史" });
-  await expect(history).toHaveValue("old");
+  await expect(history).toHaveAttribute("value", "old");
   await button("自动优化").click();
   expect(new URL(page.url()).searchParams.get("optimization")).toBe("old");
   await page.reload();
-  await expect(history).toHaveValue("old");
-  await page.getByRole("combobox", { name: "实验历史" }).selectOption("exp2");
+  await expect(history).toHaveAttribute("value", "old");
+  await chooseOption(page.getByRole("combobox", { name: "实验历史" }), "exp2");
   await expect(button("自动优化")).toHaveAttribute("aria-pressed", "true");
   await expect(button("预览优化方案")).toBeVisible();
   expect(new URL(page.url()).searchParams.has("optimization")).toBe(false);
@@ -388,7 +389,7 @@ test("版本采用后不可重复采用，旧预览失效，脱敏导出排除�
   const body = await readFile(await (await download).path(), "utf8");
   expect(JSON.parse(body).trials[0].load.running).toBe(0);
   expect(body).not.toMatch(/private-|application_|"exp"/);
-  await page.getByRole("combobox", { name: "优化历史" }).selectOption("old");
+  await chooseOption(page.getByRole("combobox", { name: "优化历史" }), "old");
   await expect(button("确认启动优化")).toBeDisabled();
   expect(errors).toEqual([]);
 });

@@ -1,3 +1,4 @@
+import { GlassSelect } from "./GlassSelect";
 import type { Experiment, Round, Spec } from "./Experiments";
 import { say as l } from "./work";
 
@@ -29,16 +30,21 @@ export function Limits({
       <div className="studio-controls exp-limits">
         <label>
           {l("重复组数", "Pairs")}
-          <select
+          <GlassSelect
             value={spec.repeats}
-            onChange={(e) => set({ repeats: Number(e.target.value) })}
-          >
-            {[1, 2, 3, 4, 5].map((n) => (
-              <option key={n} value={n}>
-                {n} {l("组", "pairs")} · {n * 2} {l("轮", "rounds")}
-              </option>
-            ))}
-          </select>
+            onChange={(repeats) => set({ repeats })}
+            options={[1, 2, 3, 4, 5].map((n) => ({
+              value: n,
+              label:
+                n +
+                " " +
+                l("组", "pairs") +
+                " · " +
+                n * 2 +
+                " " +
+                l("轮", "rounds"),
+            }))}
+          />
         </label>
         <label>
           {l("最多提交的作业数", "Job budget")}

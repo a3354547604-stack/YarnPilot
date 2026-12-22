@@ -64,6 +64,7 @@ import { GlassLens } from "./vendor/liquid-glass/glass-lens";
 import "./surface.css";
 import "./tide.css";
 import "./settings.css";
+import "./glass-select.css";
 
 // Old bookmarks may still carry a source selector. Keep the route and record IDs.
 const initialUrl = new URL(location.href);

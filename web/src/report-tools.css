@@ -50,7 +50,7 @@
   flex-wrap: wrap;
   gap: 14px;
 }
-.rep-select select {
+.rep-select .glass-select {
   flex: 1;
   max-width: 100%;
   min-width: min(250px, 100%);
@@ -115,7 +115,7 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 6px;
   }
-  .rep-options .rep-select select {
+  .rep-options .rep-select .glass-select {
     width: 100%;
   }
   .rep-compare .exp-load-grid table,

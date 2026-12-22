@@ -1,3 +1,4 @@
+import { chooseOption } from "./choose";
 import { test, expect } from "@playwright/test";
 import { createServer } from "node:http";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -611,9 +612,9 @@ test("双轮实验先核对后提交，重复刷新不重启，停止后无加�
       "每日订单汇总",
     );
     const controls = page.locator(".exp-limits");
-    await expect(controls.locator("select")).toHaveValue("1");
+    await expect(controls.getByRole("combobox")).toHaveAttribute("value", "1");
     await expect(controls.locator("input").first()).toHaveValue("6");
-    await controls.locator("select").selectOption("3");
+    await chooseOption(controls.getByRole("combobox"), "3");
     await expect(controls.locator("input").first()).toHaveValue("18");
     await controls.locator("input").first().fill("6");
     await controls.locator("input").last().fill("35");
@@ -650,7 +651,7 @@ test("双轮实验先核对后提交，重复刷新不重启，停止后无加�
     await expect(page.locator(".exp-metrics strong").nth(2)).toHaveText("—");
     await button("按此方案新建").click();
     await expect(page.locator(".exp-line")).toHaveCount(3);
-    await expect(controls.locator("select")).toHaveValue("3");
+    await expect(controls.getByRole("combobox")).toHaveAttribute("value", "3");
     await expect(controls.locator("input").first()).toHaveValue("6");
     await expect(controls.locator("input").last()).toHaveValue("35");
     await page.goto(base + "/?source=live&experiment=missing#experiments");
@@ -784,15 +785,15 @@ test("HBase 检查与启用分开，按键回读不使用本机记录兜底", as
     await button("回读核验").click();
     await expect(page.locator(".hb-detail")).toHaveCount(0);
     await expect(page.locator(".hb [role=alert]")).toContainText("没有该行");
-    await page.locator(".hb-filters select").selectOption("HIVE");
+    await chooseOption(page.locator(".hb-filters .glass-select"), "HIVE");
     await button("查询").click();
     await expect(page.locator(".hb")).toContainText("没有匹配的应用");
     await button("暂停同步").click();
     await button("恢复同步").click();
     await expect(button("暂停同步")).toBeEnabled();
     missing = false;
-    const pick = page.locator(".hb .vertical select");
-    await pick.selectOption("one");
+    const pick = page.locator(".hb .vertical .glass-select");
+    await chooseOption(pick, "one");
     await expect(page.locator(".hb-scope")).toContainText("全部行与快照一致");
     expect(new URL(page.url()).searchParams.get("archive")).toBe("one");
     await page.reload();
@@ -802,7 +803,7 @@ test("HBase 检查与启用分开，按键回读不使用本机记录兜底", as
     await button("刷新本次指标").click();
     await expect(page.locator(".hb [role=alert]")).toContainText("不一致");
     await expect(page.locator(".hb-app, .hb-detail, .hb-types")).toHaveCount(0);
-    await pick.selectOption("two");
+    await chooseOption(pick, "two");
     await expect(page.locator(".hb-scope")).toContainText("未同步");
     await expect(page.locator(".hb-key, .hb-app")).toHaveCount(0);
     await button("按时间查询").click();
@@ -1009,7 +1010,7 @@ test("实验回放与分析按轮查询，资源缺口不插值，证据不全�
     await plot.press("ArrowRight");
     await expect(plot).toHaveAttribute("aria-valuenow", "2000");
     await expect(page.locator(".exp-lane .resource-cursor")).toHaveCount(4);
-    await page.getByLabel("采样对象").selectOption("queue");
+    await chooseOption(page.getByLabel("采样对象"), "queue");
     await expect(legend).toContainText("64 MB");
     await page.getByRole("button", { name: "vCores", exact: true }).click();
     await expect(legend).toContainText("2 vCores");

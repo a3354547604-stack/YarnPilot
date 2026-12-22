@@ -1,3 +1,4 @@
+import { GlassSelect } from "./GlassSelect";
 import { useState, useEffect, type ReactNode } from "react";
 import {
   Check,
@@ -227,20 +228,25 @@ export function ReportTools({
                 <Columns2 size={16} />
                 {l("对照实验", "Reference experiment")}
               </label>
-              <select
+              <GlassSelect
                 id="rep-select"
                 value={refId}
-                onChange={(e) => choose(e.target.value)}
-              >
-                <option value="">
-                  {l("仅导出本次实验", "Current experiment only")}
-                </option>
-                {options.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.spec.name} · {shortId(x.id)}
-                  </option>
-                ))}
-              </select>
+                placeholder={l(
+                  "请重新选择对照实验",
+                  "Reselect reference experiment",
+                )}
+                onChange={(id) => choose(id)}
+                options={[
+                  {
+                    value: "",
+                    label: l("仅导出本次实验", "Current experiment only"),
+                  },
+                  ...options.map((x) => ({
+                    value: x.id,
+                    label: x.spec.name + " · " + shortId(x.id),
+                  })),
+                ]}
+              />
             </div>
             {refId && !reference && (
               <p role="alert">

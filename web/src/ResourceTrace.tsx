@@ -1,3 +1,4 @@
+import { GlassSelect } from "./GlassSelect";
 import { useState, useEffect, useRef } from "react";
 import { api, say as l } from "./work";
 import {
@@ -447,27 +448,21 @@ export function ResourceTrace({
           {live ? l("实时采集", "Live") : l("历史回放", "History")} ·{" "}
           {period / 1000} s
         </small>
-        <select
+        <GlassSelect
           aria-label={l("采样对象", "Resource scope")}
           value={scope}
-          onChange={(e) => setScope(e.target.value)}
-        >
-          <option value="cluster">{l("整个集群", "Cluster")}</option>
-          <option value="queue">
-            {l("队列 ", "Queue ")}
-            {item.spec.queue}
-          </option>
-          {item.spec.tasks.map((tpl) => (
-            <option key={tpl.template} value={tpl.template}>
-              {t(templates[tpl.template].label)}
-            </option>
-          ))}
-          {apps.map((id) => (
-            <option key={id} value={id}>
-              {id}
-            </option>
-          ))}
-        </select>
+          placeholder={l("请重新选择采样对象", "Reselect resource scope")}
+          onChange={setScope}
+          options={[
+            { value: "cluster", label: l("整个集群", "Cluster") },
+            { value: "queue", label: l("队列 ", "Queue ") + item.spec.queue },
+            ...item.spec.tasks.map((tpl) => ({
+              value: tpl.template,
+              label: t(templates[tpl.template].label),
+            })),
+            ...apps.map((id) => ({ value: id, label: id })),
+          ]}
+        />
         <div>
           {(["memoryMB", "vcores"] as const).map((m) => (
             <button

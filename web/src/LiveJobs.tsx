@@ -1,3 +1,4 @@
+import { GlassSelect } from "./GlassSelect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowRight,
@@ -358,27 +359,25 @@ export function LiveSetup({ binding, work, go }: Actions) {
                   {l("添加输入", "Add input")}
                 </button>
               </div>
-              <select
+              <GlassSelect
                 id="job-input-version"
                 value={file?.id ?? ""}
                 disabled={busy || !compatible.length}
-                onChange={(e) => edit({ input: e.target.value })}
-              >
-                <option disabled value="">
-                  {!loaded && busy
+                onChange={(input) => edit({ input })}
+                placeholder={
+                  !loaded && busy
                     ? t("Loading")
                     : !loaded
                       ? l("读取失败", "Load failed")
                       : !compatible.length
                         ? l("暂无兼容版本", "No compatible inputs")
-                        : l("选择兼容版本", "Choose an input")}
-                </option>
-                {compatible.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {format(f)}
-                  </option>
-                ))}
-              </select>
+                        : l("选择兼容版本", "Choose an input")
+                }
+                options={compatible.map((f) => ({
+                  value: f.id,
+                  label: format(f),
+                }))}
+              />
             </div>
             {file ? (
               <details className="input-check">
@@ -758,20 +757,17 @@ export function LiveRuns({
             onChange={(e) => setQuery(e.target.value)}
           />
           <div className="run-filters">
-            <select
+            <GlassSelect<Source | "">
               aria-label={l("作业来源", "Job source")}
               value={source}
-              onChange={(e) => setSource(e.target.value as Source | "")}
-            >
-              <option value="">{l("全部来源", "All sources")}</option>
-              {(["MANUAL", "EXPERIMENT", "OPTIMIZATION"] as const).map(
-                (kind) => (
-                  <option key={kind} value={kind}>
-                    {sourceLabel(kind)}
-                  </option>
+              onChange={setSource}
+              options={[
+                { value: "", label: l("全部来源", "All sources") },
+                ...(["MANUAL", "EXPERIMENT", "OPTIMIZATION"] as const).map(
+                  (kind) => ({ value: kind, label: sourceLabel(kind) }),
                 ),
-              )}
-            </select>
+              ]}
+            />
             {(activeCount > 0 || activeOnly) && (
               <button
                 className="active-filter"

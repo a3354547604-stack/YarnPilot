@@ -48,7 +48,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
   margin-top: 22px;
 }
-.hb .studio-controls select {
+.hb .studio-controls .glass-select {
   text-overflow: ellipsis;
 }
 .hb .hb-key input {

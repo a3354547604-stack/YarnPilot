@@ -66,7 +66,7 @@ svg.lucide {
   margin-bottom: 16px;
   padding: 16px 22px;
 }
-.filters select,
+.filters .glass-select,
 .find,
 .soft {
   border: 0;
@@ -93,10 +93,6 @@ svg.lucide {
 }
 .find input::placeholder {
   color: var(--sub);
-}
-select option {
-  background: var(--paper);
-  color: var(--ink);
 }
 .primary {
   background: #006c69;
@@ -167,7 +163,7 @@ progress {
     gap: 8px;
     padding: 12px;
   }
-  .filters select {
+  .filters .glass-select {
     max-width: 48%;
     padding-inline: 9px;
   }

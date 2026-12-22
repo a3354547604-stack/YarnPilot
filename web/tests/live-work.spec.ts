@@ -1,3 +1,4 @@
+import { chooseOption } from "./choose";
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
@@ -46,10 +47,9 @@ test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({
   const input = await downloading;
   expect(await readFile(await input.path())).toEqual(sample);
   await side.locator(".run-with button").first().click();
-  await expect(page.locator(".live-work select option:checked")).toContainText(
-    name,
-    { timeout: 18000 },
-  );
+  await expect(page.locator("#job-input-version")).toContainText(name, {
+    timeout: 18000,
+  });
   await page.locator(".live-work input").first().fill("Web · WordCount");
   await button(/核对作业|Review job/).click();
   await expect(side.locator(".review")).toContainText(sha, { timeout: 15000 });
@@ -67,7 +67,7 @@ test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({
     { timeout: 65000 },
   );
   await expect(side).toContainText(/单词总数 3|Total words 3/);
-  await page.locator(".run-filters select").selectOption("MANUAL");
+  await chooseOption(page.locator(".run-filters .glass-select"), "MANUAL");
   await expect(side.locator("h2")).toHaveText("Web · WordCount");
   const run = new URL(page.url()).searchParams.get("run");
   expect(run).toMatch(/^[a-f0-9]{32}$/);

@@ -1,4 +1,6 @@
-# YarnPilot Web · v0.5.1-alpha.2
+# YarnPilot Web · v0.5.1-alpha.3
+
+工作台的下拉菜单使用 [GlassSelect](src/GlassSelect.tsx) 和 [共享样式](src/glass-select.css)。用 `value`、`options` 和 `onChange` 传递字符串或数值，缺失时提供 `placeholder`。空字符串可作为「全部」的真实选项。用原生标签或 `aria-label` 命名控件。构建后运行 `npx playwright test glass-select.spec.ts` 验证键盘、触屏和视口定位。
 
 「运行记录」使用带来源的运行列表，来源筛选和状态筛选均在本地完成。单次作业可沿用参数，有不同草稿时先询问。关联的实验与优化链接在新标签页打开。数据管理在窄屏已有输入时收起上传表单。
 

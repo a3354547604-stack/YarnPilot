@@ -1,3 +1,4 @@
+import { GlassSelect } from "./GlassSelect";
 import { TideContext, TideSurface } from "./Tide";
 import { useContext, type ReactNode, type CSSProperties } from "react";
 import {
@@ -186,28 +187,24 @@ export function Applications({
               onChange={(e) => set({ ...filter, search: e.target.value })}
             />
           </label>
-          <select
+          <GlassSelect
             aria-label={t("Queue")}
             value={filter.queue || ""}
-            onChange={(e) => set({ ...filter, queue: e.target.value })}
-          >
-            <option value="">{t("All queues")}</option>
-            {queueNames.map((q) => (
-              <option key={q}>{q}</option>
-            ))}
-          </select>
-          <select
+            onChange={(queue) => set({ ...filter, queue })}
+            options={[
+              { value: "", label: t("All queues") },
+              ...queueNames.map((q) => ({ value: q, label: q })),
+            ]}
+          />
+          <GlassSelect
             aria-label={t("Status")}
             value={filter.state || ""}
-            onChange={(e) => set({ ...filter, state: e.target.value })}
-          >
-            <option value="">{t("All states")}</option>
-            {appStates.map((st) => (
-              <option key={st} value={st}>
-                {statusText(st)}
-              </option>
-            ))}
-          </select>
+            onChange={(state) => set({ ...filter, state })}
+            options={[
+              { value: "", label: t("All states") },
+              ...appStates.map((st) => ({ value: st, label: statusText(st) })),
+            ]}
+          />
           <button className="more" onClick={() => set({})}>
             {t("Clear filters")}
           </button>

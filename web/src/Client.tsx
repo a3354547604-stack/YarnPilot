@@ -1,3 +1,4 @@
+import { GlassSelect } from "./GlassSelect";
 import { useEffect, useRef, useState } from "react";
 import { KeyRound, ShieldCheck } from "lucide-react";
 import { api, problem, say as l, type Binding, type Target } from "./work";
@@ -355,20 +356,19 @@ export function Client({
                   <div className="studio-controls">
                     <label>
                       {l("执行方式", "Execution")}
-                      <select
+                      <GlassSelect<Target["mode"]>
                         value={draft.mode}
-                        onChange={(e) =>
-                          edit({
-                            mode: e.target.value as Target["mode"],
-                            port: draft.port || 22,
-                          })
+                        onChange={(mode) =>
+                          edit({ mode, port: draft.port || 22 })
                         }
-                      >
-                        <option value="ssh">SSH</option>
-                        <option value="local">
-                          {l("本地客户端", "Local client")}
-                        </option>
-                      </select>
+                        options={[
+                          { value: "ssh", label: "SSH" },
+                          {
+                            value: "local",
+                            label: l("本地客户端", "Local client"),
+                          },
+                        ]}
+                      />
                     </label>
                     {field(
                       "root",

@@ -1,3 +1,4 @@
+import { chooseOption } from "./choose";
 import { expect, test, type Page } from "@playwright/test";
 import { resolve } from "node:path";
 import { reading, serveMonitor } from "./monitor-fixture";
@@ -133,7 +134,10 @@ test("上传只写一次，保留各模板的作业名称、队列和指定版�
   await add.click();
   await page.locator(".add-input input[type=file]").setInputFiles(file);
   await button(page, "上传至 HDFS").click();
-  await expect(page.locator("#job-input-version")).toHaveValue("id0");
+  await expect(page.locator("#job-input-version")).toHaveAttribute(
+    "value",
+    "id0",
+  );
   await page.locator(".studio-list button").nth(1).click();
   await page.getByLabel("作业名称").fill("搜索词");
   await page.locator(".studio-list button").first().click();
@@ -146,7 +150,10 @@ test("上传只写一次，保留各模板的作业名称、队列和指定版�
   ).toContainText("v2 已写入");
   await expect(button(page, "上传至 HDFS")).toBeDisabled();
   await page.locator(".run-with button").click();
-  await expect(page.locator("#job-input-version")).toHaveValue("id1");
+  await expect(page.locator("#job-input-version")).toHaveAttribute(
+    "value",
+    "id1",
+  );
   await expect(page.getByLabel("作业名称")).toHaveValue("我的统计");
   const queue = page.getByLabel("队列", { exact: true });
   await expect(queue).toHaveValue("root.alpha");
@@ -176,7 +183,7 @@ test("实验在原位补输入，切页后恢复顺序、预算与绑定版本�
   await expect(save).toBeDisabled();
   await page.getByRole("checkbox", { name: "通用词频统计" }).check();
   await button(page, "上移 通用词频统计").click();
-  await page.locator(".exp-limits select").selectOption("2");
+  await chooseOption(page.locator(".exp-limits .glass-select"), "2");
   await page.locator(".exp-limits input").first().fill("6");
   await button(page, "添加输入 · 通用词频统计").click();
   await page.locator(".add-input input[type=file]").setInputFiles(file);
@@ -189,16 +196,25 @@ test("实验在原位补输入，切页后恢复顺序、预算与绑定版本�
   await button(page, "数据管理").click();
   await button(page, "作业中心").click();
   await expect(page.getByLabel("实验名称")).toHaveValue("对照一");
-  await expect(page.locator(".exp-line select").first()).toHaveValue("id0");
+  await expect(page.locator(".exp-line .glass-select").first()).toHaveAttribute(
+    "value",
+    "id0",
+  );
   await expect(page.locator(".exp-limits input").first()).toHaveValue("6");
   await expect(page.locator(".exp-budget")).toContainText("预算不足");
   await expect(save).toBeEnabled();
   await button(page, "运行记录").click();
   files[1] = { ...files[1], id: "replacement" };
   await button(page, "性能实验").click();
-  await expect(page.locator(".exp-line select").first()).toHaveValue("");
+  await expect(page.locator(".exp-line .glass-select").first()).toHaveAttribute(
+    "value",
+    "",
+  );
   await expect(save).toBeDisabled();
-  await page.locator(".exp-line select").first().selectOption("replacement");
+  await chooseOption(
+    page.locator(".exp-line .glass-select").first(),
+    "replacement",
+  );
   await expect(save).toBeEnabled();
   for (const width of [360, 390, 768, 1024, 1366]) {
     await page.setViewportSize({ width, height: 800 });
@@ -304,7 +320,7 @@ test("按来源查找运行，批量作业只能跳回对应任务管理", async
   await expect(page.locator(".cluster")).toContainText("运行记录");
   await expect(button(page, "停止作业")).toBeVisible();
   await button(page, "停止作业").click();
-  await source.selectOption("OPTIMIZATION");
+  await chooseOption(source, "OPTIMIZATION");
   await expect(page.locator(".parent-run")).toContainText("第 4 轮 · 并发 2");
   await expect(page.locator(".parent-run a")).toHaveAttribute(
     "href",
@@ -316,18 +332,18 @@ test("按来源查找运行，批量作业只能跳回对应任务管理", async
   );
   await expect(button(page, "确认停止关联应用")).toHaveCount(0);
   await expect(button(page, "停止作业")).toHaveCount(0);
-  await source.selectOption("EXPERIMENT");
+  await chooseOption(source, "EXPERIMENT");
   await expect(page.locator(".parent-run")).toContainText("第 2 组 · 并发 2");
   await expect(page.locator(".parent-run a")).toHaveAttribute(
     "href",
     "?experiment=" + experiment + "#experiments",
   );
   await expect(button(page, "沿用参数新建作业")).toHaveCount(0);
-  await source.selectOption("");
+  await chooseOption(source, "");
   await page.getByLabel("搜索运行记录").fill("root.test");
   await page.getByRole("button", { name: /未结束/ }).click();
   await expect(page.locator(".studio-list button")).toHaveCount(2);
-  await source.selectOption("MANUAL");
+  await chooseOption(source, "MANUAL");
   await expect(page.locator(".studio-list button")).toHaveCount(1);
   await expect(button(page, "停止作业")).toBeVisible();
   await button(page, "清除筛选").click();

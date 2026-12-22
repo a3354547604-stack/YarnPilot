@@ -40,7 +40,7 @@
   padding: 14px;
   border-radius: 16px;
 }
-.live-work select,
+.live-work .glass-select,
 .live-work input {
   max-width: 100%;
 }
@@ -249,7 +249,7 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-.live-work .run-filters select {
+.live-work .run-filters .glass-select {
   width: auto;
   padding: 8px 12px;
   font-size: 13px;

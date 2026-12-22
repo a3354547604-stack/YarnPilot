@@ -1,3 +1,4 @@
+import { GlassSelect } from "./GlassSelect";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Upload, X } from "lucide-react";
 import {
@@ -92,13 +93,11 @@ function FilePicker({
   return (
     <label>
       {label}
-      <select value={kind} onChange={(e) => setKind(e.target.value as Dataset)}>
-        {kinds.map((k) => (
-          <option value={k} key={k}>
-            {formatLabel(k)}
-          </option>
-        ))}
-      </select>
+      <GlassSelect
+        value={kind}
+        onChange={setKind}
+        options={kinds.map((k) => ({ value: k, label: formatLabel(k) }))}
+      />
     </label>
   );
 }

@@ -1,6 +1,8 @@
-# YarnPilot v0.5.1-alpha.2 使用指南
+# YarnPilot v0.5.1-alpha.3 使用指南
 
 ## 查找作业与输入
+
+点开「数据格式」或「输入版本」即可查看选项，勾号表示当前值。用 ↑ ↓ 浏览，Home 和 End 跳到首尾，回车确认，Esc 取消。名称较长时展开查看完整内容。选择输入后仍需单独核对并提交作业。
 
 - 在「作业中心 → 运行记录」选择「单次作业」查找手动提交的作业。在「YARN 应用」查找集群里所有可见应用。一次 Hive 作业可能关联多个应用 ID。
 - 查找某次实验可输入实验名称，选择「性能实验」或「自动优化」。从详情打开所属任务，原页保留筛选。需要中止时，在所属任务页确认停止。单次作业仍在运行详情中停止。
@@ -14,10 +16,10 @@
 本版用于单用户本机演示。若已有 v0.2、v0.3 或 v0.4 试用版，先按文末步骤停服和备份。保留旧包，完整解压到新目录。Windows 可在下载目录用 PowerShell 执行以下命令，将输出与同名 ZIP 的 .sha256 文件或验收记录比对。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\YarnPilot-0.5.1-alpha.2.zip
+Get-FileHash -Algorithm SHA256 -LiteralPath .\YarnPilot-0.5.1-alpha.3.zip
 ```
 
-首次启动请核对终端日志中的 YarnPilot 版本为 v0.5.1-alpha.2。若浏览器仍显示旧页面，请重新加载。作业客户端和 HBase 网关均须另行启用。已有实验来自 Windows、WSL 2 Docker、Hadoop 3.3.6 一主两工作节点、Hive 3.1.3 和 HBase 2.5.16-hadoop3（单机或双 RegionServer）。多容器共用一台宿主机。未验证 Kerberos、高可用、VMware 和 Linux 真机。
+首次启动请核对终端日志中的 YarnPilot 版本为 v0.5.1-alpha.3。若浏览器仍显示旧页面，请重新加载。作业客户端和 HBase 网关均须另行启用。已有实验来自 Windows、WSL 2 Docker、Hadoop 3.3.6 一主两工作节点、Hive 3.1.3 和 HBase 2.5.16-hadoop3（单机或双 RegionServer）。多容器共用一台宿主机。未验证 Kerberos、高可用、VMware 和 Linux 真机。
 
 ## 从模板或实验开始
 

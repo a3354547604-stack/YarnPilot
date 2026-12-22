@@ -21,7 +21,7 @@ body.night {
   --selected: #c9eaff21;
   --blue: #95cbff;
 }
-body, input, select, button, time, .timestamp, output, tbody, .exp-metrics {
+body, input, button, time, .timestamp, output, tbody, .exp-metrics {
   font-variant-numeric: lining-nums tabular-nums;
 }
 h1, h2, h3, .an-headline, .description { text-wrap: balance; }
@@ -228,7 +228,7 @@ body:has(#inspector:not([hidden])) #tune {
     0 2px 4px #052f3820, 0 9px 18px -9px #00685c70;
 }
 .soft, .rep-actions button { background-color: var(--track); border-radius: 24px; }
-.studio-controls :is(input, select):focus-visible, .connection-inputs input:focus-visible {
+.studio-controls :is(input, .glass-select):focus-visible, .connection-inputs input:focus-visible {
   outline: 2px solid var(--key);
   outline-offset: 1px;
   box-shadow: 0 0 0 5px color-mix(in srgb, var(--key) 13%, transparent);
@@ -239,7 +239,7 @@ body:has(#inspector:not([hidden])) #tune {
 /* Experiment operations stay with history. Export belongs to the report. */
 .exp-toolbar { flex-wrap: wrap; gap: 12px; }
 .plan-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
-.exp-toolbar select, .exp-toolbar:has(.exp-views) select {
+.exp-toolbar .glass-select, .exp-toolbar:has(.exp-views) .glass-select {
   flex: 1;
   max-width: 46%;
   border-radius: 20px;
@@ -317,7 +317,7 @@ body:has(#inspector:not([hidden])) #tune {
 }
 @media (max-width: 970px) {
   .heading { flex-wrap: wrap; margin: 20px 0 16px; gap: 12px; }
-  .exp-toolbar:has(.exp-views) select { max-width: 100%; }
+  .exp-toolbar:has(.exp-views) .glass-select { max-width: 100%; }
   .exp-toolbar .exp-views { order: 3; }
 }
 @media (max-width: 900px) {
@@ -342,7 +342,7 @@ body:has(#inspector:not([hidden])) #tune {
   .view-content .studio-grid, .settings-grid { gap: 12px; }
   .an-title .an-source { margin-left: 0; font-size: 12px; }
   .an-title h2 { flex-basis: 100%; font-size: 19px; }
-  .exp-toolbar select, .exp-toolbar:has(.exp-views) select { flex-basis: 100%; max-width: 100%; }
+  .exp-toolbar .glass-select, .exp-toolbar:has(.exp-views) .glass-select { flex-basis: 100%; max-width: 100%; }
   .exp-toolbar .plan-actions { margin: 0; }
   .analysis .rep-actions { justify-content: space-between; }
   .analysis .rep-actions small { font-size: 12px; }
@@ -368,7 +368,7 @@ body:has(#inspector:not([hidden])) #tune {
 }
 @media (max-width: 700px) {
   .exp-toolbar:has(.exp-views) { gap: 8px; }
-  .exp-toolbar:has(.exp-views) select { min-width: 0; width: 100%; max-width: 100%; }
+  .exp-toolbar:has(.exp-views) .glass-select { min-width: 0; width: 100%; max-width: 100%; }
   .exp-toolbar:has(.exp-views) .plan-actions,
   .experiments .exp-toolbar .exp-views { width: 100%; }
   .exp-toolbar:has(.exp-views) .plan-actions button { flex: 1; }
@@ -405,7 +405,7 @@ body:has(#inspector:not([hidden])) #tune {
     animation-delay: var(--delay, 0ms);
   }
   /* Moving a form invalidates native input layout on each frame in Blink. */
-  :where(body:not(.tide)) .view-content .studio-grid .panel > :is(form, .studio-controls, :has(input,select,textarea)) {
+  :where(body:not(.tide)) .view-content .studio-grid .panel > :is(form, .studio-controls, :has(input,.glass-select,textarea)) {
     animation-name: enter-page;
   }
   .metrics .metric:nth-child(2), .studio-grid > .panel:nth-child(2),

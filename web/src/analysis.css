@@ -27,7 +27,7 @@
 .experiments .analysis-switch button:hover {
   color: var(--blue);
 }
-.exp-toolbar:has(.exp-views) select {
+.exp-toolbar:has(.exp-views) .glass-select {
   max-width: 48%;
   margin-right: auto;
 }
@@ -273,7 +273,7 @@
   .exp-toolbar .exp-views {
     order: 3;
   }
-  .exp-toolbar:has(.exp-views) select {
+  .exp-toolbar:has(.exp-views) .glass-select {
     max-width: 58%;
     flex: 1;
   }

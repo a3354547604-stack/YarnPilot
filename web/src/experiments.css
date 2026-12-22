@@ -2,7 +2,7 @@
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.experiments :is(fieldset, select) {
+.experiments :is(fieldset, .glass-select) {
   min-width: 0;
   border: 0;
 }
@@ -93,15 +93,15 @@
 .exp-toolbar button {
   flex: none;
 }
-.exp-toolbar select,
-.exp-line select {
+.exp-toolbar .glass-select,
+.exp-line .glass-select {
   border-radius: 14px;
   font-size: 13px;
   padding: 10px 14px;
   background: var(--selected);
   text-overflow: ellipsis;
 }
-.exp-toolbar select {
+.exp-toolbar .glass-select {
   max-width: 68%;
 }
 .exp-choices {
@@ -141,7 +141,7 @@
   gap: 4px;
   padding: 7px 10px;
 }
-.exp-line select:disabled {
+.exp-line .glass-select:disabled {
   color: var(--sub);
   background: var(--track);
   opacity: 1;
@@ -158,12 +158,12 @@
   gap: 12px;
   font-size: 14px;
 }
-.exp-line button {
+.exp-line > div button {
   padding: 6px;
   border-radius: 12px;
   display: flex;
 }
-.exp-line button:hover {
+.exp-line > div button:hover {
   background: var(--track);
 }
 .exp-review {
@@ -330,7 +330,7 @@ a.exp-bar:hover {
   .exp-scale > div {
     font-size: 11px;
   }
-  .exp-toolbar select {
+  .exp-toolbar .glass-select {
     max-width: 59%;
     padding: 9px 6px;
   }
@@ -352,7 +352,7 @@ a.exp-bar:hover {
     grid-template-columns: 1fr auto;
     gap: 3px;
   }
-  .exp-line select {
+  .exp-line .glass-select {
     grid-row: 2;
     grid-column: 1/-1;
   }

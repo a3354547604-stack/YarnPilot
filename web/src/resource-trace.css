@@ -13,7 +13,7 @@
 .resource-tools {
   margin-bottom: 12px;
 }
-.resource-tools select,
+.resource-tools .glass-select,
 .resource-tools > div {
   min-width: 0;
   max-width: 100%;
@@ -21,7 +21,7 @@
   border-radius: 15px;
   font-size: 13px;
 }
-.resource-tools select {
+.resource-tools .glass-select {
   margin-left: auto;
   padding: 9px 12px;
   text-overflow: ellipsis;
@@ -139,7 +139,7 @@
   .resource-ticks {
     font-size: 11px;
   }
-  .resource-tools select {
+  .resource-tools .glass-select {
     margin: 0;
     flex: 1 1 110px;
   }

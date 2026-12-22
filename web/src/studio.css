@@ -120,7 +120,7 @@
   font-size: 13px;
   font-weight: 540;
 }
-.studio-controls :is(input, select) {
+.studio-controls :is(input, .glass-select) {
   min-width: 0;
   padding: 11px 14px;
   border: none;

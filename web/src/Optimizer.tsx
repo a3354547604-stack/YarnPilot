@@ -1,3 +1,4 @@
+import { GlassSelect } from "./GlassSelect";
 import { useEffect, useRef, useState } from "react";
 import {
   Activity,
@@ -283,35 +284,31 @@ function Form({
         <div className="optimizer-options">
           <label>
             {l("优先优化", "Minimize")}
-            <select
+            <GlassSelect<Rules["goal"]>
               value={r.goal}
-              onChange={(e) =>
-                change({ goal: e.target.value as Rules["goal"] })
-              }
-            >
-              <option value="BATCH">{l("整批用时", "Batch duration")}</option>
-              <option value="CRITICAL">
-                {l("关键作业完成时间", "Critical delivery")}
-              </option>
-            </select>
+              onChange={(goal) => change({ goal })}
+              options={[
+                { value: "BATCH", label: l("整批用时", "Batch duration") },
+                {
+                  value: "CRITICAL",
+                  label: l("关键作业完成时间", "Critical delivery"),
+                },
+              ]}
+            />
           </label>
           <label>
             {l("基线并发数", "Baseline concurrency")}
-            <select
+            <GlassSelect
               disabled={!!version}
               value={r.baseline}
-              onChange={(e) => {
-                const n = Number(e.target.value);
+              onChange={(n) =>
                 change({
                   baseline: n,
                   candidates: [...new Set([...r.candidates, n])].sort(),
-                });
-              }}
-            >
-              {options.map((n) => (
-                <option key={n}>{n}</option>
-              ))}
-            </select>
+                })
+              }
+              options={options.map((n) => ({ value: n, label: String(n) }))}
+            />
           </label>
           <div>
             <span>{l("候选并发数", "Job limits")}</span>
@@ -849,21 +846,21 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
         </h2>
         <div className="plan-actions">
           {!!list.length && (
-            <select
+            <GlassSelect
+              aria-label={l("优化历史", "Optimization history")}
               value={s?.id ?? ""}
               disabled={busy}
-              aria-label={l("优化历史", "Optimization history")}
-              onChange={(e) => choose(e.target.value)}
-            >
-              {!s && <option value="">{l("新方案", "New plan")}</option>}
-              {list.map(({ search: z }) => (
-                <option key={z.id} value={z.id}>
-                  {stamp(z.created)} ·{" "}
-                  {z.draft.replay ? "v" + z.draft.replay + " · " : ""}
-                  {label(z.state)}
-                </option>
-              ))}
-            </select>
+              onChange={(id) => choose(id)}
+              placeholder={l("新方案", "New plan")}
+              options={list.map(({ search: z }) => ({
+                value: z.id,
+                label:
+                  stamp(z.created) +
+                  " · " +
+                  (z.draft.replay ? "v" + z.draft.replay + " · " : "") +
+                  label(z.state),
+              }))}
+            />
           )}
           {s && eligible && !active && !blocked && (
             <button className="soft" disabled={busy} onClick={() => choose("")}>

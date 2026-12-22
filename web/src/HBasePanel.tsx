@@ -1,3 +1,4 @@
+import { GlassSelect } from "./GlassSelect";
 import { useState, useEffect, useRef } from "react";
 import {
   Database,
@@ -304,19 +305,27 @@ export function HBasePanel({ binding }: { binding: Binding }) {
                       "已结束的实验或单次作业",
                       "Completed experiments and runs",
                     )}
-                    <select
+                    <GlassSelect
                       value={selected}
-                      onChange={(e) => select(e.target.value)}
-                    >
-                      <option value="">
-                        {l("全部记录 · 按时间查询", "All records · time range")}
-                      </option>
-                      {sources.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} · {stamp(s.ended).replace(/:\d{2}$/, "")}
-                        </option>
-                      ))}
-                    </select>
+                      placeholder={l("请重新选择记录", "Reselect record")}
+                      onChange={select}
+                      options={[
+                        {
+                          value: "",
+                          label: l(
+                            "全部记录 · 按时间查询",
+                            "All records · time range",
+                          ),
+                        },
+                        ...sources.map((s) => ({
+                          value: s.id,
+                          label:
+                            s.name +
+                            " · " +
+                            stamp(s.ended).replace(/:\d{2}$/, ""),
+                        })),
+                      ]}
+                    />
                   </label>
                 </div>
                 {source && (
@@ -342,11 +351,7 @@ export function HBasePanel({ binding }: { binding: Binding }) {
                     {source.experiment && (
                       <a
                         className="more"
-                        href={
-                          "?experiment=" +
-                          source.id +
-                          "#experiments"
-                        }
+                        href={"?experiment=" + source.id + "#experiments"}
                       >
                         {l("查看实验", "Experiment")}
                         <ArrowRight size={14} />
@@ -583,17 +588,18 @@ function Query({
           >
             <label>
               {l("作业类型", "Job type")}
-              <select
+              <GlassSelect
                 value={type}
                 disabled={busy}
-                onChange={(e) => {
-                  setType(e.target.value);
+                onChange={(type) => {
+                  setType(type);
                   invalidate();
                 }}
-              >
-                <option value="MR">MapReduce</option>
-                <option value="HIVE">Hive</option>
-              </select>
+                options={[
+                  { value: "MR", label: "MapReduce" },
+                  { value: "HIVE", label: "Hive" },
+                ]}
+              />
             </label>
             <label>
               {l("开始（含）", "From (inclusive)")}

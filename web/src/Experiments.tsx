@@ -1,3 +1,4 @@
+import { GlassSelect } from "./GlassSelect";
 import { useEffect, useState, useRef } from "react";
 import {
   ArrowUp,
@@ -306,32 +307,33 @@ function PlanEditor({
                       <span>
                         {i + 1}　{label(template)}
                       </span>
-                      <select
+                      <GlassSelect
                         required
                         aria-label={
                           label(template) + l("输入版本", " input version")
                         }
                         value={present ? input : ""}
                         disabled={!options.length}
-                        onChange={(e) => useInput(template, e.target.value)}
-                      >
-                        {!present && (
-                          <option value="">
-                            {!options.length
-                              ? l("需要添加输入", "Input needed")
-                              : l(
-                                  "请选择有效版本",
-                                  "Select an available version",
-                                )}
-                          </option>
-                        )}
-                        {options.map((f) => (
-                          <option key={f.id} value={f.id}>
-                            {f.name} · v{f.version} · {f.rows} {l("行", "rows")}{" "}
-                            · {f.sha.slice(0, 8)}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(value) => useInput(template, value)}
+                        placeholder={
+                          !options.length
+                            ? l("需要添加输入", "Input needed")
+                            : l("请选择有效版本", "Select an available version")
+                        }
+                        options={options.map((f) => ({
+                          value: f.id,
+                          label:
+                            f.name +
+                            " · v" +
+                            f.version +
+                            " · " +
+                            f.rows +
+                            " " +
+                            l("行", "rows") +
+                            " · " +
+                            f.sha.slice(0, 8),
+                        }))}
+                      />
                       <div>
                         <button
                           type="button"
@@ -375,35 +377,26 @@ function PlanEditor({
                     "关键作业（单独对比完成时间）",
                     "Critical job for delivery time",
                   )}
-                  <select
+                  <GlassSelect
                     value={critical}
-                    onChange={(e) =>
-                      set({ critical: e.target.value as Template })
-                    }
-                  >
-                    {tasks.map((x) => (
-                      <option key={x.template} value={x.template}>
-                        {label(x.template)}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(critical) => set({ critical })}
+                    options={tasks.map((x) => ({
+                      value: x.template,
+                      label: label(x.template),
+                    }))}
+                  />
                 </label>
                 <label>
                   {l("并发上限（作业数）", "Parallel job limit")}
-                  <select
+                  <GlassSelect
                     value={limit}
                     disabled={tasks.length < 2}
-                    onChange={(e) => set({ limit: Number(e.target.value) })}
-                  >
-                    {tasks.length < 2 && (
-                      <option value={2}>
-                        {l("请再选一项作业", "Select one more job")}
-                      </option>
-                    )}
-                    {tasks.slice(1).map((_, i) => (
-                      <option key={i}>{i + 2}</option>
-                    ))}
-                  </select>
+                    onChange={(limit) => set({ limit })}
+                    placeholder={l("请再选一项作业", "Select one more job")}
+                    options={tasks
+                      .slice(1)
+                      .map((_, i) => ({ value: i + 2, label: String(i + 2) }))}
+                  />
                 </label>
               </div>
             </div>
@@ -1078,25 +1071,25 @@ export function Experiments({
     >
       <div className="exp-toolbar">
         {history?.length && !draft ? (
-          <select
+          <GlassSelect
             aria-label={l("实验历史", "Experiment history")}
             value={id}
             disabled={busy}
-            onChange={(e) => {
-              const next = e.target.value;
+            onChange={(next) => {
               const ended = !!history.find((x) => x.id === next)?.ended;
               choose(next, analysis && ended, optimizing && ended);
             }}
-          >
-            {!item && (
-              <option value={id}>{l("请选择实验", "Select experiment")}</option>
-            )}
-            {history.map((x) => (
-              <option key={x.id} value={x.id}>
-                {stamp(x.created)} · {x.spec.name} · {stateLabel(x.state)}
-              </option>
-            ))}
-          </select>
+            placeholder={l("请选择实验", "Select experiment")}
+            options={history.map((x) => ({
+              value: x.id,
+              label:
+                stamp(x.created) +
+                " · " +
+                x.spec.name +
+                " · " +
+                stateLabel(x.state),
+            }))}
+          />
         ) : draft ? (
           <h2>{l("设计串并发实验", "Compare serial and parallel runs")}</h2>
         ) : (
