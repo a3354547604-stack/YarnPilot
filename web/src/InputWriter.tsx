@@ -414,21 +414,24 @@ export function InputWriter({
 
 export function AddInput({
   template,
+  open = true,
   binding,
   written,
   close,
 }: Pick<WriterProps, "binding" | "written"> & {
-  template: Template;
+  template?: Template;
+  open?: boolean;
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, fail] = useState("");
   useLayoutEffect(() => {
+    if (!open) return;
     const element = dialog.current!;
     element.showModal();
     return () => element.close();
-  }, []);
+  }, [open]);
   async function perform(task: () => Promise<void>) {
     setBusy(true);
     fail("");
@@ -452,12 +455,18 @@ export function AddInput({
     >
       <div className="row">
         <h2 id="add-input-title">
-          {l("添加输入", "Add input")} · {t(templates[template].label)}
+          {template
+            ? l("添加输入", "Add input") + " · " + t(templates[template].label)
+            : l("添加输入文件", "Add an input file")}
         </h2>
         <button
           type="button"
           disabled={busy}
-          aria-label={l("关闭", "Close")}
+          aria-label={
+            template
+              ? l("关闭", "Close")
+              : l("收起上传表单", "Hide upload form")
+          }
           onClick={close}
         >
           <X size={16} />
@@ -473,7 +482,7 @@ export function AddInput({
       </p>
       <InputWriter
         binding={binding}
-        fixed={templates[template].input}
+        fixed={template ? templates[template].input : undefined}
         busy={busy}
         perform={perform}
         written={written}

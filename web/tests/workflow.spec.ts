@@ -167,7 +167,7 @@ test("拖入、换名和取消只作用于本地，非法文本不发送，确�
   expect(writes).toEqual([]);
   await upload.click();
   await expect(page.locator(".input-list button")).toContainText("明细-2.txt");
-  await expect(upload).toBeDisabled();
+  await expect(upload).toBeHidden();
   await expect(name).toHaveCount(0);
   expect(writes).toEqual(["data"]);
   expect(files[0].name).toEqual("明细-2.txt");
@@ -197,12 +197,14 @@ test("上传只写一次，保留各模板的作业名称、队列和指定版�
   await page.locator(".studio-list button").first().click();
   await expect(page.getByLabel("作业名称")).toHaveValue("我的统计");
   await button(page, "数据管理").click();
+  await button(page, "添加输入文件").click();
   await page.locator("input[type=file]").setInputFiles(file);
   await button(page, "上传至 HDFS").click();
   await expect(
     page.getByRole("status").filter({ hasText: "已写入 HDFS" }),
   ).toContainText("v2 已写入");
-  await expect(button(page, "上传至 HDFS")).toBeDisabled();
+  await expect(button(page, "上传至 HDFS")).toBeHidden();
+  await expect(button(page, "添加输入文件")).toBeFocused();
   await page.locator(".run-with button").click();
   await expect(page.locator("#job-input-version")).toHaveAttribute(
     "value",
@@ -343,7 +345,7 @@ test("工作区把路径、错误和空目录分开，回到上级后忽略子�
     return route.fulfill({ json: [{ ...entry, name: "outdated" }] });
   });
   await page.goto(origin + "#data");
-  await button(page, "浏览 HDFS 工作区").click();
+  await button(page, "浏览目录").click();
   const directory = page.locator(".directory");
   const folder = directory.locator(".dir-entry");
   const path = directory.getByLabel("当前目录");
@@ -388,6 +390,80 @@ const input = {
   rows: 2,
   sha: "abc123",
 };
+
+test("目录与上传浮窗不撑高输入栏，关闭后保留文件、筛选、焦点和上传草稿", async ({
+  page,
+}) => {
+  const { files, writes } = await setup(page);
+  for (let n = 0; n < 7; n++)
+    files.push({ ...input, id: "file" + n, name: "counts-" + n + ".txt" });
+  const entries = Array.from({ length: 52 }, (_, i) => ({
+    name: "entry-" + i + "-".repeat(55),
+    permission: "rwxr-xr-x",
+    modified: 0,
+    folder: true,
+  }));
+  await page.route("**/work/data/browse?*", (route) =>
+    route.fulfill({ json: entries }),
+  );
+  await page.goto(origin + "#data");
+  const browse = button(page, "浏览目录"),
+    add = button(page, "添加输入文件");
+  const list = page.locator(".input-list"),
+    panel = page.locator(".studio-grid section").first();
+  const modal = page.getByRole("dialog", { name: "HDFS 工作区" });
+  const search = page.getByLabel("搜索输入版本");
+  await search.fill("counts-");
+  await list.locator("button").nth(1).click();
+  await expect(page.locator(".file-preview pre")).toBeVisible();
+  await add.click();
+  await page.locator("dialog.add-input input[type=file]").setInputFiles(file);
+  await page.getByLabel("HDFS 文件名").fill("未提交.txt");
+  await page.keyboard.press("Escape");
+  await expect(add).toBeFocused();
+  for (const [width, height] of [
+    [1158, 894],
+    [375, 720],
+    [568, 320],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await browse.scrollIntoViewIfNeeded();
+    const box = async () => [
+      await panel.boundingBox(),
+      await list.boundingBox(),
+      await page.locator(".file-preview").boundingBox(),
+    ];
+    const before = await box();
+    await browse.click();
+    await expect(modal.locator(".dir-entry")).toHaveCount(entries.length);
+    expect(await box()).toEqual(before);
+    const size = (await modal.boundingBox())!;
+    expect(size.height + size.y).toBeLessThanOrEqual(height);
+    expect(size.width + size.x).toBeLessThanOrEqual(width);
+    expect(
+      await modal.evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1);
+    const body = modal.locator(".directory-body");
+    await body.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    expect(await body.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await expect(
+      modal.getByRole("button", { name: "关闭目录" }),
+    ).toBeInViewport();
+    if (width === 375) await page.mouse.click(3, 3);
+    else await page.keyboard.press("Escape");
+    await expect(modal).toHaveCount(0);
+    await expect(browse).toBeFocused();
+    expect(await box()).toEqual(before);
+    await expect(search).toHaveValue("counts-");
+    await expect(list.locator("[aria-pressed=true]")).toContainText(
+      "counts-1.txt",
+    );
+  }
+  await add.click();
+  await expect(page.getByLabel("HDFS 文件名")).toHaveValue("未提交.txt");
+  await expect(button(page, "上传至 HDFS")).toBeEnabled();
+  expect(writes).toEqual([]);
+});
 
 test("HDFS 加载慢或失败仍能填参数，重试不改用户选择，核对与提交分别防重", async ({
   page,
@@ -714,11 +790,11 @@ test("缺少 Hive 时在选模板前说明，搜索输入不会保留已隐藏�
   await page.goto(origin + "#data");
   await expect(page.locator(".run-with button")).toHaveCount(1);
   await expect(page.locator(".run-with")).toContainText("商品销售额统计");
-  await expect(page.locator("#input-upload")).toBeHidden();
+  await expect(page.locator("dialog.add-input")).toBeHidden();
   await button(page, "添加输入文件").click();
   await expect(button(page, "上传至 HDFS")).toBeVisible();
   await button(page, "收起上传表单").click();
-  await expect(page.locator("#input-upload")).toBeHidden();
+  await expect(page.locator("dialog.add-input")).toBeHidden();
   await button(page, "删除版本").click();
   await expect(page.locator(".notice")).toContainText("sales.csv · v3");
   const search = page.getByLabel("搜索输入版本");

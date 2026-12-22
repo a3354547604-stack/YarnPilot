@@ -8,17 +8,23 @@
 .live-work .upload-entry {
   margin-top: 22px;
 }
-.live-work .upload-entry .upload-toggle {
-  display: none;
+.live-work .input-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 16px;
 }
-@media (max-width: 820px) {
-  .live-work .upload-entry.has-inputs h3,
-  .live-work .has-inputs .upload-toggle[aria-expanded="false"] + #input-upload {
-    display: none;
-  }
-  .live-work .upload-entry.has-inputs .upload-toggle {
-    display: inline-flex;
-  }
+.live-work .input-actions .soft {
+  flex: 1 0 auto;
+  min-height: 38px;
+  gap: 6px;
+  padding: 8px 10px;
+}
+.live-work .input-actions .soft:only-child {
+  flex: none;
+}
+.live-work .input-list:empty {
+  display: none;
 }
 .live-work .file-preview pre {
   max-height: 345px;
@@ -254,31 +260,142 @@
     text-align: left;
   }
 }
-.live-work .directory .scroll {
-  max-height: 215px;
+dialog.directory::backdrop,
+dialog.add-input::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+dialog.directory {
+  width: min(580px, calc(100vw - 28px));
+  max-height: min(680px, 85dvh);
+  margin: 0 auto;
+  top: min(12dvh, 128px);
+  padding: clamp(16px, 3vw, 24px);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+dialog.directory[open] {
+  display: flex;
+  flex-direction: column;
+}
+.directory > :not(.directory-body) {
+  flex: none;
+}
+.directory h2,
+.directory .directory-path {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.directory .row .directory-close,
+.directory .directory-path .soft:last-child {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  flex: none;
+  margin-left: auto;
+}
+.directory .directory-root {
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--sub);
+  line-height: 1.5;
+  margin: 8px 0 14px;
+  max-height: 18dvh;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.directory .directory-path {
+  font-size: 13px;
+  background: var(--track);
+  border-radius: 18px;
+  padding: 5px 6px 5px 14px;
+}
+.directory-path .soft:first-child {
+  flex: none;
+  padding: 7px 10px;
+  margin-left: -8px;
+}
+.directory-path code {
+  font-weight: 600;
+  max-height: 12dvh;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.directory .directory-body {
+  margin: 10px -5px 0;
+  padding: 0 5px;
+  min-height: min(102px, 26dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+}
+.directory-body > [role="status"] {
+  text-align: center;
+  justify-content: center;
+  margin: 20px auto;
 }
 .live-work .dir-entry {
   display: flex;
   justify-content: start;
-  gap: 9px;
+  align-items: center;
+  gap: 12px;
   text-align: left;
   width: 100%;
-  padding: 8px;
-  font-size: 13px;
+  padding: 11px 10px;
+  font-size: 14px;
+  line-height: 1.45;
   overflow-wrap: anywhere;
+  border-radius: 17px;
+}
+.live-work .dir-entry > svg {
+  margin-left: auto;
+  color: var(--sub);
 }
 .live-work .dir-entry small {
   display: block;
-  font-size: 11px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
-.live-work .dir-entry:not([disabled]):hover {
+.live-work .dir-entry:enabled:is(:hover, :focus-visible) {
   background: var(--selected);
 }
 .live-work .dir-entry:disabled {
   opacity: 1;
+  cursor: default;
 }
-.live-work .directory .file-actions {
-  gap: 4px;
+@media (prefers-reduced-motion: no-preference) {
+  dialog.directory[open],
+  dialog.add-input[open] {
+    animation: work-dialog-in 230ms cubic-bezier(0.18, 0.84, 0.27, 1);
+  }
+  dialog.directory[open]::backdrop,
+  dialog.add-input[open]::backdrop {
+    animation: work-backdrop-in 170ms ease-out;
+  }
+}
+@keyframes work-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(9px) scale(0.98);
+  }
+}
+@keyframes work-backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (max-height: 500px) {
+  dialog.directory {
+    top: 4dvh;
+    max-height: 92dvh;
+    padding: 14px;
+  }
+  .directory .directory-root {
+    margin: 4px 0 8px;
+  }
 }
 .live-work .file-actions code,
 .live-work .directory code {
@@ -445,7 +562,7 @@
 }
 @media (min-width: 821px) {
   .live-work .input-list {
-    max-height: 215px;
+    max-height: clamp(200px, 34dvh, 335px);
   }
 }
 .live-work .input-check {

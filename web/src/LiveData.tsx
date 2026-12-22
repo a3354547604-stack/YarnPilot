@@ -1,8 +1,12 @@
-import { FolderOpen, ChevronLeft } from "lucide-react";
 import { templates, templateIds, type Template } from "./templates";
 import { t } from "./locale";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  FolderOpen,
+  ChevronRight,
+  ArrowUp,
+  X,
+  Plus,
   Download,
   Trash2,
   RefreshCw,
@@ -22,6 +26,7 @@ import {
 } from "./work";
 import "./live-work.css";
 import {
+  AddInput,
   InputWriter,
   formatLabel,
   countLabel,
@@ -78,16 +83,15 @@ type Entry = {
   permission: string;
   modified: number;
 };
-function Explorer({ binding }: { binding: Binding }) {
+function Explorer({ binding, close }: { binding: Binding; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
   const [path, setPath] = useState("");
   const [list, show] = useState<Entry[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
   const [error, fail] = useState("");
-  const [visible, setVisible] = useState(false);
   const request = useRef(0);
   async function visit(next: string) {
     const id = ++request.current;
-    setVisible(true);
     setPath(next);
     setBusy(true);
     fail("");
@@ -102,89 +106,123 @@ function Explorer({ binding }: { binding: Binding }) {
       if (request.current === id) setBusy(false);
     }
   }
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    void visit("");
+    return () => {
+      request.current++;
+      el.close();
+    };
+  }, []);
   return (
-    <div className="directory">
-      <button
-        className="more"
-        aria-expanded={visible}
-        onClick={() => {
-          if (!visible) return visit("");
-          request.current++;
-          setVisible(false);
-        }}
-      >
-        <FolderOpen size={16} />
-        {visible
-          ? l("收起目录", "Close browser")
-          : l("浏览 HDFS 工作区", "Browse workspace")}
-      </button>
-      {visible && (
-        <div className="notice">
-          <p>
-            {l("执行用户", "User")} · {binding.actor}
-            <br />
-            <code aria-label={l("工作区根地址", "Workspace root")}>
-              {binding.fs}
-              {binding.target.root}
-            </code>
+    <dialog
+      className="studio live-work directory"
+      ref={dialog}
+      aria-labelledby="directory-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+      onClick={(e) => {
+        if (e.target !== e.currentTarget) return;
+        const r = e.currentTarget.getBoundingClientRect();
+        if (
+          e.clientX < r.left ||
+          e.clientX > r.right ||
+          e.clientY < r.top ||
+          e.clientY > r.bottom
+        )
+          close();
+      }}
+    >
+      <div className="row">
+        <h2 id="directory-title">
+          <FolderOpen size={20} />
+          {l("HDFS 工作区", "HDFS workspace")}
+        </h2>
+        <button
+          type="button"
+          className="directory-close"
+          aria-label={l("关闭目录", "Close directory")}
+          onClick={close}
+        >
+          <X size={17} />
+        </button>
+      </div>
+      <div className="directory-root">
+        <small>
+          {l("执行用户", "User")} · {binding.actor}
+        </small>
+        <code aria-label={l("工作区根地址", "Workspace root")}>
+          {binding.fs}
+          {binding.target.root}
+        </code>
+      </div>
+      <div className="directory-path">
+        {path && (
+          <button
+            className="soft"
+            onClick={() => visit(path.split("/").slice(0, -1).join("/"))}
+          >
+            <ArrowUp size={15} />
+            {l("上级", "Up")}
+          </button>
+        )}
+        <code aria-label={l("当前目录", "Current directory")}>/{path}</code>
+        {!path && <span>{l("根目录", "Root")}</span>}
+        <button
+          aria-label={l("刷新目录", "Refresh directory")}
+          className="soft"
+          disabled={busy}
+          onClick={() => visit(path)}
+        >
+          <RefreshCw size={15} className={busy ? "busy-icon" : undefined} />
+        </button>
+      </div>
+      <div className="directory-body" aria-busy={busy} key={path}>
+        {busy ? (
+          <p role="status" className="input-progress">
+            {l("正在读取目录…", "Reading directory…")}
           </p>
-          <div className="file-actions">
-            <button
-              disabled={!path}
-              className="more"
-              onClick={() => visit(path.split("/").slice(0, -1).join("/"))}
-            >
-              <ChevronLeft size={16} />
-              {l("上级", "Up")}
+        ) : error ? (
+          <div className="input-retry">
+            <p role="alert">{error}</p>
+            <button className="more" onClick={() => visit(path)}>
+              {l("重新读取目录", "Retry directory")}
             </button>
-            <code aria-label={l("当前目录", "Current directory")}>/{path}</code>
           </div>
-          {busy ? (
-            <p role="status">{t("Loading")}</p>
-          ) : error ? (
-            <div className="input-retry">
-              <p role="alert">{error}</p>
-              <button className="more" onClick={() => visit(path)}>
-                {l("重新读取目录", "Retry directory")}
-              </button>
-            </div>
-          ) : (
-            <div className="scroll">
-              {!list.length && (
-                <small role="status">
-                  {l("此目录为空", "Empty directory")}
+        ) : !list.length ? (
+          <p role="status">{l("此目录为空", "Empty directory")}</p>
+        ) : (
+          list.map((entry) => (
+            <button
+              className="dir-entry"
+              key={entry.name}
+              disabled={!entry.folder}
+              onClick={() => visit(path ? path + "/" + entry.name : entry.name)}
+            >
+              <span className="studio-icon">
+                {entry.folder ? (
+                  <FolderOpen size={18} />
+                ) : (
+                  <FileText size={18} />
+                )}
+              </span>
+              <span>
+                <b>{entry.name}</b>
+                <small>
+                  <code>{entry.permission}</code> ·{" "}
+                  {new Date(entry.modified).toLocaleDateString()}
+                  {!entry.folder && " · " + entry.bytes.toLocaleString() + " B"}
                 </small>
-              )}
-              {list.map((entry) => (
-                <button
-                  className="dir-entry"
-                  key={entry.name}
-                  disabled={!entry.folder}
-                  onClick={() =>
-                    visit(path ? path + "/" + entry.name : entry.name)
-                  }
-                >
-                  {entry.folder ? (
-                    <FolderOpen size={15} />
-                  ) : (
-                    <FileText size={15} />
-                  )}
-                  <span>
-                    {entry.name}
-                    <small>
-                      {entry.permission} ·{" "}
-                      {entry.folder
-                        ? new Date(entry.modified).toLocaleDateString()
-                        : entry.bytes + " B"}
-                    </small>
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
+              </span>
+              {entry.folder && <ChevronRight size={16} />}
+            </button>
+          ))
+        )}
+      </div>
+    </dialog>
   );
 }
 
@@ -204,6 +242,7 @@ export function LiveData({
 }) {
   const [files, setFiles] = useState<InputFile[]>([]);
   const [adding, setAdding] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
   const { query, setQuery, picked, pick } = selection;
   const mounted = useRef(true);
   const [detail, show] = useState<{
@@ -239,6 +278,17 @@ export function LiveData({
       .includes(query.toLowerCase().trim()),
   );
   const current = loaded ? visible.find((d) => d.id === picked) : undefined;
+  function written(saved: InputFile) {
+    setQuery("");
+    setFiles((prev) => [saved, ...prev.filter((f) => f.id !== saved.id)]);
+    pick(saved.id);
+    setNotice(
+      saved.name + " · v" + saved.version + l(" 已写入 HDFS", " saved to HDFS"),
+    );
+    setAdding(false);
+    setConfirm("");
+    fail("");
+  }
   const listRef = useVisibleChoice(
     JSON.stringify([current?.id, query, visible.length]),
   );
@@ -339,7 +389,37 @@ export function LiveData({
             />
           </button>
         </div>
-        <Explorer binding={binding} />
+        <div className="input-actions">
+          <button
+            className="soft"
+            aria-haspopup="dialog"
+            title={l("浏览 HDFS 工作区", "Browse HDFS workspace")}
+            onClick={() => {
+              setConfirm("");
+              setBrowsing(true);
+            }}
+          >
+            <FolderOpen size={16} />
+            {l("浏览目录", "Browse")}
+          </button>
+          {loaded && files.length > 0 && (
+            <button
+              className="soft"
+              aria-haspopup="dialog"
+              disabled={busy}
+              onClick={() => {
+                setConfirm("");
+                setAdding(true);
+              }}
+            >
+              <Plus size={16} />
+              {l("添加输入文件", "Add an input file")}
+            </button>
+          )}
+        </div>
+        {browsing && (
+          <Explorer binding={binding} close={() => setBrowsing(false)} />
+        )}
         {error && !loaded && (
           <div className="input-retry">
             <p role="alert">{error}</p>
@@ -419,49 +499,30 @@ export function LiveData({
             )}
           </p>
         )}
-        <div
-          className={files.length ? "upload-entry has-inputs" : "upload-entry"}
-        >
-          <h3>{l("添加输入文件", "Add an input file")}</h3>
-          <button
-            className="soft upload-toggle"
-            aria-controls="input-upload"
-            aria-expanded={adding}
-            disabled={busy}
-            onClick={() => setAdding(!adding)}
-          >
-            <FolderOpen size={15} />
-            {adding
-              ? l("收起上传表单", "Hide upload form")
-              : l("添加输入文件", "Add an input file")}
-          </button>
-          <div id="input-upload">
-            <InputWriter
-              binding={binding}
-              busy={busy || !loaded}
-              perform={perform}
-              clearFeedback={() => {
-                fail("");
-                setNotice("");
-              }}
-              written={(saved) => {
-                setQuery("");
-                setFiles((prev) => [
-                  saved,
-                  ...prev.filter((f) => f.id !== saved.id),
-                ]);
-                pick(saved.id);
-                setNotice(
-                  saved.name +
-                    " · v" +
-                    saved.version +
-                    l(" 已写入 HDFS", " saved to HDFS"),
-                );
-                setAdding(false);
-              }}
-            />
-          </div>
-        </div>
+        {files.length ? (
+          <AddInput
+            binding={binding}
+            open={adding}
+            close={() => setAdding(false)}
+            written={written}
+          />
+        ) : (
+          loaded && (
+            <div className="upload-entry">
+              <h3>{l("添加输入文件", "Add an input file")}</h3>
+              <InputWriter
+                binding={binding}
+                busy={busy || !loaded}
+                perform={perform}
+                clearFeedback={() => {
+                  fail("");
+                  setNotice("");
+                }}
+                written={written}
+              />
+            </div>
+          )
+        )}
         {notice && <p role="status">{notice}</p>}
         {error && loaded && <p role="alert">{error}</p>}
       </section>

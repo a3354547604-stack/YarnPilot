@@ -10,7 +10,7 @@
     </parent>
     <groupId>dev.yarnpilot</groupId>
     <artifactId>yarnpilot</artifactId>
-    <version>0.5.1-alpha.6</version>
+    <version>0.5.1-alpha.7</version>
     <properties>
         <java.version>21</java.version>
     </properties>

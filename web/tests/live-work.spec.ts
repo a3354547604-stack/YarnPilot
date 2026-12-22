@@ -18,6 +18,8 @@ test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({
   await expect(button(/刷新文件|Refresh files/)).toBeEnabled({
     timeout: 30000,
   });
+  const add = button(/添加输入文件|Add an input file/);
+  if (await add.isVisible()) await add.click();
   const name = "web-" + Date.now() + ".txt";
   const sample = Buffer.from("blue blue\ngreen\n");
   const sha = createHash("sha256").update(sample).digest("hex");
@@ -43,7 +45,7 @@ test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({
   await expect(metadata.locator(".run-identifier code")).toContainText(
     "/inputs/",
   );
-  await button(/浏览 HDFS 工作区|Browse workspace/).click();
+  await button(/浏览目录|^Browse$/).click();
   await page
     .locator(".dir-entry")
     .filter({ hasText: "inputs" })
@@ -57,6 +59,8 @@ test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({
   await expect(page.locator(".directory .dir-entry").first()).toBeVisible({
     timeout: 15000,
   });
+  await button(/关闭目录|Close directory/).click();
+  await expect(button(/浏览目录|^Browse$/)).toBeFocused();
   const downloading = page.waitForEvent("download");
   await page.getByRole("link", { name: /下载原文件|Download/ }).click();
   const input = await downloading;
