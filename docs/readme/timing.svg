@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="364" viewBox="0 0 1120 364" role="img" aria-labelledby="title desc">
+  <title id="title">YarnPilot · 同一批作业，两种并发设置</title>
+  <desc id="desc">并发上限从 1 调到 2。关键作业完成时间从 39.037 秒降至 20.630 秒，整批用时从 39.037 秒降至 38.676 秒。两组横条使用相同时间比例。</desc>
+  <defs>
+    <linearGradient id="sea" x2="1" y2=".4">
+      <stop stop-color="#071c32"/><stop offset="1" stop-color="#0a3850"/>
+    </linearGradient>
+    <linearGradient id="tide">
+      <stop stop-color="#26bfae"/><stop offset="1" stop-color="#83f4dd"/>
+    </linearGradient>
+    <clipPath id="frame"><rect width="1120" height="364" rx="24"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)" font-family="Inter,Segoe UI,PingFang SC,Microsoft YaHei,sans-serif">
+    <rect width="1120" height="364" fill="url(#sea)"/>
+    <g fill="none" stroke="#5fdad2" opacity=".13">
+      <path d="M-10 285 Q220 245 515 338 T1140 263" stroke-width="2"/>
+      <path d="M-10 310 Q220 252 515 343 T1140 286"/>
+      <path d="M-10 337 Q220 259 515 348 T1140 309"/>
+      <path d="M-10 365 Q220 266 515 353 T1140 332"/>
+    </g>
+    <g transform="translate(44 36)" fill="#f3fbff">
+      <path d="M0 0h10l10 17L30 0h10L20 35Z" fill="#77ebdf"/>
+      <path d="M0 0h10l10 17-5 9Z" fill="#60adff"/>
+      <text x="52" y="26" font-size="30" font-weight="700">YarnPilot</text>
+      <text x="1032" y="23" text-anchor="end" fill="#bedee9" font-size="18">v0.5.0　 /　 Hadoop 3.3.6　 /　 独立复测</text>
+      <path d="M0 56H1032" stroke="#abd3e4" opacity=".24"/>
+      <g font-size="25" font-weight="600">
+        <text y="112">关键作业完成时间</text>
+        <text x="548" y="112">整批作业完成时间</text>
+      </g>
+      <g fill="#c7ddeb" font-size="19">
+        <text y="162">并发 1</text><text y="213">并发 2</text>
+        <text x="548" y="162">并发 1</text><text x="548" y="213">并发 2</text>
+      </g>
+      <!-- Common scale across the two panels, 7.5 units per second. -->
+      <g fill="#76adff">
+        <rect x="80" y="146" width="292.778" height="18" rx="9"/>
+        <rect x="628" y="146" width="292.778" height="18" rx="9"/>
+      </g>
+      <g fill="url(#tide)">
+        <rect x="80" y="197" width="154.725" height="18" rx="9"/>
+        <rect x="628" y="197" width="290.070" height="18" rx="9"/>
+      </g>
+      <g font-family="Consolas,DejaVu Sans Mono,monospace" font-size="20" text-anchor="end">
+        <text x="484" y="162">39.037 s</text><text x="484" y="213">20.630 s</text>
+        <text x="1032" y="162">39.037 s</text><text x="1032" y="213">38.676 s</text>
+      </g>
+      <g fill="#82f2de" font-size="26" font-weight="600">
+        <text y="285">提前 18.407 秒</text>
+        <text x="548" y="285">提前 0.361 秒</text>
+      </g>
+    </g>
+  </g>
+</svg>
