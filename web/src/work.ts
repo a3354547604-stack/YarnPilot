@@ -22,6 +22,9 @@ export type Binding = {
   info: Record<string, string>;
   ready: boolean;
 };
+export function missingHive(binding: Binding, template: string) {
+  return template === "daily" && !!binding.info && binding.info.hive !== "yes";
+}
 export async function api<T>(
   path: string,
   method = "GET",
@@ -57,7 +60,7 @@ export function problem(error: unknown) {
       "Choose at least two limits including the baseline.",
     ],
     BAD_SEARCH: [
-      "检查重复次数、时限、预算和收益门槛。",
+      "检查测试轮数、时间上限和最低提速要求。",
       "Check repeats, limits, budget and gain threshold.",
     ],
     POLICY_CHANGED: [
@@ -131,7 +134,7 @@ export function problem(error: unknown) {
       "Choose 1–5 pairs and a budget within the planned total.",
     ],
     BAD_DEADLINE: [
-      "交付时限为 1 至 86400 秒，也可以留空。",
+      "关键作业时限为 1 至 86400 秒，也可以留空。",
       "Use a deadline of 1–86400 seconds or leave blank.",
     ],
     BAD_PLAN: [
@@ -185,8 +188,8 @@ export function problem(error: unknown) {
       "Install Hive and recheck the client.",
     ],
     REVIEW_EXPIRED: [
-      "确认已过期。请返回编辑，重新核对。",
-      "Review expired. Return to edit and review again.",
+      "这次核对已失效。请重新核对参数和输入，再确认提交。",
+      "Review expired. Review the settings again before submitting.",
     ],
     INPUT_MISSING: [
       "此输入已不存在，请刷新数据管理。",

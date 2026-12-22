@@ -72,6 +72,10 @@ final class Optimizations {
         return store.get("policy",experiment,Policy.class).orElse(new Policy(List.of()));
     }
 
+    List<Search> searchesFor(Set<String> experiments) {
+        return searches.values().stream().filter(s -> experiments.contains(s.draft.experiment)).toList();
+    }
+
     private Search owned(String id){
         var s=searches.get(id);
         check(s!=null,"PLAN_MISSING");

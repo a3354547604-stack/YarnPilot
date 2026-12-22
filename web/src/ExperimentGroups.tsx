@@ -41,7 +41,7 @@ export function Limits({
           </select>
         </label>
         <label>
-          {l("提交预算（逻辑作业数）", "Job budget")}
+          {l("最多提交的作业数", "Job budget")}
           <input
             type="number"
             required
@@ -52,7 +52,7 @@ export function Limits({
           />
         </label>
         <label>
-          {l("关键作业时限（秒）", "Critical deadline (seconds)")}
+          {l("关键作业完成时限（秒）", "Critical deadline (seconds)")}
           <input
             type="number"
             min={1}
@@ -89,13 +89,13 @@ export function Allowance({ spec, item }: { spec: Spec; item?: Experiment }) {
           {total} {l("个作业", "jobs")}
         </span>
         <span>
-          {item ? l("已用预算 ", "Budget used ") : l("最多提交 ", "Job limit ")}
+          {item ? l("已提交 ", "Budget used ") : l("最多提交 ", "Job limit ")}
           {item ? item.used + " / " : ""}
           {cap}
         </span>
         {spec.deadlineSeconds !== null && (
           <span>
-            {l("交付时限 ", "Deadline ")}
+            {l("关键作业时限 ", "Deadline ")}
             {spec.deadlineSeconds} s
           </span>
         )}
@@ -124,11 +124,11 @@ export function Allowance({ spec, item }: { spec: Spec; item?: Experiment }) {
         <small className="exp-late">
           {item?.state === "BUDGET_EXHAUSTED"
             ? l(
-                "预算已用尽，剩余作业未投递。",
+                "已达提交上限，剩余作业未提交。",
                 "Budget exhausted. Remaining jobs skipped.",
               )
             : l(
-                "预算不足以跑完全部轮次，用尽后停止追加提交。",
+                "预算不足，达到提交上限后将跳过剩余作业。",
                 "This budget stops new submissions before all rounds finish.",
               )}
           {l(
@@ -190,9 +190,9 @@ export function loadStatus(item: Experiment) {
     return l("部分指标缺失", "Some metrics missing");
   switch (item.loadComparison) {
     case "MATCHED":
-      return l("各轮起点指标一致", "Starting metrics match");
+      return l("各轮开始时负载一致", "Starting metrics match");
     case "VARIED":
-      return l("各轮起点负载有差异", "Starting load differs");
+      return l("各轮开始时负载不同", "Starting load differs");
     default:
       return item.ended
         ? l("部分轮次未执行", "Some rounds skipped")
@@ -218,7 +218,7 @@ export function LoadTable({ item }: { item: Experiment }) {
   return (
     <details className="exp-details exp-load">
       <summary>
-        {l("每轮起点负载", "Starting load")} · {loadStatus(item)}
+        {l("每轮开始前的集群负载", "Starting load")} · {loadStatus(item)}
       </summary>
       <div
         className="exp-load-grid"
@@ -271,7 +271,7 @@ export function LoadTable({ item }: { item: Experiment }) {
       </div>
       <small>
         {l(
-          "每轮首次提交前从 ResourceManager 读取一次集群指标。起点相同也不能保证运行中负载相同。",
+          "每轮首次提交前从 ResourceManager 读取一次集群指标。这些读数不代表整个运行过程的负载。",
           "One cluster sample before each round. Matching starts do not guarantee equal load throughout.",
         )}
       </small>

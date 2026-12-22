@@ -28,7 +28,11 @@ test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({
   await expect(side.locator("pre")).toHaveText("blue blue\ngreen", {
     timeout: 15000,
   });
-  await expect(side).toContainText(sha);
+  await expect(side).toContainText(/单词总数 3|Total words 3/);
+  const metadata = side.locator(".file-meta");
+  await expect(metadata.locator("code").first()).toBeHidden();
+  await metadata.locator("summary").click();
+  await expect(metadata.locator("code").first()).toHaveText(sha);
   await button(/浏览 HDFS 工作区|Browse workspace/).click();
   await page
     .locator(".dir-entry")
@@ -62,6 +66,9 @@ test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({
     ["blue", "2", "green", "1"],
     { timeout: 65000 },
   );
+  await expect(side).toContainText(/单词总数 3|Total words 3/);
+  await page.locator(".run-filters select").selectOption("MANUAL");
+  await expect(side.locator("h2")).toHaveText("Web · WordCount");
   const run = new URL(page.url()).searchParams.get("run");
   expect(run).toMatch(/^[a-f0-9]{32}$/);
   await page.reload();

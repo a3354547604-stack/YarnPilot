@@ -5,8 +5,20 @@
 .live-work .studio-controls.vertical {
   grid-template-columns: minmax(0, 1fr);
 }
-.live-work .studio-list + h3 {
-  margin-top: 30px;
+.live-work .upload-entry {
+  margin-top: 22px;
+}
+.live-work .upload-entry .upload-toggle {
+  display: none;
+}
+@media (max-width: 820px) {
+  .live-work .upload-entry.has-inputs h3,
+  .live-work .has-inputs .upload-toggle[aria-expanded="false"] + #input-upload {
+    display: none;
+  }
+  .live-work .upload-entry.has-inputs .upload-toggle {
+    display: inline-flex;
+  }
 }
 .live-work .file-preview pre {
   max-height: 345px;
@@ -228,6 +240,76 @@
 }
 .live-work .filter-runs {
   margin: 16px 0 0;
+  gap: 10px;
+}
+.live-work .run-filters,
+.live-work .parent-run {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.live-work .run-filters select {
+  width: auto;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.run-filters .active-filter {
+  background: var(--track);
+  color: var(--ink);
+  border-radius: 18px;
+  padding: 7px 12px;
+  font-size: 12px;
+}
+.run-filters .active-filter[aria-pressed="true"] {
+  color: white;
+  background: #08695e;
+}
+.live-work .parent-run {
+  margin: 14px 0;
+  border-radius: 18px;
+  background: var(--track);
+  padding: 14px 16px;
+  font-size: 14px;
+}
+.parent-run > div {
+  display: grid;
+  gap: 3px;
+  flex: 1 1 190px;
+  min-width: 0;
+}
+.live-work .history-note {
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--key);
+}
+.live-work .run-actions:not(:empty) {
+  gap: 12px;
+  justify-content: flex-start;
+  margin: 16px 0;
+}
+.live-work .run-actions:empty {
+  display: none;
+}
+.live-work .run-actions small {
+  flex: 1 1 180px;
+}
+.live-work .data-search {
+  margin: 14px 0 0;
+}
+.live-work .input-list {
+  margin-top: 8px;
+}
+@media (min-width: 821px) {
+  .live-work .input-list {
+    max-height: 215px;
+  }
+}
+.live-work .input-check {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.live-work .file-meta code {
+  overflow-wrap: anywhere;
 }
 .live-work .filter-runs + .studio-list {
   margin-top: 8px;

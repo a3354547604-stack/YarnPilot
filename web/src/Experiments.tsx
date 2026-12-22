@@ -9,7 +9,7 @@ import {
   Plus,
   Star,
 } from "lucide-react";
-import { say as l, api, problem, type Binding } from "./work";
+import { say as l, api, missingHive, problem, type Binding } from "./work";
 import { AddInput, type InputFile } from "./InputWriter";
 import { templates, templateIds, type Template } from "./templates";
 import { stateLabel } from "./LiveJobs";
@@ -121,13 +121,15 @@ const stamp = (value: string | number | null) =>
 function source(template: Template, files: InputFile[]) {
   return files.filter((x) => x.kind === templates[template].input);
 }
-function preset(files: InputFile[]): Spec {
+function preset(files: InputFile[], binding: Binding): Spec {
   const tasks = templateIds.map((template) => {
     const options = source(template, files);
     const file = options[0];
     return { template, input: file?.id ?? "" };
   });
-  const available = tasks.filter((x) => x.input);
+  const available = tasks.filter(
+    (x) => x.input && !missingHive(binding, x.template),
+  );
   const chosen =
     available.length >= 2
       ? available.slice(-4)
@@ -186,7 +188,14 @@ function PlanEditor({
   const missing = tasks.filter(
     (x) => !source(x.template, files).some((f) => f.id === x.input),
   );
-  const incomplete = tasks.length < 2 || !!missing.length || !spec.name.trim();
+  const lacksHive = tasks.some((x) => missingHive(binding, x.template));
+  const invalidQueue = !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}$/.test(spec.queue);
+  const incomplete =
+    tasks.length < 2 ||
+    !!missing.length ||
+    lacksHive ||
+    invalidQueue ||
+    !spec.name.trim();
   function useInput(template: Template, input: string, versions = files) {
     set(
       {
@@ -264,11 +273,15 @@ function PlanEditor({
                         type="checkbox"
                         checked={selected}
                         disabled={
-                          selected ? tasks.length === 1 : tasks.length === 4
+                          selected
+                            ? tasks.length === 1
+                            : tasks.length === 4 || missingHive(binding, id)
                         }
                         onChange={(e) => toggle(id, e.target.checked)}
                       />
                       {label(id)}
+                      {missingHive(binding, id) &&
+                        l("（缺少 Hive CLI）", " (Hive CLI unavailable)")}
                     </label>
                   );
                 })}
@@ -359,7 +372,7 @@ function PlanEditor({
               <div className="studio-controls">
                 <label>
                   {l(
-                    "关键作业（单独比较交付时间）",
+                    "关键作业（单独对比完成时间）",
                     "Critical job for delivery time",
                   )}
                   <select
@@ -376,7 +389,7 @@ function PlanEditor({
                   </select>
                 </label>
                 <label>
-                  {l("每组 B 轮并发上限", "Parallel job limit")}
+                  {l("并发上限（作业数）", "Parallel job limit")}
                   <select
                     value={limit}
                     disabled={tasks.length < 2}
@@ -398,8 +411,8 @@ function PlanEditor({
               <h3>{l("执行计划", "Execution plan")}</h3>
               <p>
                 {l(
-                  "每组使用相同输入，先串行再并发。",
-                  "Each pair runs in sequence then in parallel on identical inputs.",
+                  "每组先串行执行（A 轮），再并发执行（B 轮）。关键作业的时限从该轮首次提交起算。",
+                  "Each pair runs serially (A), then in parallel (B). The critical deadline starts at the first submission of each round.",
                 )}
               </p>
               {tasks.length >= 2 && <Limits spec={spec} set={set} />}
@@ -407,18 +420,25 @@ function PlanEditor({
                 <small role="status">
                   {tasks.length < 2
                     ? l("还需选择 1 项作业。", "Select one more job.")
-                    : missing.length
-                      ? l("待补充输入 · ", "Inputs needed · ") +
-                        missing.map((x) => label(x.template)).join(" / ")
-                      : !spec.name.trim()
-                        ? l("请填写实验名称。", "Enter an experiment name.")
-                        : binding.actor +
-                          " · " +
-                          binding.target.root +
-                          l(
-                            " · 保存时不会提交作业。",
-                            " · Saving does not submit jobs.",
-                          )}
+                    : lacksHive
+                      ? l(
+                          "当前客户端未检测到 Hive CLI，请取消每日订单汇总或更换客户端。",
+                          "Deselect Daily orders or use a client with Hive CLI.",
+                        )
+                      : invalidQueue
+                        ? problem(Error("BAD_QUEUE"))
+                        : missing.length
+                          ? l("待补充输入 · ", "Inputs needed · ") +
+                            missing.map((x) => label(x.template)).join(" / ")
+                          : !spec.name.trim()
+                            ? l("请填写实验名称。", "Enter an experiment name.")
+                            : binding.actor +
+                              " · " +
+                              binding.target.root +
+                              l(
+                                " · 保存时不会提交作业。",
+                                " · Saving does not submit jobs.",
+                              )}
                 </small>
                 <button className="primary" disabled={incomplete || busy}>
                   {busy
@@ -481,10 +501,11 @@ function Overview({ item }: { item: Experiment }) {
     ],
     [
       multi
-        ? l("关键作业交付中位数", "Median critical delivery")
-        : l("关键作业交付", "Critical delivery"),
+        ? l("关键作业完成时间中位数", "Median critical delivery")
+        : l("关键作业完成时间", "Critical delivery"),
       duration(a?.criticalMs ?? null) + " → " + duration(b?.criticalMs ?? null),
-      label(item.spec.critical),
+      label(item.spec.critical) +
+        l(" · 从每轮首次提交起算", " · From first submission"),
     ],
   ];
   return (
@@ -635,7 +656,7 @@ function Timeline({ item, pair }: { item: Experiment; pair: number }) {
       />
       <small>
         {l(
-          "两轮均从首次提交计时，含排队和输出核验。星标作业的交付时间从该轮起点计算。点选作业可查看运行详情。",
+          "每轮从第一个作业提交时开始计时。星标作业的完成时间包含等待提交、排队、执行和输出核验。点击作业查看运行详情。",
           "Both rounds start at first submission and include queuing and validation. Starred delivery is relative to the round start. Open a job for details.",
         )}
       </small>
@@ -766,7 +787,10 @@ function Report({
           }
         >
           {late
-            ? l("执行成功 · 部分交付超时", "Completed · Late deliveries")
+            ? l(
+                "执行成功 · 部分轮次的关键作业超时",
+                "Completed · Late deliveries",
+              )
             : stateLabel(item.state)}
         </span>
       </div>
@@ -824,7 +848,7 @@ function Report({
                   <div className="exp-stop">
                     <small>
                       {l(
-                        "停止剩余提交并请求取消在途作业？",
+                        "停止后不再提交新作业，并请求取消已提交但未结束的作业。确定停止实验？",
                         "Cancel remaining and in-flight jobs?",
                       )}
                     </small>
@@ -864,7 +888,7 @@ function Report({
           {item.state === "STOPPING" && (
             <p>
               {l(
-                "已冻结后续提交，正在核实在途作业。",
+                "已停止提交，正在等待 YARN 确认作业状态。",
                 "Submissions frozen. Checking in-flight jobs.",
               )}
             </p>
@@ -925,6 +949,8 @@ export function Experiments({
   const [error, setError] = useState("");
   const [refreshError, setRefreshError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [discardKey, setDiscardKey] = useState("");
+  const [readingInputs, setReadingInputs] = useState(false);
   const revision = useRef(0);
   const item = history?.find((x) => x.id === id);
   const active = history?.find((x) => x.started && !x.ended);
@@ -941,6 +967,7 @@ export function Experiments({
     tune = false,
   ) {
     setError("");
+    setDiscardKey("");
     onDraft(undefined);
     setId(value);
     setAnalysis(showAnalysis);
@@ -1009,12 +1036,15 @@ export function Experiments({
   }
   function loadInputs(resume?: ExperimentDraft, spec?: Spec) {
     void perform(async () => {
-      const files = await api<InputFile[]>("/data");
+      setReadingInputs(true);
+      const files = await api<InputFile[]>("/data").finally(() =>
+        setReadingInputs(false),
+      );
       if (!mounted.current) return;
       setFiles(files);
       if (!resume)
         onDraft({
-          spec: spec ?? preset(files),
+          spec: spec ?? preset(files, binding),
           key: crypto.randomUUID().replaceAll("-", ""),
         });
     });
@@ -1099,11 +1129,14 @@ export function Experiments({
           <button
             className="soft"
             disabled={busy}
-            onClick={() => choose(id, analysis, optimizing)}
+            aria-expanded={discardKey === draft.key}
+            onClick={() =>
+              setDiscardKey(discardKey === draft.key ? "" : draft.key)
+            }
           >
             {l("放弃草稿", "Discard draft")}
           </button>
-        ) : (
+        ) : optimizing && item?.ended ? null : (
           <div className="plan-actions">
             {item && (
               <button
@@ -1118,9 +1151,7 @@ export function Experiments({
               </button>
             )}
             <button
-              className={
-                item && (!item.ended || optimizing) ? "soft" : "primary"
-              }
+              className={item && !item.ended ? "soft" : "primary"}
               disabled={!history || busy}
               onClick={() => loadInputs()}
             >
@@ -1130,6 +1161,43 @@ export function Experiments({
           </div>
         )}
       </div>
+      {draft && discardKey === draft.key && (
+        <div
+          className="notice"
+          role="group"
+          aria-label={l("放弃实验草稿", "Discard experiment draft")}
+        >
+          <p>
+            {l(
+              "放弃当前草稿会清除未保存的实验参数。已写入 HDFS 的文件会保留。",
+              "Discarding clears unsaved experiment settings. Files written to HDFS are kept.",
+            )}
+          </p>
+          <div className="file-actions">
+            <button
+              className="soft"
+              disabled={busy}
+              onClick={() => setDiscardKey("")}
+            >
+              {l("继续编辑", "Keep editing")}
+            </button>
+            <button
+              className="more remove"
+              disabled={busy}
+              onClick={() => choose(id, analysis, optimizing)}
+            >
+              {l("确认放弃", "Confirm discard")}
+            </button>
+          </div>
+        </div>
+      )}
+      {busy && (
+        <p role="status">
+          {readingInputs
+            ? l("正在读取 HDFS 输入版本…", "Reading HDFS input versions…")
+            : l("正在更新实验状态…", "Updating experiment…")}
+        </p>
+      )}
       {refreshError && (
         <p role="alert">
           {l("状态更新失败，正在重试。", "Refresh failed. Retrying.")}{" "}
@@ -1156,7 +1224,7 @@ export function Experiments({
           <ArrowUpRight size={15} />
         </button>
       )}
-      {editor ? (
+      {readingInputs ? null : editor ? (
         <PlanEditor
           editor={editor}
           change={({ spec, key, files }) => {
@@ -1205,13 +1273,13 @@ export function Experiments({
           <>
             <h2>
               {l(
-                "并发能让日报更早交付吗？",
-                "Can parallel jobs deliver the report sooner?",
+                "比较串行和并发的运行时间",
+                "Compare serial and parallel execution",
               )}
             </h2>
             <p>
               {l(
-                "选取 2 至 4 个真实作业，比较串行和并发的整批耗时与关键交付时间。实验成功并核验输出后，可进入「自动优化」搜索合适的并发数。",
+                "点击「新建实验」，选择 2 至 4 个作业。YarnPilot 将用同一批输入跑两轮，比较总耗时和关键作业的完成时间。输出核验通过后可继续优化并发数。",
                 "Compare serial and parallel delivery for 2–4 jobs with identical inputs. After a verified run, use Optimize to search for a concurrency limit.",
               )}
             </p>
@@ -1219,9 +1287,6 @@ export function Experiments({
         )
       ) : (
         <p>{l("读取实验中…", "Loading experiments…")}</p>
-      )}
-      {busy && !editor && (
-        <p role="status">{l("正在核对，请稍候…", "Checking, please wait…")}</p>
       )}
       {error && <p role="alert">{error}</p>}
     </section>

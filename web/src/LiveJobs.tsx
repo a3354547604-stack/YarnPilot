@@ -1,20 +1,29 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowRight,
+  ArrowUpRight,
   Activity,
   ChevronRight,
   Download,
   FileCheck2,
   Play,
   RotateCcw,
+  RefreshCw,
   Square,
   TerminalSquare,
   CircleAlert,
   Plus,
 } from "lucide-react";
 import { templates, templateIds, type Template } from "./templates";
-import { AddInput, type InputFile } from "./InputWriter";
-import { useVisibleChoice, api, problem, say as l, type Binding } from "./work";
+import { AddInput, countLabel, type InputFile } from "./InputWriter";
+import {
+  useVisibleChoice,
+  api,
+  problem,
+  say as l,
+  type Binding,
+  missingHive,
+} from "./work";
 import { t } from "./locale";
 import { advice, diagnose } from "./diagnosis";
 type Draft = { name: string; template: Template; input: string; queue: string };
@@ -34,7 +43,16 @@ type Application = {
   finished: number;
   progress: number;
 };
+type Origin = {
+  kind: "EXPERIMENT" | "OPTIMIZATION";
+  experiment: string;
+  optimization: string | null;
+  name: string;
+  round: number;
+  limit: number;
+};
 type Run = {
+  origin?: Origin | null;
   plan: Plan;
   state: string;
   stopping: boolean;
@@ -77,6 +95,15 @@ export function useJobs(scope: string) {
   }
   return {
     draft: drafts[current],
+    wouldReplace(draft: Draft) {
+      const prior = drafts[draft.template];
+      return (
+        !!prior &&
+        (draft.input !== prior.input ||
+          draft.name !== prior.name ||
+          draft.queue !== prior.queue)
+      );
+    },
     current,
     setDraft,
     selected,
@@ -112,6 +139,7 @@ export function LiveSetup({ binding, work, go }: Actions) {
   const [busy, setBusy] = useState(true);
   const [error, fail] = useState("");
   const [review, setReview] = useState<Plan | null>(null);
+  const [expired, setExpired] = useState(false);
   const [adding, add] = useState(false);
   const [attempt, retry] = useState(0);
   const mounted = useRef(true);
@@ -124,6 +152,7 @@ export function LiveSetup({ binding, work, go }: Actions) {
   };
   const list = useVisibleChoice(draft.template + files.length);
   const item = templates[draft.template];
+  const unavailable = missingHive(binding, draft.template);
   const compatible = files.filter((d) => d.kind === item.input);
   const file =
     compatible.find((f) => f.id === draft.input) ??
@@ -146,27 +175,31 @@ export function LiveSetup({ binding, work, go }: Actions) {
       .catch((e) => fail(problem(e)))
       .finally(() => setBusy(false));
   }, [attempt]);
-  // Pin the displayed version, even when it was initially selected by default.
-  useEffect(() => {
+  // Pin the default input before the form accepts edits. A deferred update
+  // with an earlier draft could otherwise replace the first keystrokes.
+  useLayoutEffect(() => {
     if (file && !draft.input) setDraft({ ...draft, input: file.id });
   }, [draft.template, draft.input, file?.id]);
   function edit(change: Partial<Draft>) {
     fail("");
     setDraft({ ...draft, ...change });
+    setExpired(false);
     setReview(null);
   }
   async function submit() {
-    if (!file || busy || !validQueue || !draft.name.trim()) return;
+    if (!file || unavailable || busy || !validQueue || !draft.name.trim())
+      return;
     fail("");
     setBusy(true);
     try {
-      if (!review) {
+      if (!review || expired) {
         const plan = await api<Plan>("/reviews", "POST", {
           ...draft,
           input: file.id,
         });
         if (plan.binding.checked !== binding.checked)
           throw Error("SOURCE_CHANGED");
+        setExpired(false);
         setReview(plan);
       } else {
         const run = await api<Run>("/runs/" + review.id, "POST");
@@ -175,6 +208,8 @@ export function LiveSetup({ binding, work, go }: Actions) {
         go("runs");
       }
     } catch (e) {
+      if (e instanceof Error && e.message === "REVIEW_EXPIRED")
+        setExpired(true);
       fail(problem(e));
     } finally {
       setBusy(false);
@@ -196,6 +231,7 @@ export function LiveSetup({ binding, work, go }: Actions) {
               onClick={() => {
                 if (draft.template === id) return;
                 setReview(null);
+                setExpired(false);
                 fail("");
                 choose(id);
               }}
@@ -207,12 +243,14 @@ export function LiveSetup({ binding, work, go }: Actions) {
                 <b>{t(templates[id].label)}</b>
                 <small>
                   {templates[id].engine} ·{" "}
-                  {loaded
-                    ? files.filter((f) => f.kind === templates[id].input)
-                        .length + l(" 份输入", " inputs")
-                    : busy
-                      ? t("Loading")
-                      : "—"}
+                  {missingHive(binding, id)
+                    ? l("未检测到 Hive CLI", "Hive CLI not found")
+                    : loaded
+                      ? files.filter((f) => f.kind === templates[id].input)
+                          .length + l(" 份输入", " inputs")
+                      : busy
+                        ? t("Loading")
+                        : "—"}
                 </small>
               </span>
               <ChevronRight size={15} />
@@ -243,6 +281,14 @@ export function LiveSetup({ binding, work, go }: Actions) {
                 "Review the settings and input before submitting to YARN.",
               )}
         </p>
+        {unavailable && (
+          <p role="alert">
+            {l(
+              "此模板需要 Hive CLI。请在客户端安装 Hive 后重新检查并启用，或选择 MapReduce 模板。",
+              "Install Hive CLI and verify the client again, or choose a MapReduce template.",
+            )}
+          </p>
+        )}
         {review ? (
           <div className="review">
             {fields([
@@ -255,21 +301,20 @@ export function LiveSetup({ binding, work, go }: Actions) {
               ["SHA-256", review.data.sha],
               [l("输出目录", "Output"), review.output],
               [
-                l("预计有效计数 / 异常行", "Expected count / rejected"),
+                countLabel(draft.template) +
+                  l(" / 跳过行数", " / rejected rows"),
                 review.expected.units + " / " + review.expected.invalid,
               ],
             ])}
             <div className="footer">
-              <button
-                className="more"
-                onClick={() => setReview(null)}
-                disabled={busy}
-              >
+              <button className="more" onClick={() => edit({})} disabled={busy}>
                 {t("Edit settings")}
               </button>
               <button className="primary" onClick={submit} disabled={busy}>
                 <Play size={16} />
-                {l("确认提交到 YARN", "Submit to YARN")}
+                {expired
+                  ? l("重新核对作业", "Review again")
+                  : l("确认提交到 YARN", "Submit to YARN")}
               </button>
             </div>
           </div>
@@ -336,9 +381,12 @@ export function LiveSetup({ binding, work, go }: Actions) {
               </select>
             </div>
             {file ? (
-              <div className="run-source">
-                SHA-256 <code>{file.sha}</code>
-              </div>
+              <details className="input-check">
+                <summary>
+                  {l("查看输入校验值", "Input checksum")} · SHA-256
+                </summary>
+                <code>{file.sha}</code>
+              </details>
             ) : (
               !busy &&
               !error && (
@@ -364,7 +412,13 @@ export function LiveSetup({ binding, work, go }: Actions) {
               </small>
               <button
                 className="primary"
-                disabled={!file || busy || !draft.name.trim() || !validQueue}
+                disabled={
+                  !file ||
+                  unavailable ||
+                  busy ||
+                  !draft.name.trim() ||
+                  !validQueue
+                }
                 onClick={submit}
               >
                 {t("Review job")}
@@ -403,11 +457,11 @@ export function stateLabel(state: string) {
     PENDING: "未提交",
     READY: "待确认",
     INCOMPLETE: "未完成",
-    DRAINING: "等待在途作业结束",
-    BUDGET_EXHAUSTED: "预算已用尽",
+    DRAINING: "等待已提交的作业结束",
+    BUDGET_EXHAUSTED: "已达提交上限",
     QUEUED: "待提交",
     SUBMITTING: "提交中",
-    WAITING: "集群等待",
+    WAITING: "等待 YARN 调度",
     RUNNING: "运行中",
     STOPPING: "停止中",
     CANCELLED: "已取消",
@@ -458,8 +512,8 @@ function Output({ run }: { run: Run }) {
         </a>
       </div>
       <p>
-        {l("预期计数", "Expected count")} {run.plan.expected.units} ·{" "}
-        {l("异常行", "Rejected")} {run.plan.expected.invalid}{" "}
+        {countLabel(type)} {run.plan.expected.units} ·{" "}
+        {l("跳过行数", "Rejected rows")} {run.plan.expected.invalid}{" "}
         {money ? " · ¥" + (run.plan.expected.cents / 100).toFixed(2) : ""}
       </p>
       <div className="scroll">
@@ -485,19 +539,94 @@ function Output({ run }: { run: Run }) {
     </>
   );
 }
-export function LiveRuns({ work, go }: Actions) {
+type Source = "MANUAL" | Origin["kind"];
+const sourceLabel = (source: Source) =>
+  source === "MANUAL"
+    ? l("单次作业", "Standalone")
+    : source === "EXPERIMENT"
+      ? l("性能实验", "Experiment")
+      : l("自动优化", "Optimization");
+function runContext(origin: Origin) {
+  if (origin.kind === "OPTIMIZATION")
+    return l(
+      `第 ${origin.round} 轮 · 并发 ${origin.limit}`,
+      `Round ${origin.round} · Limit ${origin.limit}`,
+    );
+  const group = Math.ceil(origin.round / 2);
+  return (
+    l(`第 ${group} 组`, `Pair ${group}`) +
+    (origin.round % 2
+      ? l(" · 串行", " · Serial")
+      : l(" · 并发 ", " · Parallel ×") + origin.limit)
+  );
+}
+
+function ParentLink({ origin, active }: { origin: Origin; active: boolean }) {
+  const params = new URLSearchParams({ experiment: origin.experiment });
+  if (origin.optimization) {
+    params.set("view", "optimize");
+    params.set("optimization", origin.optimization);
+  }
+  return (
+    <div className="parent-run">
+      <div>
+        <b>{origin.name}</b>
+        <small>
+          {sourceLabel(origin.kind)} · {runContext(origin)}
+        </small>
+        {active && (
+          <small>
+            {origin.optimization
+              ? l(
+                  "如需停止，请在优化页停止整轮优化。",
+                  "To stop, open the optimization and stop the entire search.",
+                )
+              : l(
+                  "如需停止，请在实验页停止整个实验。",
+                  "To stop, open the experiment and stop it there.",
+                )}
+          </small>
+        )}
+      </div>
+      <a
+        className="soft"
+        href={"?" + params + "#experiments"}
+        target="_blank"
+        rel="noreferrer"
+      >
+        {origin.optimization
+          ? l("查看优化", "Open optimization")
+          : l("查看实验", "Open experiment")}
+        <ArrowUpRight size={14} />
+      </a>
+    </div>
+  );
+}
+
+export function LiveRuns({
+  binding,
+  work,
+  go,
+  observedCluster,
+}: Actions & { observedCluster: string | null }) {
   const [runs, show] = useState<Run[] | null>(null);
   const [error, fail] = useState("");
   const [query, setQuery] = useState("");
-  const [failuresOnly, setFailuresOnly] = useState(false);
-  const failureCount = runs?.filter((r) => r.state === "FAILED").length ?? 0;
+  const [source, setSource] = useState<Source | "">("");
+  const [stateFilter, setStateFilter] = useState<"active" | "failed" | "">("");
+  const activeOnly = stateFilter === "active";
+  const failuresOnly = stateFilter === "failed";
   const [retry, refresh] = useState(0);
-  const visible =
+  const matches =
     runs?.filter(
       (r) =>
-        (!failuresOnly || r.state === "FAILED") &&
+        (!source || (r.origin?.kind ?? "MANUAL") === source) &&
         [
           r.plan.draft.name,
+          t(templates[r.plan.draft.template].label),
+          r.origin?.name,
+          r.origin?.experiment,
+          r.origin?.optimization,
           r.plan.draft.queue,
           r.plan.data.name,
           r.plan.id,
@@ -510,8 +639,19 @@ export function LiveRuns({ work, go }: Actions) {
           .toLowerCase()
           .includes(query.trim().toLowerCase()),
     ) ?? [];
+  const failureCount = matches.filter((r) => r.state === "FAILED").length;
+  const activeCount = matches.filter((r) => !r.ended).length;
+  const visible = matches.filter(
+    (r) => (!failuresOnly || r.state === "FAILED") && (!activeOnly || !r.ended),
+  );
+  function clearFilters() {
+    setQuery("");
+    setSource("");
+    setStateFilter("");
+  }
   // A link to a missing run must never act on a different run.
-  const filtering = failuresOnly || query.trim().length > 0;
+  const filtering =
+    !!source || activeOnly || failuresOnly || query.trim().length > 0;
   const run =
     visible.find((r) => r.plan.id === work.selected) ??
     (filtering || !work.selected ? visible[0] : undefined);
@@ -528,14 +668,21 @@ export function LiveRuns({ work, go }: Actions) {
     history.replaceState(history.state, "", url);
   }, [selectedId, filtering, work.selected, !!runs]);
   const list = useVisibleChoice(
-    JSON.stringify([selectedId, query, failuresOnly, runs?.length]),
+    JSON.stringify([
+      selectedId,
+      query,
+      source,
+      activeOnly,
+      failuresOnly,
+      runs?.length,
+    ]),
   );
   useEffect(() => {
     let gone = false,
       timer = 0;
     async function load() {
       try {
-        const data = await api<Run[]>("/runs");
+        const data = await api<Run[]>("/runs?includeOrigin=true");
         if (!gone) {
           show(data);
           fail("");
@@ -575,7 +722,7 @@ export function LiveRuns({ work, go }: Actions) {
   if (!runs.length && !work.selected)
     return (
       <section className="panel studio empty" data-glass=".61">
-        <h2>{l("还没有真实作业", "No jobs yet")}</h2>
+        <h2>{l("暂无运行记录", "No jobs yet")}</h2>
         <p />
         <button className="primary" onClick={() => go("jobs")}>
           {t("New job")}
@@ -591,28 +738,64 @@ export function LiveRuns({ work, go }: Actions) {
             {l("运行记录", "Job history")}{" "}
             <span className="studio-count">{visible.length}</span>
           </h2>
-          {(failureCount > 0 || failuresOnly) && (
-            <button
-              className="failure-filter"
-              aria-pressed={failuresOnly}
-              onClick={() => setFailuresOnly(!failuresOnly)}
-            >
-              <CircleAlert size={15} />
-              {l("仅失败", "Failed only")} · {failureCount}
-            </button>
-          )}
+          <button
+            className="soft"
+            aria-label={l("刷新记录", "Refresh jobs")}
+            onClick={() => refresh((n) => n + 1)}
+          >
+            <RefreshCw size={15} />
+          </button>
         </div>
         <div className="studio-controls vertical filter-runs">
           <input
             type="search"
             aria-label={l("搜索运行记录", "Search jobs")}
             placeholder={l(
-              "名称、输入文件、状态或应用 ID",
-              "Name, file, state or application ID",
+              "作业名、文件名、队列或 ID",
+              "Job, file, queue or ID",
             )}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
+          <div className="run-filters">
+            <select
+              aria-label={l("作业来源", "Job source")}
+              value={source}
+              onChange={(e) => setSource(e.target.value as Source | "")}
+            >
+              <option value="">{l("全部来源", "All sources")}</option>
+              {(["MANUAL", "EXPERIMENT", "OPTIMIZATION"] as const).map(
+                (kind) => (
+                  <option key={kind} value={kind}>
+                    {sourceLabel(kind)}
+                  </option>
+                ),
+              )}
+            </select>
+            {(activeCount > 0 || activeOnly) && (
+              <button
+                className="active-filter"
+                aria-pressed={activeOnly}
+                onClick={() => setStateFilter(activeOnly ? "" : "active")}
+              >
+                {l("未结束", "Active")} · {activeCount}
+              </button>
+            )}
+            {(failureCount > 0 || failuresOnly) && (
+              <button
+                className="failure-filter"
+                aria-pressed={failuresOnly}
+                onClick={() => setStateFilter(failuresOnly ? "" : "failed")}
+              >
+                {l("仅失败", "Failed only")} · {failureCount}
+              </button>
+            )}
+            {filtering && (
+              <button className="more" onClick={clearFilters}>
+                {t("Clear filters")}
+              </button>
+            )}
+          </div>
         </div>
         <div className="studio-list" ref={list}>
           {visible.map((r) => (
@@ -633,9 +816,18 @@ export function LiveRuns({ work, go }: Actions) {
                 )}
               </span>
               <span>
-                <b>{r.plan.draft.name}</b>
+                <b>
+                  {r.origin
+                    ? t(templates[r.plan.draft.template].label)
+                    : r.plan.draft.name}
+                </b>
+                {r.origin && (
+                  <small>
+                    {r.origin.name} · {runContext(r.origin)}
+                  </small>
+                )}
                 <small>
-                  {r.plan.binding.target.mode.toUpperCase()} ·{" "}
+                  {sourceLabel(r.origin?.kind ?? "MANUAL")} ·{" "}
                   {stateLabel(r.state)} · {time(r.submitted).slice(5)}
                 </small>
               </span>
@@ -648,12 +840,12 @@ export function LiveRuns({ work, go }: Actions) {
         <RunDetails
           key={run.plan.id}
           run={run}
+          cluster={observedCluster ?? binding.cluster}
           runs={runs}
           work={work}
           go={go}
           onCompare={(id) => {
-            setQuery("");
-            setFailuresOnly(false);
+            clearFilters();
             work.select(id);
           }}
           error={error}
@@ -674,13 +866,12 @@ export function LiveRuns({ work, go }: Actions) {
             className="soft"
             onClick={() => {
               if (filtering) {
-                setQuery("");
-                setFailuresOnly(false);
+                clearFilters();
               } else work.select("");
             }}
           >
             {filtering
-              ? l("清空搜索", "Clear search")
+              ? l("重置全部筛选", "Reset all filters")
               : l("查看全部运行", "View all runs")}
           </button>
         </section>
@@ -735,6 +926,7 @@ function RunDiagnosis({ run }: { run: Run }) {
 }
 
 function RunDetails({
+  cluster,
   run,
   runs,
   work,
@@ -742,7 +934,8 @@ function RunDetails({
   onCompare,
   error,
   reload,
-}: Pick<Actions, "go" | "work"> & {
+}: Omit<Actions, "binding"> & {
+  cluster: string;
   run: Run;
   runs: Run[];
   onCompare: (id: string) => void;
@@ -750,26 +943,39 @@ function RunDetails({
   reload: () => void;
 }) {
   const [stopId, ask] = useState("");
+  const [confirmCopy, setConfirmCopy] = useState(false);
   const [sending, setSending] = useState(false);
   const [stopError, fail] = useState("");
   const { plan } = run;
+  const oldCluster = plan.binding.cluster !== cluster;
+  function copyDraft() {
+    work.setDraft(plan.draft);
+    go("jobs");
+  }
   const template = templates[plan.draft.template];
   const partner = runs.find(
     (other) =>
       other.state === "SUCCEEDED" &&
       other.plan.draft.template === plan.draft.template &&
+      other.plan.binding.cluster === plan.binding.cluster &&
       other.plan.data.id === plan.data.id &&
       other.plan.binding.target.mode !== plan.binding.target.mode,
   );
   const matches =
     partner && JSON.stringify(partner.output) === JSON.stringify(run.output);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (run.ended) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [run.ended]);
   const elapsed = run.ended
     ? (Date.parse(run.ended) - Date.parse(run.submitted)) / 1000
-    : null;
+    : Math.max(0, (now - Date.parse(run.submitted)) / 1000);
   return (
     <section className="panel studio" data-glass=".62">
       <div className="row">
-        <h2>{plan.draft.name}</h2>
+        <h2>{run.origin ? t(template.label) : plan.draft.name}</h2>
         <span
           role="status"
           className={
@@ -785,10 +991,95 @@ function RunDetails({
         </span>
       </div>
       <p>
-        {t(template.label)} · {locationName(plan.binding)} · {plan.draft.queue}
+        {!run.origin && t(template.label) + " · "}
+        {locationName(plan.binding)} · {l("队列 ", "Queue ")}
+        {plan.draft.queue}
         <br />
         {time(run.submitted)} {run.ended && " → " + time(run.ended)}
       </p>
+      {run.origin && <ParentLink origin={run.origin} active={!run.ended} />}
+      {oldCluster && (
+        <p className="history-note">
+          {l(
+            "此记录的集群 ID 与当前集群不同，已停用原应用链接。",
+            "Application links are disabled because the cluster ID differs from the current cluster.",
+          )}
+        </p>
+      )}
+      <div className="row run-actions">
+        {run.ended ? (
+          !oldCluster &&
+          !run.origin &&
+          (confirmCopy ? (
+            <>
+              <small>
+                {l(
+                  "此模板已有不同的草稿。替换后仍需核对并确认提交。",
+                  "This template has a different draft. You will still need to review and confirm submission.",
+                )}
+              </small>
+              <button className="soft" onClick={() => setConfirmCopy(false)}>
+                {l("保留原草稿", "Keep current draft")}
+              </button>
+              <button className="primary" onClick={copyDraft}>
+                {l("替换草稿", "Replace draft")}
+              </button>
+            </>
+          ) : (
+            <button
+              className="primary"
+              onClick={() => {
+                if (work.wouldReplace(plan.draft)) setConfirmCopy(true);
+                else copyDraft();
+              }}
+            >
+              <RotateCcw size={15} />
+              {l("沿用参数新建作业", "New job with these settings")}
+            </button>
+          ))
+        ) : run.origin ? null : stopId === plan.id ? (
+          <>
+            <small>
+              {l(
+                "将请求终止本次作业关联的全部 YARN 应用。",
+                "This requests termination of all YARN applications for this run.",
+              )}
+            </small>
+            <button className="more" disabled={sending} onClick={() => ask("")}>
+              {l("取消", "Cancel")}
+            </button>
+            <button
+              className="primary"
+              disabled={sending}
+              onClick={async () => {
+                fail("");
+                setSending(true);
+                try {
+                  await api("/runs/" + plan.id + "/stop", "POST");
+                  ask("");
+                  reload();
+                } catch (e) {
+                  fail(problem(e));
+                  setSending(false);
+                }
+              }}
+            >
+              {l("确认停止关联应用", "Confirm stop")}
+            </button>
+          </>
+        ) : (
+          <button
+            className="soft"
+            disabled={run.stopping || sending}
+            onClick={() => ask(plan.id)}
+          >
+            <Square size={14} />
+            {run.stopping || sending
+              ? l("正在停止…", "Stopping…")
+              : l("停止作业", "Stop job")}
+          </button>
+        )}
+      </div>
       <div className="job-stats">
         <div>
           <small>{l("输入行数", "Input rows")}</small>
@@ -796,11 +1087,15 @@ function RunDetails({
         </div>
         <div>
           <small>{l("YARN 应用", "Applications")}</small>
-          <b>{run.apps.length || "—"}</b>
+          <b>{run.apps.length}</b>
         </div>
         <div>
-          <small>{l("平台历时", "Elapsed")}</small>
-          <b>{elapsed === null ? "—" : elapsed.toFixed(1) + " s"}</b>
+          <small>{l("总耗时", "Elapsed")}</small>
+          <b>
+            {!Number.isFinite(elapsed) || elapsed < 0
+              ? "—"
+              : elapsed.toFixed(1) + " s"}
+          </b>
         </div>
       </div>
       {(stopError || error) && <p role="alert">{stopError || error}</p>}
@@ -811,6 +1106,7 @@ function RunDetails({
         </summary>
         {fields([
           ["ID", plan.id],
+          [t("Job name"), plan.draft.name],
           ["Cluster ID", plan.binding.cluster],
           [t("Input version"), format(plan.data)],
           ["SHA-256", plan.data.sha],
@@ -819,13 +1115,17 @@ function RunDetails({
       </details>
       {run.apps.map((app) => (
         <div className="run-source" key={app.id}>
-          <a
-            target="_blank"
-            rel="noreferrer"
-            href={plan.binding.url + "/cluster/app/" + app.id}
-          >
-            {app.id} ↗
-          </a>
+          {oldCluster ? (
+            <code>{app.id}</code>
+          ) : (
+            <a
+              target="_blank"
+              rel="noreferrer"
+              href={plan.binding.url + "/cluster/app/" + app.id}
+            >
+              {app.id} ↗
+            </a>
+          )}
           <span>
             {app.finished ? app.result : app.state} ·{" "}
             {app.finished
@@ -857,63 +1157,6 @@ function RunDetails({
           <pre tabIndex={0}>{run.log || "—"}</pre>
         </div>
       </details>
-      <div className="footer">
-        <button
-          className="more"
-          onClick={() => {
-            fail("");
-            reload();
-          }}
-        >
-          {l("刷新记录", "Refresh")}
-        </button>
-        {run.ended ? (
-          <button
-            className="primary"
-            onClick={() => {
-              work.setDraft(plan.draft);
-              go("jobs");
-            }}
-          >
-            <RotateCcw size={15} />
-            {l("沿用参数新建作业", "New job with these settings")}
-          </button>
-        ) : stopId === plan.id ? (
-          <>
-            <button className="more" onClick={() => ask("")}>
-              {l("取消", "Cancel")}
-            </button>
-            <button
-              className="primary"
-              disabled={sending}
-              onClick={async () => {
-                fail("");
-                setSending(true);
-                try {
-                  await api("/runs/" + plan.id + "/stop", "POST");
-                  ask("");
-                  reload();
-                } catch (e) {
-                  fail(problem(e));
-                } finally {
-                  setSending(false);
-                }
-              }}
-            >
-              {l("确认停止关联应用", "Confirm stop")}
-            </button>
-          </>
-        ) : (
-          <button
-            className="soft"
-            disabled={run.stopping}
-            onClick={() => ask(plan.id)}
-          >
-            <Square size={14} />
-            {l("停止作业", "Stop job")}
-          </button>
-        )}
-      </div>
     </section>
   );
 }

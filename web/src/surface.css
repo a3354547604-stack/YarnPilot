@@ -366,17 +366,12 @@ body:has(#inspector:not([hidden])) #tune {
   .an-equation { gap: 7px; }
   .settings-grid .connection-inputs input { min-width: 0; }
 }
-@media (min-width: 360px) and (max-width: 700px) {
-  .exp-toolbar:lang(zh):has(.exp-views) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 8px;
-  }
-  .exp-toolbar:lang(zh):has(.exp-views) select { min-width: 0; width: 100%; }
-  .exp-toolbar:lang(zh):has(.exp-views) .plan-actions { display: contents; }
-  .exp-toolbar:lang(zh):has(.exp-views) .primary { grid-area: 1 / 2; }
-  .exp-toolbar:lang(zh) .exp-views { grid-area: 3 / 1 / auto / -1; width: 100%; }
-  .exp-toolbar:lang(zh) .copy-plan { grid-area: 2 / 1; width:fit-content; }
+@media (max-width: 700px) {
+  .exp-toolbar:has(.exp-views) { gap: 8px; }
+  .exp-toolbar:has(.exp-views) select { min-width: 0; width: 100%; max-width: 100%; }
+  .exp-toolbar:has(.exp-views) .plan-actions,
+  .experiments .exp-toolbar .exp-views { width: 100%; }
+  .exp-toolbar:has(.exp-views) .plan-actions button { flex: 1; }
 }
 @media (max-width: 375px) {
   header nav, header .actions { gap: 0; padding: 3px; }

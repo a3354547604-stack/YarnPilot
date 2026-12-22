@@ -1,5 +1,19 @@
 # 06 API 接口文档
 
+## v0.5.1-alpha.2 运行来源
+
+`GET /api/v1/work/runs?includeOrigin=true` 保留当前连接的列表顺序和原字段，每条记录额外带有 `origin`。单次作业为 null，批量作业的对象如下。
+
+| 字段 | 含义 |
+| --- | --- |
+| kind | EXPERIMENT 或 OPTIMIZATION |
+| experiment、name | 实验 ID、实验名称 |
+| optimization | 优化 ID，实验对照轮为 null |
+| round | 从 1 开始的运行轮序号。实验奇数轮串行，偶数轮并发。优化包含复测轮 |
+| limit | 该轮允许同时运行的最大作业数 |
+
+省略参数或指定 false 时返回原结构。该查询只使用本机保存的调度编号和客户端快照，不访问集群。页面按来源决定停止入口，已有停止接口及调度规则不变。核对过期后重新请求 `POST /reviews`，用户再次确认后才调用 `POST /runs/{id}`。
+
 ## v0.5.1-alpha.1 交互与请求
 
 沿用 v0.5.0 的路径、请求头和响应结构。模板或实验行内添加输入复用 `POST /api/v1/work/data` 和 `POST /api/v1/work/data/generate`。写入后的选择取响应中的版本 ID。返回编辑页用 `GET /api/v1/work/data` 复核版本，不触发执行。修改优化参数只改变前端编辑状态，再次预览按新幂等键创建记录。查看证据、取消窗口和切页均不隐式提交作业。

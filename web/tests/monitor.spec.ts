@@ -178,7 +178,17 @@ test("窄屏和桌面双语布局", async ({ page }) => {
           width + " " + lang + " " + i,
         ).toBeTruthy();
         await expect(page.locator(".cluster")).toContainText(
-          lang === "en" ? "Live data" : "实时数据",
+          lang === "en"
+            ? [
+                "Live data",
+                "Job submission",
+                "HDFS workspace",
+                "Live data",
+                "Connection settings",
+              ][i]
+            : ["实时数据", "作业提交", "HDFS 工作目录", "实时数据", "连接配置"][
+                i
+              ],
         );
       }
     }
@@ -471,10 +481,10 @@ test("连续切换导航只保留最后一次选择，重复点击主导航保�
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   await button("作业中心").click();
-  await button("我的作业").click();
+  await button("运行记录").click();
   await expect(page).toHaveURL(/#runs$/);
   await button("作业中心").click();
-  await expect(button("我的作业")).toHaveAttribute("aria-pressed", "true");
+  await expect(button("运行记录")).toHaveAttribute("aria-pressed", "true");
   await page.locator("nav button").evaluateAll((tabs) => {
     for (const i of [2, 3, 4]) (tabs[i] as HTMLElement).click();
   });

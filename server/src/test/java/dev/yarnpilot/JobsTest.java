@@ -554,6 +554,38 @@ class JobsTest {
         experimentService.tick();
     }
 
+    @Test void runOriginsComeFromScheduledIdsAndKeepTheLegacyShape() {
+        var spec=prepareExperiment();
+        experimentService.save(token,checked,spec);
+        experimentService.start(token);
+        experimentService.tick();
+        var history=new RunHistory(jobs,experimentService,mock(Optimizations.class));
+        var entry=history.list().getFirst();
+        assertEquals(new RunHistory.Origin("EXPERIMENT",token,spec.name(),null,1,1),entry.origin());
+        var response=json.valueToTree(entry);
+        assertEquals(entry.run().plan().id(),response.at("/plan/id").asText());
+        assertEquals(token,response.at("/origin/experiment").asText());
+        assertFalse(json.valueToTree(jobs.list().getFirst()).has("origin"));
+        assertTrue(experimentService.plansFor("another-profile").isEmpty());
+    }
+
+    @Test void searchOriginSurvivesRestartAndManualRunsHaveNoParent() {
+        verifiedExperiment();
+        optimizer.save(searchId,checked,draft(6));
+        optimizer.start(searchId);
+        optimizer.tick();
+        reloadSearch();
+        var history=new RunHistory(jobs,experimentService,optimizer);
+        var parent=history.list().getFirst().origin();
+        assertEquals("OPTIMIZATION",parent.kind());
+        assertEquals(searchId,parent.optimization());
+        assertEquals(1,parent.round());
+        assertTrue(optimizer.searchesFor(Set.of("other")).isEmpty());
+        optimizer.stop(searchId);
+        var manual=jobs.confirm(prepare("wordcount"));
+        assertNull(history.list().stream().filter(x->x.run().equals(manual)).findFirst().orElseThrow().origin());
+    }
+
     @Test void plansAreImmutableAndStartingTwiceKeepsOneBatch() {
         var spec=prepareExperiment();
         var first=experimentService.save(token,checked,spec);

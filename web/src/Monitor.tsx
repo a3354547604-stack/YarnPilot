@@ -237,7 +237,7 @@ export function Applications({
         empty={
           s.applications.length
             ? t("No matching applications")
-            : t("No applications in this time range")
+            : t("No YARN applications")
         }
         rows={jobs.map((job) => [
           <button

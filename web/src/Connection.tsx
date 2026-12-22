@@ -50,8 +50,8 @@ export function Connection({
             "Enter an HTTP or HTTPS root URL without credentials, path or query.",
           )
         : error?.code === "RUN_ACTIVE"
-          ? l("仍有作业未结束，请在「我的作业」核对状态后再更换或清除连接。",
-              "Check My jobs and wait for all jobs to finish before changing or clearing the connection.")
+          ? l("仍有作业未结束，请在「运行记录」核对状态后再更换或清除连接。",
+              "Check Run history and wait for all jobs to finish before changing or clearing the connection.")
           : error?.code === "EXPERIMENT_ACTIVE"
           ? l("请先停止实验或自动优化，或等待执行结束。", "Stop the experiment or optimization, or wait for it to finish.")
           : error?.code === "STORAGE_UNAVAILABLE"

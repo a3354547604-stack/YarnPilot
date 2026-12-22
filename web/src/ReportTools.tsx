@@ -59,7 +59,7 @@ function Comparison({ bundle }: { bundle: Bundle }) {
   const metrics = [
     l("A 整批", "A batch"),
     l("B 整批", "B batch"),
-    l("B 关键交付", "B critical"),
+    l("B 关键作业完成时间", "B critical"),
   ];
   const times = (r: typeof base) =>
     [
@@ -91,7 +91,7 @@ function Comparison({ bundle }: { bundle: Bundle }) {
             <tr>
               <th>{l("实验", "Experiment")}</th>
               <th>{l("并发上限", "Limit")}</th>
-              <th>{l("交付时限", "Deadline")}</th>
+              <th>{l("关键作业时限", "Deadline")}</th>
               {metrics.map((k) => (
                 <th key={k}>{k}</th>
               ))}
@@ -107,7 +107,7 @@ function Comparison({ bundle }: { bundle: Bundle }) {
                 <td data-metric={l("并发上限", "Limit")}>
                   {r.conditions.limit}
                 </td>
-                <td data-metric={l("交付时限", "Deadline")}>
+                <td data-metric={l("关键作业时限", "Deadline")}>
                   {r.conditions.deadlineSeconds == null
                     ? "—"
                     : r.conditions.deadlineSeconds + " s"}

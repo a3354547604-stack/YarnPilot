@@ -102,7 +102,7 @@ const navTargets: Record<(typeof pages)[number], Route> = {
 };
 const jobTabs = [
   ["jobs", "Templates"],
-  ["runs", "My jobs"],
+  ["runs", "Run history"],
   ["experiments", "Experiments"],
   ["applications", "YARN apps"],
 ] as const;
@@ -201,6 +201,39 @@ function Dashboard() {
         ? jobTabs
         : [];
   const title = t(section === "Overview" ? "Cluster overview" : section);
+  const clientChanged = !!(
+    identity &&
+    binding &&
+    identity !== binding.cluster &&
+    !reading.message &&
+    !reading.changed
+  );
+  function pageSource() {
+    if (page === "settings") return en ? "Connection settings" : "连接配置";
+    if (workPage) {
+      if (checking) return t("Loading");
+      if (clientError) return en ? "Client unavailable" : "客户端读取失败";
+      if (!binding) return en ? "Monitoring only" : "仅监控";
+      switch (page) {
+        case "runs":
+          return en ? "YarnPilot run history" : "YarnPilot 运行记录";
+        case "experiments":
+          return en ? "YarnPilot experiments" : "YarnPilot 实验记录";
+        case "data":
+          return en ? "HDFS workspace" : "HDFS 工作目录";
+        case "jobs":
+          return en ? "Job submission" : "作业提交";
+        case "metrics":
+          return en ? "HBase archive" : "HBase 归档";
+      }
+    }
+    if (reading.message) {
+      if (s) return en ? "Last snapshot" : "上次采样";
+      return en ? "No sample" : "暂无采样";
+    }
+    return s ? t("Live data") : t("Loading");
+  }
+  const sourceLabel = pageSource();
   const hasDetails = page !== "settings" && profile && !reading.changed;
   const clock = profile && page !== "settings" && !workPage && (
     <div className="timestamp">
@@ -459,7 +492,7 @@ function Dashboard() {
                     ? t("Saving…")
                     : config.failedPrefs || config.loadFailed
                       ? t("Unsaved")
-                      : t("Saved locally") + " · SQLite"}
+                      : t("Saved locally")}
               </p>
             )}
           </section>
@@ -522,7 +555,7 @@ function Dashboard() {
               onDraft={setExperimentDraft}
             />
           );
-        return <LiveRuns {...props} />;
+        return <LiveRuns {...props} observedCluster={identity} />;
       }
       return (
         <section className="panel studio empty" data-glass=".56">
@@ -700,12 +733,19 @@ function Dashboard() {
           <div className="heading-copy" key={page} data-enter={entry}>
             <div className="headline">
               <h1>{title}</h1>
-              {binding && workPage && (
-                <span className="badge green">
-                  {en ? "Client" : "当前客户端"} ·{" "}
-                  {binding.target.mode.toUpperCase()} · {binding.actor}
-                </span>
-              )}
+              {binding &&
+                !clientChanged &&
+                (page === "jobs" || page === "data") && (
+                  <span className="badge green">
+                    {en ? "Client" : "当前客户端"} ·{" "}
+                    {binding.target.mode === "ssh"
+                      ? "SSH"
+                      : en
+                        ? "Local"
+                        : "本地"}{" "}
+                    · {binding.actor}
+                  </span>
+                )}
               {profile && page !== "settings" && !workPage && (
                 <span
                   className={
@@ -728,7 +768,7 @@ function Dashboard() {
                 <details className="source-details">
                   <summary title={t("Cluster details")}>
                     {layersIcon}
-                    {profile.name} · {t("Live data")}
+                    {profile.name} · {sourceLabel}
                     {chevronIcon}
                   </summary>
                   <div className="live-meta">
@@ -751,7 +791,7 @@ function Dashboard() {
                 <>
                   {layersIcon}
                   {profile && !reading.changed
-                    ? profile.name + " · " + t("Live data")
+                    ? profile.name + " · " + sourceLabel
                     : config.loading
                       ? t("Reading settings…")
                       : offline || config.loadFailed
@@ -788,7 +828,7 @@ function Dashboard() {
           )}
         </div>
         <Feedback config={config} />
-        {page !== "settings" && s && reading.message && (
+        {page !== "settings" && !workPage && s && reading.message && (
           <div role="alert" className="warning row">
             <span>
               {status === "stale"
@@ -802,6 +842,29 @@ function Dashboard() {
             {recover}
           </div>
         )}
+        {workPage && clientChanged && (
+          <div role="alert" className="warning row">
+            <span>
+              {en
+                ? "The ResourceManager cluster ID has changed. Verify the job client before submitting new work. Saved records are still available."
+                : "ResourceManager 的集群 ID 已变化。提交新作业前，请重新检查并启用作业客户端。已保存的记录仍可查看。"}
+            </span>
+            {clientAction}
+          </div>
+        )}
+        {workPage &&
+          (reading.changed || (binding && !checking && reading.message)) && (
+            <div role="alert" className="warning row">
+              <span>
+                {reading.changed
+                  ? t("The connection changed. Reload to continue.")
+                  : en
+                    ? "YARN monitoring unavailable. Saved records remain readable."
+                    : "YARN 监控暂不可用，仍可查看本机保存的记录。"}
+              </span>
+              {recover}
+            </div>
+          )}
         <div
           className="view-content"
           key={page}

@@ -105,7 +105,7 @@ function label(code: string) {
     MISSING_APP: ["应用记录缺失", "Missing app"],
     RECOMMENDED: ["收益通过复测", "Gain confirmed"],
     BASELINE_LATE: [
-      "基线未按时交付，候选方案通过复测",
+      "基线的关键作业超时，候选方案通过复测",
       "Baseline missed the deadline. Alternative verified.",
     ],
     UNSTABLE_BASELINE: ["基线不稳定，无法确认收益", "Unstable baseline"],
@@ -116,7 +116,7 @@ function label(code: string) {
       "Starting loads differ. No recommendation.",
     ],
     NO_GAIN: [
-      "收益未稳定超过门槛，保留基线",
+      "提速未稳定达到要求，保留基线",
       "Gain did not consistently exceed the threshold.",
     ],
     RETEST_FAILED: [
@@ -291,7 +291,7 @@ function Form({
             >
               <option value="BATCH">{l("整批用时", "Batch duration")}</option>
               <option value="CRITICAL">
-                {l("关键作业交付时间", "Critical delivery")}
+                {l("关键作业完成时间", "Critical delivery")}
               </option>
             </select>
           </label>
@@ -335,10 +335,10 @@ function Form({
               ))}
             </div>
           </div>
-          {number("repeats", l("每档重复次数", "Runs per limit"), 5, 2)}
+          {number("repeats", l("每个并发数的测试轮数", "Runs per limit"), 5, 2)}
           {number(
             "deadlineSeconds",
-            l("关键交付时限（秒）", "Critical deadline (s)"),
+            l("关键作业完成时限（秒）", "Critical deadline (s)"),
             86400,
           )}
           {number(
@@ -354,17 +354,25 @@ function Form({
           {number("maxRounds", l("最多执行轮数", "Maximum rounds"), count(r))}
           {number(
             "thresholdPercent",
-            l("最低收益（%）", "Gain threshold (%)"),
+            l("最低提速要求（%）", "Gain threshold (%)"),
             50,
             0,
           )}
         </div>
         <p>
           {l(
-            "交替运行不同并发数，按中位数排序。差距在门槛内优先低并发，最后复测基线和候选各一次。",
+            "基线是用于比较的并发数。关键作业完成时间从每轮首次提交起算。系统交替测试各个并发数，按耗时中位数排序，差距小于或等于门槛时选较低并发，最后分别复测基线和候选方案。",
             "Rotate limits and rank by median. Prefer lower concurrency within the threshold, then retest baseline and candidate.",
           )}
         </p>
+        {r.candidates.length < 2 && (
+          <p role="alert">
+            {l(
+              "至少再选一个并发数，才能与基线比较。",
+              "Select another limit to compare with the baseline.",
+            )}
+          </p>
+        )}
         {r.maxRounds < count(r) && (
           <p role="alert">
             {l("完整搜索与复测需", "Full search and retest need")} {count(r)}{" "}
@@ -517,19 +525,19 @@ function Results({ x, exp }: { x: Result; exp: Experiment }) {
               <p>
                 {primary(base) === fastest
                   ? l(
-                      "基线已达到合格档位中最短的目标中位数。",
+                      "基线的耗时中位数已经是所有合格方案中最短的。",
                       "The baseline ties or beats every eligible median.",
                     )
                   : l(
-                      `基线比最快合格档慢 ${((primary(base)! / fastest - 1) * 100).toFixed(2)}%，在 ${r.thresholdPercent}% 范围内，优先保留较低并发。`,
+                      `基线比最快的合格方案慢 ${((primary(base)! / fastest - 1) * 100).toFixed(2)}%，在 ${r.thresholdPercent}% 范围内，优先保留较低并发。`,
                       `The baseline is ${((primary(base)! / fastest - 1) * 100).toFixed(2)}% slower than the fastest eligible median. Within ${r.thresholdPercent}%, the lower limit takes priority.`,
                     )}
               </p>
             )}
             {v.gain !== null && (
               <p>
-                {l("中位数收益", "Median gain")} {gain(v.gain)} ·{" "}
-                {l("独立复测收益", "Retest gain")} {gain(v.retestGain)}
+                {l("耗时中位数降幅", "Median gain")} {gain(v.gain)} ·{" "}
+                {l("复测耗时降幅", "Retest gain")} {gain(v.retestGain)}
               </p>
             )}
           </div>
@@ -556,7 +564,7 @@ function Results({ x, exp }: { x: Result; exp: Experiment }) {
               <span>
                 {" "}
                 {r.goal === "CRITICAL"
-                  ? l("关键交付中位数", "Critical median")
+                  ? l("关键作业完成时间中位数", "Critical median")
                   : l("整批中位数", "Batch median")}
               </span>
               <div className="optimizer-bar">
@@ -566,7 +574,9 @@ function Results({ x, exp }: { x: Result; exp: Experiment }) {
                 <span>
                   {r.goal === "CRITICAL"
                     ? l("整批用时", "Batch") + " " + sec(c.elapsedMs)
-                    : l("关键交付", "Critical") + " " + sec(c.criticalMs)}
+                    : l("关键作业完成时间", "Critical") +
+                      " " +
+                      sec(c.criticalMs)}
                 </span>
                 <b>
                   {s.ended && c.issue === "PENDING"
@@ -802,7 +812,7 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
       <p>
         {confirm.action === "stop"
           ? l(
-              "冻结后续投递并取消在途作业？",
+              "停止后不再开始新一轮，并请求取消本轮未结束的作业。确认停止优化？",
               "Freeze submissions and cancel running jobs?",
             )
           : l(
@@ -873,10 +883,15 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
           </>
         )}
       </p>
-      {!eligible && (
-        <p role="alert">
-          {problem(Error(different ? "SOURCE_CHANGED" : "NEED_VERIFIED"))}
+      {different ? (
+        <p role="status">
+          {l(
+            "当前客户端与实验记录不一致。可查看历史结果，如需重新优化，请用当前客户端完成一次实验。",
+            "This experiment used a different client. You can view its results or run a new experiment with this client to optimize again.",
+          )}
         </p>
+      ) : (
+        !eligible && <p role="alert">{problem(Error("NEED_VERIFIED"))}</p>
       )}
       {offline && (
         <p role="alert">
@@ -969,7 +984,7 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
                     versions[replay - 1]?.limit
                   : (r.goal === "BATCH"
                       ? l("整批用时", "Batch duration")
-                      : l("关键交付", "Critical delivery")) +
+                      : l("关键作业完成时间", "Critical delivery")) +
                     " · " +
                     l("基线", "Baseline") +
                     " ×" +
@@ -1009,12 +1024,12 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
               {!replay && (
                 <>
                   {l("并发数", "Limits")} {r.candidates.join(" / ")} ·{" "}
-                  {l("每档", "Runs each")} {r.repeats} ·{" "}
-                  {l("收益门槛", "Threshold")} {r.thresholdPercent}% ·{" "}
+                  {l("每个并发数测试轮数", "Runs each")} {r.repeats} ·{" "}
+                  {l("最低提速要求", "Threshold")} {r.thresholdPercent}% ·{" "}
                 </>
               )}
               {l("单轮超时", "Round timeout")} {r.timeoutSeconds}s ·{" "}
-              {l("关键时限", "Deadline")}{" "}
+              {l("关键作业时限", "Deadline")}{" "}
               {r.deadlineSeconds ? r.deadlineSeconds + "s" : l("不限", "None")}
             </p>
             {s.issue && s.issue !== s.state && (

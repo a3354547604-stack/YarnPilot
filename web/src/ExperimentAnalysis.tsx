@@ -211,7 +211,7 @@ function Overview({
       <section>
         <div className="an-row">
           <h3>
-            {name(job)} · {l("关键交付", "Critical delivery")}
+            {name(job)} · {l("关键作业完成时间", "Critical delivery")}
           </h3>
           {deadline != null && (
             <small>
@@ -223,7 +223,7 @@ function Overview({
           <span />
           <span>{l("提交前等待", "Before submit")}</span>
           <span>{l("作业用时", "Run time")}</span>
-          <span>{l("交付时间", "Delivery")}</span>
+          <span>{l("从轮次开始到完成", "Delivery")}</span>
           {deadline != null && <span>{l("达标", "On time")}</span>}
           {rows.map((k, i) => {
             const current = delivery[k].value!;
@@ -272,7 +272,7 @@ function Overview({
               change(wait.savedMs!).toLowerCase() +
               l("，作业用时", ", run time was ") +
               change(duration.savedMs!).toLowerCase() +
-              l("，交付", " and delivery was ") +
+              l("，完成时间", " and delivery was ") +
               change(delivery.savedMs!, true).toLowerCase() +
               l("。", ".")}
         </p>
@@ -286,7 +286,7 @@ function Jobs({ data, group }: { data: Report; group: number }) {
   const labels: Record<Metric, string> = {
     duration: l("作业用时", "Run time"),
     waitBeforeSubmit: l("提交前等待", "Before submit"),
-    delivery: l("相对交付", "Delivery"),
+    delivery: l("从轮次开始到完成", "Delivery"),
   };
   const explanation = {
     duration: l(
@@ -492,7 +492,7 @@ function EvidenceList({ data, group }: { data: Report; group: number }) {
                 <div>
                   {l("等待", "Wait")} {time(x.times.waitBeforeSubmit)} ·{" "}
                   {l("用时", "Run")} {time(x.times.duration)} ·{" "}
-                  {l("交付", "Delivery")} {time(x.times.delivery)}
+                  {l("完成时间", "Delivery")} {time(x.times.delivery)}
                   {x.times.duration.reason &&
                     " · " + issue(x.times.duration.reason)}
                 </div>

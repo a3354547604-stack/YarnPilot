@@ -116,7 +116,7 @@ test("独立数据库和本机只读端点，重启重新探测、保存与清�
     await page.screenshot({ path: info.outputPath("settings.png") });
     await button("切换外观模式").click();
     await button("English").click();
-    await expect(page.getByText("Saved locally · SQLite")).toBeVisible();
+    await expect(page.getByText("Saved locally")).toBeVisible();
     await stop();
     denied = true;
     await page.goto((await start(data)) + "/#settings");
@@ -130,7 +130,7 @@ test("独立数据库和本机只读端点，重启重新探测、保存与清�
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: info.outputPath("denied.png") });
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    await expect(page.getByText("Saved locally · SQLite")).toBeInViewport();
+    await expect(page.getByText("Saved locally")).toBeInViewport();
     for (const width of [320, 390, 768, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       expect(
@@ -158,7 +158,7 @@ test("独立数据库和本机只读端点，重启重新探测、保存与清�
       "Preferences not saved.",
     );
     await button("Retry").click();
-    await expect(page.getByText("Saved locally · SQLite")).toBeVisible();
+    await expect(page.getByText("Saved locally")).toBeVisible();
     await page.reload();
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.locator("body")).not.toHaveClass(/night/);
@@ -225,11 +225,12 @@ test("只读采集、无权限、空集群与旧书签始终使用已保存的�
     await page.getByRole("link", { name: "查看实时监控" }).click();
     await expect(page.getByRole("alert")).toContainText("没有读取权限");
     await expect(page.locator(".metrics")).toHaveCount(0);
-    await expect(page.locator(".cluster")).toContainText("实时数据");
+    await expect(page.locator(".cluster")).toContainText("暂无采样");
     denied = false;
     await expect(page.locator(".live-meta")).toContainText("12345678", {
       timeout: 9000,
     });
+    await expect(page.locator(".cluster")).toContainText("实时数据");
     await page.locator(".source-details summary").click();
     await expect(
       page.getByRole("link", { name: "打开原生 YARN" }),
@@ -258,7 +259,9 @@ test("只读采集、无权限、空集群与旧书签始终使用已保存的�
       await page.goto(base + "/?source=mock#" + hash);
       await expect(page).toHaveURL(base + "/#" + hash);
       await expect(page.locator(".cluster")).toContainText(
-        "测试集群 · 实时数据",
+        hash === "data" || hash === "jobs"
+          ? "测试集群 · 仅监控"
+          : "测试集群 · 实时数据",
       );
       await expect(page.locator(".sub-pages")).toHaveCount(0);
       if (hash === "data" || hash === "jobs") {
@@ -355,7 +358,7 @@ test("运行状态差异、连续三次掉线、恢复、换地址与旧页面�
     for (const expected of ["1/3", "2/3", "连续 3 次"]) {
       await expect(alert).toContainText(expected, { timeout: 8500 });
       await expect(stamp).toHaveText(last);
-      await expect(page.locator(".cluster")).toContainText("实时数据");
+      await expect(page.locator(".cluster")).toContainText("上次采样");
     }
     dropped = false;
     await expect(alert).toHaveCount(0, { timeout: 8500 });
@@ -466,7 +469,7 @@ test("模拟两条运行记录，核对筛选、空结果、失效链接和停�
     await expect(detail).toContainText("没有匹配的记录");
     await expect(detail.locator(".run-source")).toHaveCount(0);
     await expect(page).not.toHaveURL(/run=/);
-    await detail.getByRole("button", { name: "清空搜索" }).click();
+    await detail.getByRole("button", { name: "重置全部筛选" }).click();
     await expect(detail.locator("h2")).toHaveText("第二项");
     await page.reload();
     await expect(detail.locator("h2")).toHaveText("第二项");
@@ -485,7 +488,7 @@ test("模拟两条运行记录，核对筛选、空结果、失效链接和停�
     await expect(list).toContainText("第二项");
     await search.fill("第一项");
     await expect(detail).toContainText("没有匹配的记录");
-    await detail.getByRole("button", { name: "清空搜索" }).click();
+    await detail.getByRole("button", { name: "重置全部筛选" }).click();
     await expect(failedOnly).toHaveAttribute("aria-pressed", "false");
     await expect(list.getByRole("button")).toHaveCount(2);
     await expect(diagnosis).toContainText("找不到输入文件");
@@ -621,8 +624,12 @@ test("双轮实验先核对后提交，重复刷新不重启，停止后无加�
     expect(writes).toEqual(["plans"]);
     await page.reload();
     await button("确认启动 · 6 个作业").click();
-    await expect(page.getByRole("progressbar", { name: "实验进度" })).toHaveAttribute("max","18");
-    await expect(page.locator(".experiment-progress")).toContainText("停止实验");
+    await expect(
+      page.getByRole("progressbar", { name: "实验进度" }),
+    ).toHaveAttribute("max", "18");
+    await expect(page.locator(".experiment-progress")).toContainText(
+      "停止实验",
+    );
     await expect(page.locator(".exp-metrics")).toHaveCount(0);
     await expect(page.locator(".exp-pairs button")).toHaveCount(3);
     await page.locator(".exp-pairs button").last().click();

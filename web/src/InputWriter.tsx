@@ -46,6 +46,38 @@ function formatHint(kind: Dataset) {
   }
 }
 
+export function formatLabel(kind: Dataset) {
+  switch (kind) {
+    case "words":
+      return l("词频文本", "Word count text");
+    case "search":
+      return l("搜索记录", "Queries");
+    case "logs":
+      return l("访问日志", "Access log");
+    case "orders":
+      return l("订单 CSV", "Orders CSV");
+  }
+}
+
+export function countLabel(template: Template) {
+  switch (template) {
+    case "wordcount":
+      return l("单词总数", "Total words");
+    case "keywords":
+      return l("搜索词总数", "Total terms");
+    case "access":
+      return l("有效请求数", "Valid requests");
+    case "sales":
+    case "daily":
+      return l("有效订单数", "Valid orders");
+  }
+}
+
+export function inputSource(input: InputFile) {
+  return input.seed == null
+    ? l("文件上传", "Uploaded file")
+    : l("生成输入 · 种子 ", "Generated · Seed ") + input.seed;
+}
 function FilePicker({
   label,
   kind,
@@ -63,13 +95,7 @@ function FilePicker({
       <select value={kind} onChange={(e) => setKind(e.target.value as Dataset)}>
         {kinds.map((k) => (
           <option value={k} key={k}>
-            {k === "words"
-              ? l("通用词频", "Word count")
-              : k === "search"
-                ? l("搜索记录", "Queries")
-                : k === "logs"
-                  ? l("访问日志", "Access log")
-                  : l("订单 CSV", "Orders CSV")}
+            {formatLabel(k)}
           </option>
         ))}
       </select>

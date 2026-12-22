@@ -3,9 +3,22 @@ import { templates, templateIds, type Template } from "./templates";
 import { t } from "./locale";
 import { useEffect, useState } from "react";
 import { Database, Download, Trash2, RefreshCw, FileText } from "lucide-react";
-import { useVisibleChoice, api, say as l, problem, type Binding } from "./work";
+import {
+  missingHive,
+  useVisibleChoice,
+  api,
+  say as l,
+  problem,
+  type Binding,
+} from "./work";
 import "./live-work.css";
-import { InputWriter, type InputFile } from "./InputWriter";
+import {
+  InputWriter,
+  formatLabel,
+  countLabel,
+  inputSource,
+  type InputFile,
+} from "./InputWriter";
 type Preview = {
   blocks: number;
   replication: number;
@@ -147,6 +160,8 @@ export function LiveData({
   start: (template: Template, id: string) => void;
 }) {
   const [files, setFiles] = useState<InputFile[]>([]);
+  const [adding, setAdding] = useState(false);
+  const [query, setQuery] = useState("");
   const [picked, pick] = useState("");
   const [preview, show] = useState<Preview | null>(null);
   const [error, fail] = useState("");
@@ -154,8 +169,14 @@ export function LiveData({
   const [loaded, setLoaded] = useState(false);
   const [notice, setNotice] = useState("");
   const [confirm, setConfirm] = useState("");
-  const listRef = useVisibleChoice(picked);
-  const current = files.find((d) => d.id === picked);
+  const listRef = useVisibleChoice(picked + query);
+  const visible = files.filter((d) =>
+    [d.name, formatLabel(d.kind), "v" + d.version, d.sha]
+      .join(" ")
+      .toLowerCase()
+      .includes(query.toLowerCase().trim()),
+  );
+  const current = visible.find((d) => d.id === picked);
   async function perform(task: () => Promise<void>) {
     setBusy(true);
     fail("");
@@ -204,8 +225,33 @@ export function LiveData({
           {binding.target.root}
         </p>
         <Explorer />
-        <div className="studio-list" ref={listRef}>
-          {files.map((d) => (
+        {files.length > 0 && (
+          <div className="studio-controls vertical data-search">
+            <input
+              type="search"
+              aria-label={l("搜索输入版本", "Search inputs")}
+              placeholder={l(
+                "文件名、格式、版本或 SHA-256",
+                "File, format, version or SHA-256",
+              )}
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setConfirm("");
+              }}
+            />
+          </div>
+        )}
+        {!!files.length && !visible.length && (
+          <div className="row">
+            <small>{l("未找到匹配的输入", "No matching inputs")}</small>
+            <button className="more" onClick={() => setQuery("")}>
+              {t("Clear filters")}
+            </button>
+          </div>
+        )}
+        <div className="studio-list input-list" ref={listRef}>
+          {visible.map((d) => (
             <button
               key={d.id}
               disabled={busy}
@@ -218,30 +264,56 @@ export function LiveData({
               <span>
                 <b>{d.name}</b>
                 <small>
-                  v{d.version} · {d.rows} {l("行", "rows")} · {d.size} B
+                  {formatLabel(d.kind)} · v{d.version} · {d.rows}{" "}
+                  {l("行", "rows")}
                 </small>
               </span>
             </button>
           ))}
         </div>
         {loaded && !busy && !error && !files.length && (
-          <p>{l("尚无输入，请先写入一份数据。", "Create your first input.")}</p>
+          <p>
+            {l(
+              "尚无输入。上传文件或生成实验输入后，即可配置作业。",
+              "Create your first input.",
+            )}
+          </p>
         )}
-        <h3>{l("写入新版本", "Create version")}</h3>
-        <InputWriter
-          binding={binding}
-          busy={busy || !loaded}
-          perform={perform}
-          written={async (saved) => {
-            setNotice(
-              saved.name +
-                " · v" +
-                saved.version +
-                l(" 已写入 HDFS", " saved to HDFS"),
-            );
-            await refresh(saved.id);
-          }}
-        />
+        <div
+          className={files.length ? "upload-entry has-inputs" : "upload-entry"}
+        >
+          <h3>{l("添加输入文件", "Add an input file")}</h3>
+          <button
+            className="soft upload-toggle"
+            aria-controls="input-upload"
+            aria-expanded={adding}
+            disabled={busy}
+            onClick={() => setAdding(!adding)}
+          >
+            <FolderOpen size={15} />
+            {adding
+              ? l("收起上传表单", "Hide upload form")
+              : l("添加输入文件", "Add an input file")}
+          </button>
+          <div id="input-upload">
+            <InputWriter
+              binding={binding}
+              busy={busy || !loaded}
+              perform={perform}
+              written={async (saved) => {
+                setQuery("");
+                setNotice(
+                  saved.name +
+                    " · v" +
+                    saved.version +
+                    l(" 已写入 HDFS", " saved to HDFS"),
+                );
+                setAdding(false);
+                await refresh(saved.id);
+              }}
+            />
+          </div>
+        </div>
         {notice && <p role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}
         {error && (
@@ -261,43 +333,17 @@ export function LiveData({
         {busy && <p role="status">{l("正在访问 HDFS…", "Accessing HDFS…")}</p>}
         {!busy && preview && current ? (
           <>
-            <p>{preview.path}</p>
-            <div className="run-source">
-              SHA-256 <code>{preview.sha}</code>
-            </div>
             <p>
-              {current.kind} · v{current.version} · {current.generator}{" "}
-              {current.seed != null ? " · seed " + current.seed : ""} ·{" "}
-              {current.rows} {l("行", "rows")}
+              {formatLabel(current.kind)} · v{current.version} · {current.rows}{" "}
+              {l("行", "rows")} · {current.size} B · {inputSource(current)}
             </p>
-            <p>
-              {l("数据块", "Blocks")} {preview.blocks} ·{" "}
-              {l("最少可用副本 / 目标", "Min. replicas / target")}{" "}
-              {preview.available ?? l("无块信息", "Unavailable")} /{" "}
-              {preview.replication} · <code>{preview.permission}</code>
-            </p>
-            {Object.entries(current.expected ?? {}).map(([name, value]) => (
-              <p key={name}>
-                {t(templates[name as Template].label)} ·{" "}
-                {l("有效计数", "Count")} {value.units} ·{" "}
-                {l("异常行", "Rejected")} {value.invalid}{" "}
-                {value.cents > 0 ? " · ¥" + (value.cents / 100).toFixed(2) : ""}
-              </p>
-            ))}
-            <div className="file-preview">
-              <pre tabIndex={0}>{preview.text}</pre>
-            </div>
-            {preview.truncated && (
-              <p>
-                {l(
-                  "仅显示前 100 行且不超过 16 KiB。",
-                  "First 100 lines, limited to 16 KiB.",
-                )}
-              </p>
-            )}
             <div className="file-actions run-with">
               {templateIds
-                .filter((id) => templates[id].input === current.kind)
+                .filter(
+                  (id) =>
+                    templates[id].input === current.kind &&
+                    !missingHive(binding, id),
+                )
                 .map((id) => (
                   <button
                     key={id}
@@ -309,6 +355,52 @@ export function LiveData({
                   </button>
                 ))}
             </div>
+            <div className="file-preview">
+              <pre tabIndex={0}>{preview.text}</pre>
+            </div>
+            {preview.truncated && (
+              <p>
+                {l(
+                  "仅显示前 100 行且不超过 16 KiB。",
+                  "First 100 lines, limited to 16 KiB.",
+                )}
+              </p>
+            )}
+            <details className="file-meta">
+              <summary>
+                {l(
+                  "HDFS 路径、校验值与副本",
+                  "HDFS path, checksum and replicas",
+                )}
+              </summary>
+              <p>{preview.path}</p>
+              {current.seed != null && (
+                <p>
+                  {l("生成器版本", "Generator")} · {current.generator}
+                </p>
+              )}
+              <div className="run-source">
+                SHA-256 <code>{preview.sha}</code>
+              </div>
+              <p>
+                {l("数据块", "Blocks")} {preview.blocks} ·{" "}
+                {l("最少可用副本 / 目标", "Min. replicas / target")}{" "}
+                {preview.available ?? l("无块信息", "Unavailable")} /{" "}
+                {preview.replication} · <code>{preview.permission}</code>
+              </p>
+            </details>
+            {Object.entries(current.expected ?? {})
+              .filter(([name]) => !missingHive(binding, name))
+              .map(([name, value]) => (
+                <p key={name}>
+                  {t(templates[name as Template].label)} ·{" "}
+                  {countLabel(name as Template)} {value.units} ·{" "}
+                  {l("跳过行数", "Rejected rows")} {value.invalid}{" "}
+                  {value.cents > 0
+                    ? " · ¥" + (value.cents / 100).toFixed(2)
+                    : ""}
+                </p>
+              ))}
             <div className="footer">
               <a
                 className="soft"
@@ -329,6 +421,9 @@ export function LiveData({
             </div>
             {confirm === current.id && (
               <div className="notice">
+                <b>
+                  {current.name} · v{current.version}
+                </b>
                 <p>
                   {l(
                     "永久删除此版本？已关联作业的输入无法删除。",
@@ -349,6 +444,7 @@ export function LiveData({
                           undefined,
                           binding,
                         );
+                        setQuery("");
                         await refresh();
                       })
                     }
@@ -362,8 +458,8 @@ export function LiveData({
         ) : (
           <p>
             {l(
-              "选中一个输入版本后可查看路径、摘要和预览。",
-              "Select a version to inspect its path, digest and preview.",
+              "选择输入版本，预览内容或用它配置作业。",
+              "Select an input to preview it or configure a job.",
             )}
           </p>
         )}

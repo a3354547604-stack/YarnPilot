@@ -84,6 +84,10 @@ final class Experiments {
         return plan;
     }
 
+    Collection<Plan> plansFor(String profile) {
+        return plans.values().stream().filter(p -> p.binding.profile().equals(profile)).toList();
+    }
+
     record Sampling(String experiment,int round,Binding binding,String queue,List<String> runs) {}
 
     // Capture only local identifiers under the dispatch lock. No network I/O here.
