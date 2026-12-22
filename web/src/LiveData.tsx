@@ -1,8 +1,17 @@
 import { FolderOpen, ChevronLeft } from "lucide-react";
 import { templates, templateIds, type Template } from "./templates";
 import { t } from "./locale";
-import { useEffect, useState } from "react";
-import { Download, Trash2, RefreshCw, FileText } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  Download,
+  Trash2,
+  RefreshCw,
+  FileText,
+  LoaderCircle,
+  ArrowRight,
+} from "lucide-react";
+import { CopyButton } from "./CopyButton";
+import { focusChoice } from "./ChoiceTrack";
 import {
   missingHive,
   useVisibleChoice,
@@ -69,31 +78,40 @@ type Entry = {
   permission: string;
   modified: number;
 };
-function Explorer() {
+function Explorer({ binding }: { binding: Binding }) {
   const [path, setPath] = useState("");
   const [list, show] = useState<Entry[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, fail] = useState("");
   const [visible, setVisible] = useState(false);
+  const request = useRef(0);
   async function visit(next: string) {
+    const id = ++request.current;
     setVisible(true);
+    setPath(next);
     setBusy(true);
     fail("");
     try {
-      show(await api<Entry[]>("/data/browse?path=" + encodeURIComponent(next)));
-      setPath(next);
+      const entries = await api<Entry[]>(
+        "/data/browse?path=" + encodeURIComponent(next),
+      );
+      if (request.current === id) show(entries);
     } catch (e) {
-      fail(problem(e));
+      if (request.current === id) fail(problem(e));
     } finally {
-      setBusy(false);
+      if (request.current === id) setBusy(false);
     }
   }
   return (
     <div className="directory">
       <button
         className="more"
-        disabled={busy}
-        onClick={() => (visible ? setVisible(false) : visit(""))}
+        aria-expanded={visible}
+        onClick={() => {
+          if (!visible) return visit("");
+          request.current++;
+          setVisible(false);
+        }}
       >
         <FolderOpen size={16} />
         {visible
@@ -102,22 +120,41 @@ function Explorer() {
       </button>
       {visible && (
         <div className="notice">
+          <p>
+            {l("执行用户", "User")} · {binding.actor}
+            <br />
+            <code aria-label={l("工作区根地址", "Workspace root")}>
+              {binding.fs}
+              {binding.target.root}
+            </code>
+          </p>
           <div className="file-actions">
             <button
-              disabled={!path || busy}
+              disabled={!path}
               className="more"
               onClick={() => visit(path.split("/").slice(0, -1).join("/"))}
             >
               <ChevronLeft size={16} />
               {l("上级", "Up")}
             </button>
-            <code>/{path}</code>
+            <code aria-label={l("当前目录", "Current directory")}>/{path}</code>
           </div>
-          {error && <p role="alert">{error}</p>}
           {busy ? (
             <p role="status">{t("Loading")}</p>
+          ) : error ? (
+            <div className="input-retry">
+              <p role="alert">{error}</p>
+              <button className="more" onClick={() => visit(path)}>
+                {l("重新读取目录", "Retry directory")}
+              </button>
+            </div>
           ) : (
             <div className="scroll">
+              {!list.length && (
+                <small role="status">
+                  {l("此目录为空", "Empty directory")}
+                </small>
+              )}
               {list.map((entry) => (
                 <button
                   className="dir-entry"
@@ -143,7 +180,6 @@ function Explorer() {
                   </span>
                 </button>
               ))}
-              {!list.length && <p>{l("目录为空", "Empty folder")}</p>}
             </div>
           )}
         </div>
@@ -155,79 +191,165 @@ function Explorer() {
 export function LiveData({
   binding,
   start,
+  selection,
 }: {
   binding: Binding;
   start: (template: Template, id: string) => void;
+  selection: {
+    query: string;
+    setQuery: (query: string) => void;
+    picked: string;
+    pick: (id: string) => void;
+  };
 }) {
   const [files, setFiles] = useState<InputFile[]>([]);
   const [adding, setAdding] = useState(false);
-  const [query, setQuery] = useState("");
-  const [picked, pick] = useState("");
-  const [preview, show] = useState<Preview | null>(null);
+  const { query, setQuery, picked, pick } = selection;
+  const mounted = useRef(true);
+  const [detail, show] = useState<{
+    id: string;
+    preview?: Preview;
+    error?: string;
+  }>();
+  const [attempt, retry] = useState(0);
   const [error, fail] = useState("");
-  const [busy, setBusy] = useState(true);
+  const [pending, setPending] = useState<"list" | "write" | "remove" | null>(
+    "list",
+  );
+  const busy = !!pending;
   const [loaded, setLoaded] = useState(false);
   const [notice, setNotice] = useState("");
   const [confirm, setConfirm] = useState("");
-  const listRef = useVisibleChoice(picked + query);
+  const [removeError, setRemoveError] = useState<{
+    id: string;
+    message: string;
+    protected: boolean;
+  }>();
+  const removeButton = useRef<HTMLButtonElement>(null);
+  function cancelRemove() {
+    setConfirm("");
+    requestAnimationFrame(() =>
+      removeButton.current?.focus({ preventScroll: true }),
+    );
+  }
   const visible = files.filter((d) =>
     [d.name, formatLabel(d.kind), "v" + d.version, d.sha]
       .join(" ")
       .toLowerCase()
       .includes(query.toLowerCase().trim()),
   );
-  const current = visible.find((d) => d.id === picked);
-  async function perform(task: () => Promise<void>) {
-    setBusy(true);
+  const current = loaded ? visible.find((d) => d.id === picked) : undefined;
+  const listRef = useVisibleChoice(
+    JSON.stringify([current?.id, query, visible.length]),
+  );
+  const removal = current?.id === removeError?.id ? removeError : undefined;
+  const preview = detail?.id === current?.id ? detail?.preview : undefined;
+  const previewError = detail?.id === current?.id ? detail?.error : undefined;
+  // Fetch only the final choice after rapid navigation. A late response must
+  // never attach the wrong contents or delete action to a different version.
+  useEffect(() => {
+    const id = current?.id;
+    if (!id || detail?.id === id) return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const preview = await api<Preview>("/data/" + id);
+        if (!cancelled) show({ id, preview });
+      } catch (e) {
+        if (!cancelled) show({ id, error: problem(e) });
+      }
+    }, 110);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [current?.id, attempt]);
+  async function perform(
+    task: () => Promise<void>,
+    action: "list" | "write" | "remove" = "write",
+  ) {
+    setPending(action);
     fail("");
+    setRemoveError(undefined);
     setConfirm("");
     setNotice("");
     try {
       await task();
     } catch (e) {
-      fail(problem(e));
+      if (action === "remove") {
+        setRemoveError({
+          id: confirm,
+          message: problem(e),
+          protected: e instanceof Error && e.message === "IN_USE",
+        });
+      } else {
+        if (action === "list") setLoaded(false);
+        fail(problem(e));
+      }
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   }
-  async function view(id: string) {
-    pick(id);
-    show(null);
-    if (id) show(await api<Preview>("/data/" + id));
-  }
-  async function refresh(preferred?: string) {
-    show(null);
+  async function refresh() {
     const list = await api<InputFile[]>("/data");
+    if (!mounted.current) return;
+    show(undefined);
     setLoaded(true);
     setFiles(list);
-    const keep = preferred ?? picked;
-    await view(list.some((x) => x.id === keep) ? keep : (list[0]?.id ?? ""));
+    if (picked && !list.some((x) => x.id === picked)) {
+      pick("");
+      setNotice(
+        l(
+          "已选版本已不可用，请选择其他版本。",
+          "The selected version is unavailable. Choose another one.",
+        ),
+      );
+    } else if (!picked) pick(list[0]?.id ?? "");
+    retry((n) => n + 1);
   }
   useEffect(() => {
-    void perform(refresh);
+    mounted.current = true;
+    void perform(refresh, "list");
+    return () => {
+      mounted.current = false;
+    };
   }, []);
   return (
     <div className="studio-grid live-work">
       <section className="panel studio" data-glass=".57">
         <div className="row">
-          <h2>HDFS · {l("输入目录", "Inputs")}</h2>
+          <h2>
+            HDFS · {l("输入版本", "Input versions")}{" "}
+            {loaded && (
+              <span className="studio-count">
+                {visible.length}
+                {query.trim() && " / " + files.length}
+              </span>
+            )}
+          </h2>
           <button
             className="soft"
             disabled={busy}
-            onClick={() => perform(refresh)}
+            onClick={() => perform(refresh, "list")}
             aria-label={l("刷新文件", "Refresh files")}
           >
-            <RefreshCw size={15} />
+            <RefreshCw
+              className={pending === "list" ? "busy-icon" : undefined}
+              size={15}
+            />
           </button>
         </div>
-        <p>
-          {l("执行用户", "User")} · {binding.actor}
-          <br />
-          {binding.fs}
-          {binding.target.root}
-        </p>
-        <Explorer />
-        {files.length > 0 && (
+        <Explorer binding={binding} />
+        {error && !loaded && (
+          <div className="input-retry">
+            <p role="alert">{error}</p>
+            <button className="soft" onClick={() => perform(refresh, "list")}>
+              <RefreshCw size={15} />
+              {l("重新读取输入", "Retry inputs")}
+            </button>
+          </div>
+        )}
+        {files.length > 0 && loaded && (
           <div className="studio-controls vertical data-search">
             <input
               type="search"
@@ -237,6 +359,7 @@ export function LiveData({
                 "File, format, version or SHA-256",
               )}
               value={query}
+              disabled={pending === "remove"}
               onChange={(e) => {
                 setQuery(e.target.value);
                 setConfirm("");
@@ -244,34 +367,49 @@ export function LiveData({
             />
           </div>
         )}
-        {!!files.length && !visible.length && (
+        {loaded && !!files.length && !visible.length && (
           <div className="row">
             <small>{l("未找到匹配的输入", "No matching inputs")}</small>
-            <button className="more" onClick={() => setQuery("")}>
+            <button
+              className="more"
+              onClick={() => {
+                setQuery("");
+                setConfirm("");
+              }}
+            >
               {t("Clear filters")}
             </button>
           </div>
         )}
-        <div className="studio-list input-list" ref={listRef}>
-          {visible.map((d) => (
-            <button
-              key={d.id}
-              disabled={busy}
-              aria-pressed={d.id === picked}
-              onClick={() => perform(() => view(d.id))}
-            >
-              <span className="studio-icon">
-                <FileText size={18} />
-              </span>
-              <span>
-                <b>{d.name}</b>
-                <small>
-                  {formatLabel(d.kind)} · v{d.version} · {d.rows}{" "}
-                  {l("行", "rows")}
-                </small>
-              </span>
-            </button>
-          ))}
+        <div
+          className="studio-list input-list"
+          ref={listRef}
+          onKeyDown={focusChoice}
+        >
+          {loaded &&
+            visible.map((d) => (
+              <button
+                key={d.id}
+                disabled={busy}
+                aria-pressed={d.id === picked}
+                onClick={() => {
+                  setConfirm("");
+                  setNotice("");
+                  pick(d.id);
+                }}
+              >
+                <span className="studio-icon">
+                  <FileText size={18} />
+                </span>
+                <span>
+                  <b>{d.name}</b>
+                  <small>
+                    {formatLabel(d.kind)} · v{d.version} · {d.rows}{" "}
+                    {l("行", "rows")}
+                  </small>
+                </span>
+              </button>
+            ))}
         </div>
         {loaded && !busy && !error && !files.length && (
           <p>
@@ -302,8 +440,17 @@ export function LiveData({
               binding={binding}
               busy={busy || !loaded}
               perform={perform}
-              written={async (saved) => {
+              clearFeedback={() => {
+                fail("");
+                setNotice("");
+              }}
+              written={(saved) => {
                 setQuery("");
+                setFiles((prev) => [
+                  saved,
+                  ...prev.filter((f) => f.id !== saved.id),
+                ]);
+                pick(saved.id);
                 setNotice(
                   saved.name +
                     " · v" +
@@ -311,29 +458,60 @@ export function LiveData({
                     l(" 已写入 HDFS", " saved to HDFS"),
                 );
                 setAdding(false);
-                await refresh(saved.id);
               }}
             />
           </div>
         </div>
         {notice && <p role="status">{notice}</p>}
-        {error && <p role="alert">{error}</p>}
-        {error && (
-          <button className="soft" onClick={() => perform(refresh)}>
-            {l("重新读取输入", "Retry inputs")}
-          </button>
-        )}
+        {error && loaded && <p role="alert">{error}</p>}
       </section>
       <section className="panel studio" data-glass=".61">
         <div className="row">
-          <h2>{current?.name ?? l("文件预览", "Preview")}</h2>
+          <h2>{loaded && current ? current.name : l("文件预览", "Preview")}</h2>
+          {loaded && current && preview && (
+            <a
+              className="soft"
+              href={"/api/v1/work/data/" + current.id + "/file"}
+              download
+            >
+              <Download size={15} />
+              {l("下载原文件", "Download")}
+            </a>
+          )}
         </div>
-        {busy && <p role="status">{l("正在访问 HDFS…", "Accessing HDFS…")}</p>}
-        {!busy && preview && current ? (
+        {!loaded && busy && (
+          <p role="status" className="input-progress">
+            <LoaderCircle size={16} className="busy-icon" />
+            {l("正在读取 HDFS 输入版本…", "Reading HDFS input versions…")}
+          </p>
+        )}
+        {loaded && current && !preview && !previewError && (
+          <p role="status" className="input-progress">
+            <LoaderCircle size={16} className="busy-icon" />
+            {l("正在加载文件预览…", "Loading file preview…")}
+          </p>
+        )}
+        {loaded && previewError && (
+          <div className="input-retry">
+            <p role="alert">{previewError}</p>
+            <button
+              className="soft"
+              onClick={() => {
+                show(undefined);
+                retry((n) => n + 1);
+              }}
+            >
+              <RefreshCw size={15} />
+              {l("重新加载预览", "Retry preview")}
+            </button>
+          </div>
+        )}
+        {loaded && preview && current ? (
           <>
-            <p>
-              {formatLabel(current.kind)} · v{current.version} · {current.rows}{" "}
-              {l("行", "rows")} · {current.size} B · {inputSource(current)}
+            <p key={current.id} className="choice-summary">
+              {formatLabel(current.kind)} · v{current.version} ·{" "}
+              {current.rows.toLocaleString()} {l("行", "rows")} ·{" "}
+              {current.size?.toLocaleString() ?? "—"} B · {inputSource(current)}
             </p>
             <div className="file-actions run-with">
               {templateIds
@@ -346,15 +524,18 @@ export function LiveData({
                   <button
                     key={id}
                     className="primary"
+                    disabled={busy}
                     onClick={() => start(id, current.id)}
                   >
                     {l("配置作业 · ", "Set up · ")}
-                    {t(templates[id].label)} →
+                    {t(templates[id].label)} <ArrowRight size={15} />
                   </button>
                 ))}
             </div>
             <div className="file-preview">
-              <pre tabIndex={0}>{preview.text}</pre>
+              <pre tabIndex={0} aria-label={l("文件预览", "File preview")}>
+                {preview.text}
+              </pre>
             </div>
             {preview.truncated && (
               <p>
@@ -364,6 +545,23 @@ export function LiveData({
                 )}
               </p>
             )}
+            {Object.entries(current.expected ?? {})
+              .filter(([name]) => !missingHive(binding, name))
+              .map(([name, value]) => (
+                <p key={name} className="input-expected">
+                  <b>
+                    {l("预期结果", "Expected output")} ·{" "}
+                    {t(templates[name as Template].label)}
+                  </b>{" "}
+                  <span>
+                    {countLabel(name as Template)} {value.units} ·{" "}
+                    {l("跳过行数", "Rejected rows")} {value.invalid}
+                    {value.cents > 0
+                      ? " · ¥" + (value.cents / 100).toFixed(2)
+                      : ""}
+                  </span>
+                </p>
+              ))}
             <details className="file-meta">
               <summary>
                 {l(
@@ -371,7 +569,13 @@ export function LiveData({
                   "HDFS path, checksum and replicas",
                 )}
               </summary>
-              <p>{preview.path}</p>
+              <div className="run-identifier">
+                <code>{preview.path}</code>
+                <CopyButton
+                  value={preview.path}
+                  label={l("复制 HDFS 路径", "Copy HDFS path")}
+                />
+              </div>
               {current.seed != null && (
                 <p>
                   {l("生成器版本", "Generator")} · {current.generator}
@@ -379,6 +583,10 @@ export function LiveData({
               )}
               <div className="run-source">
                 SHA-256 <code>{preview.sha}</code>
+                <CopyButton
+                  value={preview.sha}
+                  label={l("复制 SHA-256", "Copy SHA-256")}
+                />
               </div>
               <p>
                 {l("数据块", "Blocks")} {preview.blocks} ·{" "}
@@ -387,38 +595,32 @@ export function LiveData({
                 {preview.replication} · <code>{preview.permission}</code>
               </p>
             </details>
-            {Object.entries(current.expected ?? {})
-              .filter(([name]) => !missingHive(binding, name))
-              .map(([name, value]) => (
-                <p key={name}>
-                  {t(templates[name as Template].label)} ·{" "}
-                  {countLabel(name as Template)} {value.units} ·{" "}
-                  {l("跳过行数", "Rejected rows")} {value.invalid}{" "}
-                  {value.cents > 0
-                    ? " · ¥" + (value.cents / 100).toFixed(2)
-                    : ""}
-                </p>
-              ))}
-            <div className="footer">
-              <a
-                className="soft"
-                href={"/api/v1/work/data/" + current.id + "/file"}
-                download
-              >
-                <Download size={15} />
-                {l("下载原文件", "Download")}
-              </a>
-              <button
-                className="more remove"
-                disabled={busy}
-                onClick={() => setConfirm(current.id)}
-              >
-                <Trash2 size={15} />
-                {l("删除版本", "Delete version")}
-              </button>
-            </div>
+            {removal && <p role="alert">{removal.message}</p>}
+            {!removal?.protected && confirm !== current.id && (
+              <div className="footer">
+                <button
+                  className="more remove"
+                  ref={removeButton}
+                  disabled={busy}
+                  onClick={() => {
+                    setRemoveError(undefined);
+                    setConfirm(current.id);
+                  }}
+                >
+                  <Trash2 size={15} />
+                  {pending === "remove"
+                    ? l("正在删除…", "Deleting…")
+                    : l("删除版本", "Delete version")}
+                </button>
+              </div>
+            )}
             {confirm === current.id && (
-              <div className="notice">
+              <div
+                className="notice choice-summary"
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") cancelRemove();
+                }}
+              >
                 <b>
                   {current.name} · v{current.version}
                 </b>
@@ -429,11 +631,12 @@ export function LiveData({
                   )}
                 </p>
                 <div className="file-actions">
-                  <button className="soft" onClick={() => setConfirm("")}>
+                  <button className="soft" autoFocus onClick={cancelRemove}>
                     {l("取消", "Cancel")}
                   </button>
                   <button
-                    className="primary"
+                    className="soft remove"
+                    disabled={busy}
                     onClick={() =>
                       perform(async () => {
                         await api(
@@ -442,9 +645,19 @@ export function LiveData({
                           undefined,
                           binding,
                         );
-                        setQuery("");
-                        await refresh();
-                      })
+                        if (!mounted.current) return;
+                        const remaining = files.filter((f) => f.id !== confirm);
+                        setFiles(remaining);
+                        if (!remaining.length) setQuery("");
+                        pick("");
+                        show(undefined);
+                        setNotice(
+                          current.name +
+                            " · v" +
+                            current.version +
+                            l(" 已删除", " deleted"),
+                        );
+                      }, "remove")
                     }
                   >
                     {l("确认删除", "Confirm deletion")}
@@ -454,9 +667,10 @@ export function LiveData({
             )}
           </>
         ) : (
-          !busy && (
+          !busy &&
+          (!loaded || !current) && (
             <p>
-              {error
+              {!loaded && error
                 ? l(
                     "读取失败，请重新读取输入。",
                     "Could not load the preview. Retry inputs.",

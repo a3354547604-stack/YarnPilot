@@ -38,6 +38,11 @@
 .optimizer-line {
   justify-content: space-between;
 }
+.optimizer .draft-note {
+  margin-top: 12px;
+  gap: 8px 14px;
+  font-size: 13px;
+}
 .optimizer-options {
   display: grid;
   gap: 18px;

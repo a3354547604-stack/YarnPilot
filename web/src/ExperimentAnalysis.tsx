@@ -1,3 +1,5 @@
+import { ChoiceTrack } from "./ChoiceTrack";
+import { ExperimentArchiveLink } from "./HBasePanel";
 import { useState, useEffect } from "react";
 import {
   ArrowUpRight,
@@ -286,7 +288,7 @@ function Jobs({ data, group }: { data: Report; group: number }) {
   const labels: Record<Metric, string> = {
     duration: l("作业用时", "Run time"),
     waitBeforeSubmit: l("提交前等待", "Before submit"),
-    delivery: l("从轮次开始到完成", "Delivery"),
+    delivery: l("轮内总耗时", "Delivery"),
   };
   const explanation = {
     duration: l(
@@ -322,13 +324,17 @@ function Jobs({ data, group }: { data: Report; group: number }) {
               : labels[key]}
           </small>
         </h3>
-        <div className="analysis-switch">
+        <ChoiceTrack
+          className="analysis-switch"
+          value={key}
+          label={l("比较指标", "Comparison metric")}
+        >
           {(Object.keys(labels) as Metric[]).map((k) => (
             <button key={k} aria-pressed={key === k} onClick={() => setKey(k)}>
               {labels[k]}
             </button>
           ))}
-        </div>
+        </ChoiceTrack>
       </div>
       <div className="an-comparison">
         <div className="an-line">
@@ -396,10 +402,7 @@ function Resources({
       <div className="an-row">
         <h3>{l("资源观测峰值", "Observed peaks")}</h3>
         {canReadArchive && (
-          <a href={"?archive=" + item.id + "#metrics"}>
-            {l("核对 HBase 指标", "Check HBase")}
-            <ArrowUpRight size={14} />
-          </a>
+          <ExperimentArchiveLink id={item.id} cluster={item.cluster} />
         )}
       </div>
       <div
@@ -576,7 +579,11 @@ export function ExperimentAnalysis({
         </small>
       </ReportTools>
       {comparable && repeats > 1 && (
-        <div className="analysis-switch">
+        <ChoiceTrack
+          className="analysis-switch"
+          value={group}
+          label={l("比较分组", "Comparison group")}
+        >
           {Array.from({ length: repeats + 1 }, (_, n) => (
             <button
               key={n}
@@ -586,7 +593,7 @@ export function ExperimentAnalysis({
               {n ? l("第 " + n + " 组", "Pair " + n) : l("中位数", "Medians")}
             </button>
           ))}
-        </div>
+        </ChoiceTrack>
       )}
       {comparable ? (
         <>

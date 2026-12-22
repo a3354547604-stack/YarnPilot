@@ -165,10 +165,11 @@
   gap: 4px;
   padding: 7px 10px;
 }
-.exp-line .glass-select:disabled {
+.exp-line .exp-missing {
   color: var(--sub);
-  background: var(--track);
-  opacity: 1;
+  font-size: 13px;
+  padding: 9px 12px;
+  overflow-wrap: anywhere;
 }
 .exp-inputs {
   display: grid;
@@ -376,7 +377,7 @@ a.exp-bar:hover {
     grid-template-columns: 1fr auto;
     gap: 3px;
   }
-  .exp-line .glass-select {
+  .exp-line .glass-select, .exp-line .exp-missing {
     grid-row: 2;
     grid-column: 1/-1;
   }

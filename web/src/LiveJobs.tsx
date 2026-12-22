@@ -13,6 +13,7 @@ import {
   Square,
   TerminalSquare,
   CircleAlert,
+  LoaderCircle,
   Plus,
 } from "lucide-react";
 import { templates, templateIds, type Template } from "./templates";
@@ -33,6 +34,9 @@ import {
 } from "./work";
 import { t } from "./locale";
 import { advice, diagnose } from "./diagnosis";
+import { CopyButton } from "./CopyButton";
+import { focusChoice } from "./ChoiceTrack";
+import { localStamp as time } from "./work";
 type Draft = { name: string; template: Template; input: string; queue: string };
 type Plan = {
   draft: Draft;
@@ -75,15 +79,27 @@ type Actions = {
   binding: Binding | null;
   work: ReturnType<typeof useJobs>;
 };
+type RunFilters = {
+  query: string;
+  source: Source | "";
+  stateFilter: "active" | "failed" | "";
+};
+const allRuns: RunFilters = { query: "", source: "", stateFilter: "" };
 export function useJobs(scope: string) {
   const [drafts, setDrafts] = useState<Partial<Record<Template, Draft>>>({});
   const [current, setCurrent] = useState<Template>("wordcount");
   const [selected, select] = useState(
     () => new URLSearchParams(location.search).get("run") ?? "",
   );
+  const [filters, setFilters] = useState(allRuns);
+  const [dataQuery, setDataQuery] = useState("");
+  const [picked, pick] = useState("");
   useEffect(() => {
     setDrafts({});
     setCurrent("wordcount");
+    setFilters(allRuns);
+    setDataQuery("");
+    pick("");
     select(new URLSearchParams(location.search).get("run") ?? "");
   }, [scope]);
   function setDraft(draft: Draft) {
@@ -115,6 +131,14 @@ export function useJobs(scope: string) {
     setDraft,
     selected,
     select,
+    filters,
+    setFilters,
+    data: { query: dataQuery, setQuery: setDataQuery, picked, pick },
+    // Explicit destinations must take priority over a previous list filter.
+    openRun(id: string) {
+      setFilters(allRuns);
+      select(id);
+    },
     choose,
   };
 }
@@ -128,6 +152,16 @@ function fields(entries: string[][]) {
         </div>
       ))}
     </div>
+  );
+}
+function submittedRange(run: Run) {
+  const start = time(run.submitted);
+  if (!run.ended) return start;
+  const end = time(run.ended);
+  return (
+    start +
+    " → " +
+    (end.slice(0, 10) === start.slice(0, 10) ? end.slice(11) : end)
   );
 }
 const locationName = (b: Binding) =>
@@ -163,9 +197,6 @@ function outputHint(template: Template) {
       );
   }
 }
-function time(value: string | number) {
-  return new Date(value).toLocaleString("sv-SE", { hour12: false });
-}
 export function LiveSetup({
   binding,
   work,
@@ -173,11 +204,21 @@ export function LiveSetup({
   access,
 }: Actions & { access: React.ReactNode }) {
   const [files, setFiles] = useState<InputFile[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [busy, setBusy] = useState(true);
+  const [loadingInputs, setLoadingInputs] = useState(true);
+  const [inputError, setInputError] = useState("");
+  const [busy, setBusy] = useState(false);
   const [error, fail] = useState("");
   const [review, setReview] = useState<Plan | null>(null);
   const [expired, setExpired] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const jobName = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (review) heading.current?.focus();
+  }, [review]);
+  function returnToDraft() {
+    edit({});
+    requestAnimationFrame(() => jobName.current?.focus());
+  }
   const [adding, add] = useState(false);
   const [attempt, retry] = useState(0);
   const mounted = useRef(true);
@@ -192,6 +233,7 @@ export function LiveSetup({
   const item = templates[draft.template];
   const unavailable = !!binding && missingHive(binding, draft.template);
   const compatible = files.filter((d) => d.kind === item.input);
+  const loaded = !loadingInputs && !inputError;
   const file =
     compatible.find((f) => f.id === draft.input) ??
     (!draft.input ? compatible[0] : undefined);
@@ -204,15 +246,22 @@ export function LiveSetup({
   }, []);
   useEffect(() => {
     if (!binding) return;
-    setBusy(true);
-    fail("");
+    let gone = false;
+    setLoadingInputs(true);
+    setInputError("");
     api<InputFile[]>("/data")
       .then((items) => {
-        setFiles(items);
-        setLoaded(true);
+        if (!gone) setFiles(items);
       })
-      .catch((e) => fail(problem(e)))
-      .finally(() => setBusy(false));
+      .catch((e) => {
+        if (!gone) setInputError(problem(e));
+      })
+      .finally(() => {
+        if (!gone) setLoadingInputs(false);
+      });
+    return () => {
+      gone = true;
+    };
   }, [attempt, binding]);
   // Pin the default input before the form accepts edits. A deferred update
   // with an earlier draft could otherwise replace the first keystrokes.
@@ -228,6 +277,7 @@ export function LiveSetup({
   async function submit() {
     if (
       !binding ||
+      !loaded ||
       !file ||
       unavailable ||
       busy ||
@@ -250,7 +300,7 @@ export function LiveSetup({
       } else {
         const run = await api<Run>("/runs/" + review.id, "POST");
         if (!mounted.current) return;
-        work.select(run.plan.id);
+        work.openRun(run.plan.id);
         go("runs");
       }
     } catch (e) {
@@ -267,12 +317,12 @@ export function LiveSetup({
         <div className="row">
           <h2>{t("Choose template")}</h2>
         </div>
-        <div className="studio-list" ref={list}>
+        <div className="studio-list" ref={list} onKeyDown={focusChoice}>
           {templateIds.map((id) => (
             <button
               key={id}
               aria-pressed={draft.template === id}
-              disabled={!!binding && (busy || !loaded)}
+              disabled={busy}
               onClick={() => {
                 if (draft.template === id) return;
                 setReview(null);
@@ -288,16 +338,9 @@ export function LiveSetup({
                 <b>{t(templates[id].label)}</b>
                 <small>
                   {templates[id].engine} ·{" "}
-                  {!binding
-                    ? formatLabel(templates[id].input)
-                    : missingHive(binding, id)
-                      ? l("未检测到 Hive CLI", "Hive CLI not found")
-                      : loaded
-                        ? files.filter((f) => f.kind === templates[id].input)
-                            .length + l(" 份输入", " inputs")
-                        : busy
-                          ? t("Loading")
-                          : "—"}
+                  {binding && missingHive(binding, id)
+                    ? l("未检测到 Hive CLI", "Hive CLI not found")
+                    : formatLabel(templates[id].input)}
                 </small>
               </span>
               <ChevronRight size={15} />
@@ -315,7 +358,11 @@ export function LiveSetup({
         )}
       </section>
       {!binding ? (
-        <section className="panel studio template-preview" data-glass=".61">
+        <section
+          className="panel studio template-preview"
+          data-glass=".61"
+          key={draft.template}
+        >
           <div className="row">
             <h2>{t(item.label)}</h2>
             <small>{item.engine}</small>
@@ -329,21 +376,27 @@ export function LiveSetup({
           {access}
         </section>
       ) : (
-        <section className="panel studio" data-glass=".61">
+        <section
+          className="panel studio job-editor"
+          data-glass=".61"
+          aria-busy={busy}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && review && !busy) returnToDraft();
+          }}
+        >
           <div className="row">
-            <h2>{review ? t("Review settings") : t("New job")}</h2>
+            <h2 ref={heading} tabIndex={-1}>
+              {review ? t("Review settings") : t("New job")}
+            </h2>
             <small>{item.engine}</small>
           </div>
-          <p>
+          <p key={draft.template} className="choice-summary">
             {review
               ? l(
                   "这将向真实集群提交作业，占用队列资源。",
                   "This runs on the live cluster and uses queue resources.",
                 )
-              : l(
-                  "先核对参数和输入，确认后才会提交到 YARN。",
-                  "Review the settings and input before submitting to YARN.",
-                )}
+              : outputHint(draft.template)}
           </p>
           {unavailable && (
             <p role="alert">
@@ -354,7 +407,7 @@ export function LiveSetup({
             </p>
           )}
           {review ? (
-            <div className="review">
+            <div className="review choice-summary">
               {fields([
                 [t("Job name"), review.draft.name],
                 [t("Templates"), t(item.label)],
@@ -373,16 +426,24 @@ export function LiveSetup({
               <div className="footer">
                 <button
                   className="more"
-                  onClick={() => edit({})}
+                  onClick={returnToDraft}
                   disabled={busy}
                 >
                   {t("Edit settings")}
                 </button>
                 <button className="primary" onClick={submit} disabled={busy}>
-                  <Play size={16} />
-                  {expired
-                    ? l("重新核对作业", "Review again")
-                    : l("确认提交到 YARN", "Submit to YARN")}
+                  {busy ? (
+                    <LoaderCircle className="busy-icon" size={16} />
+                  ) : (
+                    <Play size={16} />
+                  )}
+                  {busy
+                    ? expired
+                      ? l("正在核对…", "Reviewing…")
+                      : l("正在提交…", "Submitting…")
+                    : expired
+                      ? l("重新核对作业", "Review again")
+                      : l("确认提交到 YARN", "Submit to YARN")}
                 </button>
               </div>
             </div>
@@ -393,7 +454,9 @@ export function LiveSetup({
                   {t("Job name")}
                   <input
                     maxLength={64}
+                    ref={jobName}
                     value={draft.name}
+                    aria-invalid={!draft.name.trim()}
                     disabled={busy}
                     onChange={(e) => edit({ name: e.target.value })}
                   />
@@ -413,11 +476,20 @@ export function LiveSetup({
                 <p role="alert">{l("请输入作业名称。", "Enter a job name.")}</p>
               )}
               {!validQueue && <p role="alert">{problem(Error("BAD_QUEUE"))}</p>}
-              <div className="studio-controls vertical">
+              <div
+                className="studio-controls vertical"
+                aria-busy={loadingInputs}
+              >
                 <div className="row input-heading">
-                  <label htmlFor="job-input-version">
-                    {t("Input version")}
-                  </label>
+                  <span>
+                    {t("Input version")} · {formatLabel(item.input)}
+                    {loaded && compatible.length > 0 && (
+                      <small className="version-total">
+                        {" "}
+                        ({compatible.length})
+                      </small>
+                    )}
+                  </span>
                   <button
                     className="more"
                     onClick={() => add(true)}
@@ -428,25 +500,41 @@ export function LiveSetup({
                     {l("添加输入", "Add input")}
                   </button>
                 </div>
-                <GlassSelect
-                  id="job-input-version"
-                  value={file?.id ?? ""}
-                  disabled={busy || !compatible.length}
-                  onChange={(input) => edit({ input })}
-                  placeholder={
-                    !loaded && busy
-                      ? t("Loading")
-                      : !loaded
-                        ? l("读取失败", "Load failed")
-                        : !compatible.length
-                          ? l("暂无兼容版本", "No compatible inputs")
-                          : l("选择兼容版本", "Choose an input")
-                  }
-                  options={compatible.map((f) => ({
-                    value: f.id,
-                    label: format(f),
-                  }))}
-                />
+                {loadingInputs ? (
+                  <div className="input-progress" role="status">
+                    <LoaderCircle className="busy-icon" size={16} />
+                    {l(
+                      "正在读取 HDFS 输入版本…",
+                      "Reading HDFS input versions…",
+                    )}
+                  </div>
+                ) : inputError ? (
+                  <div className="input-retry">
+                    <p role="alert">{inputError}</p>
+                    <button className="soft" onClick={() => retry(attempt + 1)}>
+                      <RefreshCw size={15} />
+                      {l("重新读取输入", "Retry inputs")}
+                    </button>
+                  </div>
+                ) : compatible.length ? (
+                  <GlassSelect
+                    id="job-input-version"
+                    aria-label={t("Input version")}
+                    value={file?.id ?? ""}
+                    disabled={busy}
+                    onChange={(input) => edit({ input })}
+                    placeholder={l("选择兼容版本", "Choose an input")}
+                    options={compatible.map((f) => ({
+                      value: f.id,
+                      label: format(f),
+                    }))}
+                  />
+                ) : (
+                  <div className="input-progress" role="status">
+                    {l("暂无此格式的输入。", "No inputs in this format. ")}
+                    {formatHint(item.input)}
+                  </div>
+                )}
               </div>
               {file ? (
                 <details className="input-check">
@@ -456,32 +544,28 @@ export function LiveSetup({
                   <code>{file.sha}</code>
                 </details>
               ) : (
-                !busy &&
-                !error && (
+                loaded &&
+                draft.input && (
                   <p role="status">
-                    {draft.input
-                      ? l(
-                          "原输入已不可用，请重新选择或添加输入。",
-                          "The previous input is unavailable. Select or add a version.",
-                        )
-                      : l(
-                          "点击「添加输入」即可为当前模板上传文件。",
-                          "Use Add input to upload a file for this template.",
-                        )}
+                    {l(
+                      "原输入已不可用，请重新选择或添加输入。",
+                      "The previous input is unavailable. Select or add a version.",
+                    )}
                   </p>
                 )
               )}
               <div className="footer">
                 <small>
                   {l(
-                    "确认前检查权限、文件摘要和输出路径",
-                    "Checks access, input digest and output path",
+                    "核对后还需确认，才会提交到 YARN。",
+                    "You’ll confirm before submitting to YARN.",
                   )}
                 </small>
                 <button
                   className="primary"
                   disabled={
                     !file ||
+                    !loaded ||
                     unavailable ||
                     busy ||
                     !draft.name.trim() ||
@@ -489,21 +573,22 @@ export function LiveSetup({
                   }
                   onClick={submit}
                 >
-                  {t("Review job")}
-                  <ArrowRight size={16} />
+                  {busy ? (
+                    <>
+                      <LoaderCircle className="busy-icon" size={16} />
+                      {l("正在核对…", "Reviewing…")}
+                    </>
+                  ) : (
+                    <>
+                      {t("Review job")}
+                      <ArrowRight size={16} />
+                    </>
+                  )}
                 </button>
               </div>
             </>
           )}
-          {busy && (
-            <p role="status">{l("正在访问集群…", "Contacting cluster…")}</p>
-          )}
           {error && <p role="alert">{error}</p>}
-          {!loaded && !busy && (
-            <button className="soft" onClick={() => retry(attempt + 1)}>
-              {l("重新读取输入", "Retry inputs")}
-            </button>
-          )}
         </section>
       )}
       {binding && adding && (
@@ -521,28 +606,28 @@ export function LiveSetup({
     </div>
   );
 }
+const jobStates: Record<string, [string, string]> = {
+  PENDING: ["未提交", "Pending"],
+  READY: ["待确认", "Awaiting confirmation"],
+  INCOMPLETE: ["未完成", "Incomplete"],
+  DRAINING: ["等待已提交的作业结束", "Finishing submitted jobs"],
+  BUDGET_EXHAUSTED: ["已达提交上限", "Job limit reached"],
+  QUEUED: ["待提交", "Queued"],
+  SUBMITTING: ["提交中", "Submitting"],
+  WAITING: ["等待 YARN 调度", "Waiting for YARN"],
+  ACCEPTED: ["等待调度", "Accepted"],
+  SUBMITTED: ["已提交", "Submitted"],
+  FINISHED: ["已结束", "Finished"],
+  KILLED: ["已终止", "Killed"],
+  RUNNING: ["运行中", "Running"],
+  STOPPING: ["停止中", "Stopping"],
+  CANCELLED: ["已取消", "Cancelled"],
+  FAILED: ["失败", "Failed"],
+  UNKNOWN: ["待核实", "Unconfirmed"],
+  SUCCEEDED: ["成功", "Succeeded"],
+};
 export function stateLabel(state: string) {
-  const names: Record<string, string> = {
-    PENDING: "未提交",
-    READY: "待确认",
-    INCOMPLETE: "未完成",
-    DRAINING: "等待已提交的作业结束",
-    BUDGET_EXHAUSTED: "已达提交上限",
-    QUEUED: "待提交",
-    SUBMITTING: "提交中",
-    WAITING: "等待 YARN 调度",
-    ACCEPTED: "等待调度",
-    SUBMITTED: "已提交",
-    FINISHED: "已结束",
-    KILLED: "已终止",
-    RUNNING: "运行中",
-    STOPPING: "停止中",
-    CANCELLED: "已取消",
-    FAILED: "失败",
-    UNKNOWN: "待核实",
-    SUCCEEDED: "成功",
-  };
-  return l(names[state] ?? state, state);
+  return Object.hasOwn(jobStates, state) ? l(...jobStates[state]) : state;
 }
 function Output({ run }: { run: Run }) {
   const type = run.plan.draft.template;
@@ -684,12 +769,14 @@ export function LiveRuns({
 }: Actions & { observedCluster: string | null }) {
   const [runs, show] = useState<Run[] | null>(null);
   const [error, fail] = useState("");
-  const [query, setQuery] = useState("");
-  const [source, setSource] = useState<Source | "">("");
-  const [stateFilter, setStateFilter] = useState<"active" | "failed" | "">("");
+  const { query, source, stateFilter } = work.filters;
+  function filter(change: Partial<RunFilters>) {
+    work.setFilters((prior) => ({ ...prior, ...change }));
+  }
   const activeOnly = stateFilter === "active";
   const failuresOnly = stateFilter === "failed";
   const [retry, refresh] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
   const matches =
     runs?.filter(
       (r) =>
@@ -702,6 +789,7 @@ export function LiveRuns({
           r.origin?.optimization,
           r.plan.draft.queue,
           r.plan.data.name,
+          "v" + r.plan.data.version,
           r.plan.id,
           r.plan.binding.target.mode,
           stateLabel(r.state),
@@ -718,9 +806,7 @@ export function LiveRuns({
     (r) => (!failuresOnly || r.state === "FAILED") && (!activeOnly || !r.ended),
   );
   function clearFilters() {
-    setQuery("");
-    setSource("");
-    setStateFilter("");
+    work.setFilters(allRuns);
   }
   // A link to a missing run must never act on a different run.
   const filtering =
@@ -758,6 +844,7 @@ export function LiveRuns({
         const data = await api<Run[]>("/runs?includeOrigin=true");
         if (!gone) {
           show(data);
+          setRefreshing(false);
           fail("");
           timer = window.setTimeout(
             load,
@@ -767,6 +854,7 @@ export function LiveRuns({
       } catch (e) {
         if (!gone) {
           fail(problem(e));
+          setRefreshing(false);
           timer = window.setTimeout(load, 5000);
         }
       }
@@ -810,14 +898,25 @@ export function LiveRuns({
         <div className="row">
           <h2>
             {l("运行记录", "Job history")}{" "}
-            <span className="studio-count">{visible.length}</span>
+            <span className="studio-count">
+              {visible.length}
+              {filtering && " / " + runs.length}
+            </span>
           </h2>
           <button
             className="soft"
             aria-label={l("刷新记录", "Refresh jobs")}
-            onClick={() => refresh((n) => n + 1)}
+            disabled={refreshing}
+            aria-busy={refreshing}
+            onClick={() => {
+              setRefreshing(true);
+              refresh((n) => n + 1);
+            }}
           >
-            <RefreshCw size={15} />
+            <RefreshCw
+              size={15}
+              className={refreshing ? "busy-icon" : undefined}
+            />
           </button>
         </div>
         <div className="studio-controls vertical filter-runs">
@@ -829,13 +928,13 @@ export function LiveRuns({
               "Job, file, queue or ID",
             )}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => filter({ query: e.target.value })}
           />
           <div className="run-filters">
             <GlassSelect<Source | "">
               aria-label={l("作业来源", "Job source")}
               value={source}
-              onChange={setSource}
+              onChange={(source) => filter({ source })}
               options={[
                 { value: "", label: l("全部来源", "All sources") },
                 ...(["MANUAL", "EXPERIMENT", "OPTIMIZATION"] as const).map(
@@ -847,7 +946,9 @@ export function LiveRuns({
               <button
                 className="active-filter"
                 aria-pressed={activeOnly}
-                onClick={() => setStateFilter(activeOnly ? "" : "active")}
+                onClick={() =>
+                  filter({ stateFilter: activeOnly ? "" : "active" })
+                }
               >
                 {l("未结束", "Active")} · {activeCount}
               </button>
@@ -856,7 +957,9 @@ export function LiveRuns({
               <button
                 className="failure-filter"
                 aria-pressed={failuresOnly}
-                onClick={() => setStateFilter(failuresOnly ? "" : "failed")}
+                onClick={() =>
+                  filter({ stateFilter: failuresOnly ? "" : "failed" })
+                }
               >
                 {l("仅失败", "Failed only")} · {failureCount}
               </button>
@@ -868,7 +971,11 @@ export function LiveRuns({
             )}
           </div>
         </div>
-        <div className="studio-list" ref={list}>
+        <div
+          className="studio-list run-list"
+          ref={list}
+          onKeyDown={focusChoice}
+        >
           {visible.map((r) => (
             <button
               key={r.plan.id}
@@ -892,14 +999,19 @@ export function LiveRuns({
                     ? t(templates[r.plan.draft.template].label)
                     : r.plan.draft.name}
                 </b>
-                {r.origin && (
+                {r.origin ? (
                   <small>
-                    {r.origin.name} · {runContext(r.origin)}
+                    {sourceLabel(r.origin.kind)} · {r.origin.name} ·{" "}
+                    {runContext(r.origin)}
+                  </small>
+                ) : (
+                  <small className="run-filename" title={format(r.plan.data)}>
+                    <span>{r.plan.data.name}</span> · v{r.plan.data.version}
                   </small>
                 )}
                 <small>
-                  {sourceLabel(r.origin?.kind ?? "MANUAL")} ·{" "}
-                  {stateLabel(r.state)} · {time(r.submitted).slice(5)}
+                  {stateLabel(r.state)} · {time(r.submitted).slice(5)} ·{" "}
+                  <code>{r.plan.id.slice(0, 8)}</code>
                 </small>
               </span>
               <ChevronRight size={15} />
@@ -916,10 +1028,7 @@ export function LiveRuns({
           runs={runs}
           work={work}
           go={go}
-          onCompare={(id) => {
-            clearFilters();
-            work.select(id);
-          }}
+          onCompare={work.openRun}
           error={error}
           reload={() => refresh((v) => v + 1)}
         />
@@ -1020,6 +1129,15 @@ function RunDetails({
   const [confirmCopy, setConfirmCopy] = useState(false);
   const [sending, setSending] = useState(false);
   const [stopError, fail] = useState("");
+  const actionButton = useRef<HTMLButtonElement>(null);
+  function cancelAction() {
+    if (sending) return;
+    ask("");
+    setConfirmCopy(false);
+    requestAnimationFrame(() =>
+      actionButton.current?.focus({ preventScroll: true }),
+    );
+  }
   const { plan } = run;
   const oldCluster = !!cluster && plan.binding.cluster !== cluster;
   function copyDraft() {
@@ -1047,7 +1165,7 @@ function RunDetails({
     ? (Date.parse(run.ended) - Date.parse(run.submitted)) / 1000
     : Math.max(0, (now - Date.parse(run.submitted)) / 1000);
   return (
-    <section className="panel studio" data-glass=".62">
+    <section className="panel studio run-detail" data-glass=".62">
       <div className="row">
         <h2>{run.origin ? t(template.label) : plan.draft.name}</h2>
         <span
@@ -1064,12 +1182,17 @@ function RunDetails({
           {stateLabel(run.state)}
         </span>
       </div>
-      <p>
-        {!run.origin && t(template.label) + " · "}
+      <p className="run-summary choice-summary">
+        {!run.origin &&
+          t(template.label) !== plan.draft.name &&
+          t(template.label) + " · "}
         {locationName(plan.binding)} · {l("队列 ", "Queue ")}
         {plan.draft.queue}
         <br />
-        {time(run.submitted)} {run.ended && " → " + time(run.ended)}
+        {l("提交于 ", "Submitted ")}
+        {submittedRange(run)}
+        <br />
+        {t("Input version")} · {format(plan.data)}
       </p>
       {run.origin && (
         <ParentLink origin={run.origin} active={!readOnly && !run.ended} />
@@ -1083,7 +1206,12 @@ function RunDetails({
         </p>
       )}
       {!readOnly && !oldCluster && (
-        <div className="row run-actions">
+        <div
+          className="row run-actions"
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && (confirmCopy || stopId)) cancelAction();
+          }}
+        >
           {run.ended ? (
             !run.origin &&
             (confirmCopy ? (
@@ -1094,7 +1222,7 @@ function RunDetails({
                     "This template has a different draft. You will still need to review and confirm submission.",
                   )}
                 </small>
-                <button className="soft" onClick={() => setConfirmCopy(false)}>
+                <button className="soft" autoFocus onClick={cancelAction}>
                   {l("保留原草稿", "Keep current draft")}
                 </button>
                 <button className="primary" onClick={copyDraft}>
@@ -1103,7 +1231,8 @@ function RunDetails({
               </>
             ) : (
               <button
-                className="primary"
+                className="soft"
+                ref={actionButton}
                 onClick={() => {
                   if (work.wouldReplace(plan.draft)) setConfirmCopy(true);
                   else copyDraft();
@@ -1124,12 +1253,13 @@ function RunDetails({
               <button
                 className="more"
                 disabled={sending}
-                onClick={() => ask("")}
+                autoFocus
+                onClick={cancelAction}
               >
                 {l("取消", "Cancel")}
               </button>
               <button
-                className="primary"
+                className="soft remove"
                 disabled={sending}
                 onClick={async () => {
                   fail("");
@@ -1144,12 +1274,15 @@ function RunDetails({
                   }
                 }}
               >
-                {l("确认停止关联应用", "Confirm stop")}
+                {sending
+                  ? l("正在停止…", "Stopping…")
+                  : l("确认停止关联应用", "Confirm stop")}
               </button>
             </>
           ) : (
             <button
               className="soft"
+              ref={actionButton}
               disabled={run.stopping || sending}
               onClick={() => ask(plan.id)}
             >
@@ -1171,7 +1304,7 @@ function RunDetails({
           <b>{run.apps.length}</b>
         </div>
         <div>
-          <small>{l("总耗时", "Elapsed")}</small>
+          <small>{l("作业总耗时", "Total job time")}</small>
           <b>
             {!Number.isFinite(elapsed) || elapsed < 0
               ? "—"
@@ -1185,8 +1318,11 @@ function RunDetails({
         <summary>
           {l("运行快照", "Run snapshot")} · {plan.id.slice(0, 8)}
         </summary>
+        <div className="run-identifier">
+          <code>{plan.id}</code>
+          <CopyButton value={plan.id} label={l("复制运行 ID", "Copy run ID")} />
+        </div>
         {fields([
-          ["ID", plan.id],
           [t("Job name"), plan.draft.name],
           ["Cluster ID", plan.binding.cluster],
           [t("Input version"), format(plan.data)],
@@ -1207,6 +1343,10 @@ function RunDetails({
               {app.id} ↗
             </a>
           )}
+          <CopyButton
+            value={app.id}
+            label={l("复制应用 ID", "Copy application ID") + " " + app.id}
+          />
           <span>
             {stateLabel(app.finished ? app.result : app.state)} ·{" "}
             {app.finished

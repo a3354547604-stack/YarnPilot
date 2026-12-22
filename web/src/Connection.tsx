@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, useRef, type ReactNode } from "react";
 import "./connection.css";
 import {
   CheckCircle2,
@@ -7,8 +7,8 @@ import {
   RefreshCw,
   Unplug,
 } from "lucide-react";
-import { t, i18n } from "./locale";
-import { say as l } from "./work";
+import { t } from "./locale";
+import { say as l, localStamp } from "./work";
 import { descriptions, offline, type Config } from "./settings";
 
 export function Feedback({ config: c }: { config: Config }) {
@@ -44,8 +44,14 @@ export function Connection({
   children?: ReactNode;
 }) {
   const [confirm, setConfirm] = useState(false);
+  const clear = useRef<HTMLButtonElement>(null);
+  function cancelClear() {
+    setConfirm(false);
+    requestAnimationFrame(() => clear.current?.focus({ preventScroll: true }));
+  }
   const { profile, draft, dirty, error, busy } = c;
   const locked = !!busy || c.loading || c.loadFailed;
+  const canSave = dirty || !profile;
   const failure =
     error?.field === "name"
       ? t("Enter a name of 1 to 64 characters.")
@@ -104,14 +110,19 @@ export function Connection({
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            if (!locked) void c.submit("save");
+            if (!locked && !confirm) void c.submit(canSave ? "save" : "test");
           }}
         >
           <p className="description">
-            {l(
-              "保存 ResourceManager 地址即可查看节点、队列和 YARN 应用。",
-              "Save the ResourceManager URL to monitor nodes, queues and YARN applications.",
-            )}
+            {profile && dirty
+              ? l(
+                  "保存前，监控仍使用原连接。测试连接不会替换已保存的设置。",
+                  "Monitoring uses the saved connection until you save changes. Testing does not replace it.",
+                )
+              : l(
+                  "保存 ResourceManager 地址即可查看节点、队列和 YARN 应用。",
+                  "Save the ResourceManager URL to monitor nodes, queues and YARN applications.",
+                )}
           </p>
           <div className="connection-inputs">
             <label>
@@ -193,6 +204,19 @@ export function Connection({
               </div>
             </div>
           )}
+          {busy && (
+            <div className="result" role="status">
+              <RefreshCw className="busy-icon" size={18} />
+              {busy === "test"
+                ? l("正在检查 ResourceManager…", "Checking ResourceManager…")
+                : busy === "delete"
+                  ? l("正在清除本机连接…", "Removing local connection…")
+                  : l(
+                      "正在保存并检查连接…",
+                      "Saving and checking the connection…",
+                    )}
+            </div>
+          )}
           {check && !busy && !error && (
             <div
               role="status"
@@ -209,61 +233,68 @@ export function Connection({
                       : c.tested
                         ? t("Test only")
                         : t("Checked")}{" "}
-                  ·{" "}
-                  {new Date(check.checkedAt).toLocaleString(
-                    i18n.language === "en" ? "en-GB" : "zh-CN",
-                    { hour12: false },
-                  )}
+                  · {localStamp(check.checkedAt)}
                   {check.httpStatus ? " · HTTP " + check.httpStatus : ""}
                   {check.clusterId ? " · Cluster ID " + check.clusterId : ""}
                 </small>
               </div>
             </div>
           )}
-          <div className="connection-buttons">
-            <button
-              type="button"
-              className="soft"
-              disabled={locked}
-              onClick={() => c.submit("test")}
-            >
-              <RefreshCw size={15} />
-              {busy === "test" ? t("Checking…") : t("Test connection")}
-            </button>
-            <button type="submit" className="primary" disabled={locked}>
-              {busy === "save" ? t("Saving…") : t("Save and check")}
-            </button>
-            {!dirty && !locked && !confirm && children}
-            {dirty && (
+          {!confirm && (
+            <div className="connection-buttons">
               <button
-                type="button"
-                className="more"
+                type={canSave ? "button" : "submit"}
+                className="soft"
                 disabled={locked}
-                onClick={c.revert}
+                onClick={canSave ? () => c.submit("test") : undefined}
               >
-                {t("Revert")}
+                <RefreshCw size={15} />
+                {busy === "test" ? t("Checking…") : t("Test connection")}
               </button>
-            )}
-            {profile && !confirm && !dirty && (
-              <button
-                type="button"
-                className="more remove"
-                disabled={locked}
-                onClick={() => setConfirm(true)}
-              >
-                <Unplug size={15} />
-                {t("Clear connection")}
-              </button>
-            )}
-          </div>
+              {canSave && (
+                <button type="submit" className="primary" disabled={locked}>
+                  {busy === "save" ? t("Saving…") : t("Save and check")}
+                </button>
+              )}
+              {!dirty && !locked && children}
+              {dirty && (
+                <button
+                  type="button"
+                  className="more"
+                  disabled={locked}
+                  onClick={c.revert}
+                >
+                  {t("Revert")}
+                </button>
+              )}
+              {profile && !dirty && (
+                <button
+                  type="button"
+                  className="more remove"
+                  ref={clear}
+                  disabled={locked}
+                  onClick={() => setConfirm(true)}
+                >
+                  <Unplug size={15} />
+                  {t("Clear connection")}
+                </button>
+              )}
+            </div>
+          )}
           {confirm && profile && (
-            <div className="confirm flex items-center gap-3 flex-wrap">
+            <div
+              className="confirm choice-summary flex items-center gap-3 flex-wrap"
+              onKeyDown={(e) => {
+                if (e.key === "Escape") cancelClear();
+              }}
+            >
               {t("Only remove this profile from this computer?")}
               <button
                 type="button"
                 className="soft"
+                autoFocus
                 disabled={locked}
-                onClick={() => setConfirm(false)}
+                onClick={cancelClear}
               >
                 {t("Cancel")}
               </button>

@@ -12,7 +12,13 @@ import {
   RotateCcw,
   SlidersHorizontal,
 } from "lucide-react";
-import { api, say as l, problem, type Binding } from "./work";
+import {
+  api,
+  say as l,
+  localStamp as stamp,
+  problem,
+  type Binding,
+} from "./work";
 import { t } from "./locale";
 import { templates } from "./templates";
 import { stateLabel } from "./LiveJobs";
@@ -36,6 +42,34 @@ type Draft = {
   revision: number;
   replay: number | null;
 };
+type FormDraft = {
+  revision: number;
+  id: string;
+  rules: Rules;
+  editing: Record<string, string>;
+  budget?: number;
+  source?: string;
+};
+
+// Only unsubmitted parameters survive tab changes. History, permissions,
+// policy revision and every confirmation are always read again.
+export function useOptimizationDrafts(scope: string) {
+  const [drafts, setDrafts] = useState<Record<string, FormDraft>>({});
+  useEffect(() => setDrafts({}), [scope]);
+  return {
+    get: (id: string) => drafts[id],
+    save: (id: string, draft: FormDraft) =>
+      setDrafts((prev) => ({ ...prev, [id]: draft })),
+    clear: (id: string, token: string) =>
+      setDrafts((prev) => {
+        if (prev[id]?.id !== token) return prev;
+        const updated = { ...prev };
+        delete updated[id];
+        return updated;
+      }),
+  };
+}
+export type OptimizationDrafts = ReturnType<typeof useOptimizationDrafts>;
 type Measurement = Pick<Round, "limit" | "elapsedMs" | "criticalMs"> & {
   issue: string;
 };
@@ -83,8 +117,6 @@ const sec = (n: number | null) =>
   n == null ? "—" : (n / 1000).toFixed(2) + " s";
 const gain = (n: number | null) =>
   n == null ? "—" : (n > 0 ? "+" : "") + (n * 100).toFixed(1) + "%";
-const stamp = (at: string) =>
-  new Date(at).toLocaleString(l("zh-CN", "en-GB"), { hour12: false });
 const key = () => crypto.randomUUID().replaceAll("-", "");
 const path = "/optimizations";
 const count = (r: Rules) => r.candidates.length * r.repeats + 2;
@@ -186,20 +218,29 @@ function Form({
   save,
   busy,
   initial,
+  draft,
+  onDraft,
+  revision,
+  source,
 }: {
   exp: Experiment;
   version?: Version;
   save: (rules: Rules, id: string) => void;
   busy: boolean;
   initial?: Rules;
+  draft?: FormDraft;
+  onDraft: (value: FormDraft) => void;
+  revision: number;
+  source?: string;
 }) {
   const options = exp.spec.tasks.map((_, i) => i + 1);
   const baseline = version?.limit ?? 1;
   const defaults = options.filter(
     (x) => x !== 3 || options.length === 3 || baseline === 3,
   );
-  const [id, setId] = useState(key);
-  const [r, set] = useState<Rules>(
+  const [token] = useState(key);
+  const id = draft?.id ?? token;
+  const r: Rules = draft?.rules ??
     initial ?? {
       baseline,
       candidates: defaults,
@@ -210,32 +251,33 @@ function Form({
       totalSeconds: 3600,
       maxRounds: defaults.length * 3 + 2,
       thresholdPercent: 5,
-    },
-  );
-  const [editing, setEditing] = useState<Record<string, string>>({});
-  const [budget, setBudget] = useState<number | undefined>(
-    initial && initial.maxRounds < count(initial)
+    };
+  const editing = draft?.editing ?? {};
+  const budget = draft
+    ? draft.budget
+    : initial && initial.maxRounds < count(initial)
       ? initial.maxRounds
-      : undefined,
-  );
-  function change(delta: Partial<Rules>) {
+      : undefined;
+  function change(delta: Partial<Rules>, fields = { ...editing }) {
     const next = { ...r, ...delta };
+    let maximum = delta.maxRounds ?? budget;
     if (count(next) !== count(r)) {
-      next.maxRounds = Math.min(count(next), budget ?? count(next));
-      const entered = Number(editing.maxRounds);
+      next.maxRounds = Math.min(count(next), maximum ?? count(next));
+      const entered = Number(fields.maxRounds);
       if (Number.isInteger(entered) && entered >= 1 && entered <= count(next)) {
         next.maxRounds = entered;
-        setBudget(entered);
-        setEditing((previous) => {
-          const remaining = { ...previous };
-          delete remaining.maxRounds;
-          return remaining;
-        });
+        maximum = entered;
+        delete fields.maxRounds;
       }
     }
-    if (delta.maxRounds !== undefined) setBudget(delta.maxRounds);
-    set(next);
-    setId(key());
+    onDraft({
+      revision,
+      source,
+      id: key(),
+      rules: next,
+      editing: fields,
+      budget: maximum,
+    });
   }
   function number(
     field: Exclude<keyof Rules, "candidates" | "baseline" | "goal">,
@@ -259,13 +301,15 @@ function Form({
             const fields = { ...editing };
             if (!input.validity.valid) {
               fields[field] = input.value;
-              setEditing(fields);
+              change({}, fields);
             } else {
               delete fields[field];
-              setEditing(fields);
-              change({
-                [field]: input.value === "" ? null : input.valueAsNumber,
-              });
+              change(
+                {
+                  [field]: input.value === "" ? null : input.valueAsNumber,
+                },
+                fields,
+              );
             }
           }}
         />
@@ -651,16 +695,24 @@ function Results({ x, exp }: { x: Result; exp: Experiment }) {
 
 type Props = {
   experiment: Experiment;
+  drafts: OptimizationDrafts;
   binding: Binding | null;
   blocked: boolean;
   open: (id: string) => void;
 };
-export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
+export function Optimizer({
+  experiment: exp,
+  binding,
+  blocked,
+  open,
+  drafts,
+}: Props) {
   const [history, setHistory] = useState<Page>();
   const [selected, select] = useState<string | undefined>(
     () => new URLSearchParams(location.search).get("optimization") ?? undefined,
   );
   const [copy, setCopy] = useState<Search>();
+  const [discard, setDiscard] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [offline, setOffline] = useState(false);
@@ -675,10 +727,21 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
     versions = history?.versions ?? [];
   const latest = versions.at(-1),
     revision = versions.length;
+  const stored = drafts.get(exp.id);
+  const draft = stored?.revision === revision ? stored : undefined;
+  const source =
+    copy ?? list.find((row) => row.search.id === draft?.source)?.search;
+  useEffect(() => {
+    if (history && stored && stored.revision !== revision) {
+      drafts.clear(exp.id, stored.id);
+      setError(problem(Error("POLICY_CHANGED")));
+      setDiscard(false);
+    }
+  }, [!!history, revision, stored?.revision]);
   const running = list.find((row) => row.search.started && !row.search.ended);
   const current =
     selected === undefined
-      ? (running ?? list[0])
+      ? (running ?? (draft ? undefined : list[0]))
       : list.find((row) => row.search.id === selected);
   const s = current?.search;
   const active = history?.activeExperiment;
@@ -706,6 +769,7 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
     if (confirm) confirmation.current?.querySelector("button")?.focus();
   }, [confirm]);
   function choose(id: string, source?: Search) {
+    setDiscard(false);
     setCopy(source);
     select(id);
     if (!id && location.hash === "#experiments") {
@@ -778,15 +842,17 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
   }
   function review(rules: Rules, id: string, replay: number | null = null) {
     if (!binding || !eligible) return;
-    void submit(() =>
-      api<Result>(
+    void submit(async () => {
+      const result = await api<Result>(
         path,
         "POST",
         { experiment: exp.id, rules, revision, replay },
         binding,
         id,
-      ),
-    );
+      );
+      if (!replay) drafts.clear(exp.id, id);
+      return result;
+    });
   }
   function action(
     name: "start" | "stop" | "adopt" | "restore",
@@ -867,7 +933,9 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
           )}
           {s && eligible && !active && !blocked && (
             <button className="soft" disabled={busy} onClick={() => choose("")}>
-              {l("新建优化", "New search")}
+              {draft
+                ? l("继续编辑草稿", "Resume draft")
+                : l("新建优化", "New search")}
             </button>
           )}
         </div>
@@ -886,8 +954,8 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
       {!binding ? null : different ? (
         <p role="status">
           {l(
-            "当前客户端与实验记录不一致。可查看历史结果，如需重新优化，请用当前客户端完成一次实验。",
-            "This experiment used a different client. You can view its results or run a new experiment with this client to optimize again.",
+            "当前作业客户端与实验记录不匹配。可按此方案新建实验，核对输入并运行成功后再优化。",
+            "This client does not match the original run. Copy the plan, check its inputs and run it successfully before optimizing.",
           )}
         </p>
       ) : (
@@ -936,10 +1004,10 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
         </p>
       ) : !s && eligible ? (
         <>
-          {copy && (
+          {source && (
             <div className="optimizer-line">
               <small>
-                {copy.draft.revision === revision
+                {source.draft.revision === revision
                   ? l(
                       "修改后重新预览，原方案保留在优化历史中。",
                       "Review the changes as a new plan. The original stays in history.",
@@ -952,7 +1020,7 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
               <button
                 className="more"
                 disabled={busy}
-                onClick={() => choose(copy.id)}
+                onClick={() => choose(source.id)}
               >
                 {l("返回原方案", "Back to original")}
               </button>
@@ -962,12 +1030,60 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
             key={revision}
             exp={exp}
             version={latest}
+            source={source?.id}
+            draft={draft}
+            onDraft={(value) => {
+              setDiscard(false);
+              drafts.save(exp.id, value);
+            }}
+            revision={revision}
             initial={
-              copy?.draft.revision === revision ? copy.draft.rules : undefined
+              source?.draft.revision === revision
+                ? source.draft.rules
+                : undefined
             }
             save={review}
             busy={locked}
           />
+          {draft && (
+            <div className="optimizer-line draft-note">
+              <small>
+                {discard
+                  ? l(
+                      "放弃当前参数，恢复初始值？",
+                      "Discard edits and restore the initial settings?",
+                    )
+                  : l(
+                      "切换页面会保留参数，刷新浏览器后清除。",
+                      "Unsaved parameters are kept until you reload.",
+                    )}
+              </small>
+              <div className="plan-actions">
+                <button
+                  className="more"
+                  disabled={busy}
+                  onClick={() => setDiscard(!discard)}
+                >
+                  {discard
+                    ? l("继续编辑", "Keep editing")
+                    : l("放弃参数草稿", "Discard changes")}
+                </button>
+                {discard && (
+                  <button
+                    className="more remove"
+                    disabled={busy}
+                    onClick={() => {
+                      setCopy(source);
+                      drafts.clear(exp.id, draft.id);
+                      setDiscard(false);
+                    }}
+                  >
+                    {l("确认放弃", "Confirm discard")}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </>
       ) : !s && !binding ? (
         <p>
@@ -1069,7 +1185,7 @@ export function Optimizer({ experiment: exp, binding, blocked, open }: Props) {
                 ))}
                 {stale && <p>{problem(Error("POLICY_CHANGED"))}</p>}
                 <div className="plan-actions">
-                  {!replay && !stale && eligible && (
+                  {!replay && !stale && eligible && !draft && (
                     <button
                       className="soft"
                       disabled={locked}

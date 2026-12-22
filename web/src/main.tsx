@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal, flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
@@ -31,6 +38,7 @@ import { Glass, inspector, toggleGlass } from "./Glass";
 import { LiveSetup, LiveRuns, useJobs } from "./LiveJobs";
 import { HBasePanel } from "./HBasePanel";
 import { Experiments, type ExperimentDraft } from "./Experiments";
+import { useOptimizationDrafts } from "./Optimizer";
 import { LiveData, useBinding } from "./LiveData";
 import { Client, type ClientAction } from "./Client";
 import { Connection, Feedback } from "./Connection";
@@ -168,6 +176,7 @@ function Dashboard() {
   > | null>(null);
   const scope = JSON.stringify([profile?.id, binding?.checked]);
   const work = useJobs(scope);
+  const optimizationDrafts = useOptimizationDrafts(scope);
   const [returnTo, setReturnTo] = useState<{
     profile: string;
     page: Route;
@@ -292,7 +301,12 @@ function Dashboard() {
       sections[next] === section
         ? tabs.findIndex(([key]) => key === route)
         : pages.indexOf(sections[route]);
-    navigate(next, {}, true, order(next) < order(page) ? "left" : "right");
+    navigate(
+      next,
+      next === "applications" ? filters : {},
+      true,
+      order(next) < order(page) ? "left" : "right",
+    );
   }
   function navigate(
     next: Route,
@@ -322,7 +336,7 @@ function Dashboard() {
       }
       url.hash = next;
       if (evidence) {
-        if (next === "runs") work.select(evidence.searchParams.get("run")!);
+        if (next === "runs") work.openRun(evidence.searchParams.get("run")!);
         history.pushState(
           page === "experiments" ? { fromExperiment: true } : {},
           "",
@@ -330,14 +344,15 @@ function Dashboard() {
         );
       } else history.pushState(initial, "", url);
     } else if (next === "runs") {
-      work.select(new URLSearchParams(location.search).get("run") ?? "");
+      const id = new URLSearchParams(location.search).get("run");
+      if (id && id !== work.selected) work.openRun(id);
     }
     const source =
       document.querySelector<HTMLDetailsElement>(".source-details");
     if (source) source.open = false;
     if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
     setPage(next);
-    setFilters(initial);
+    if (next === "applications") setFilters(initial);
   }
   // Keep normal links for sharing, opening a new tab and browser navigation.
   function followEvidence(event: React.MouseEvent) {
@@ -366,8 +381,11 @@ function Dashboard() {
     event.preventDefault();
     navigate(next, {}, true, next === "runs" ? "left" : "right", url);
   }
+  const restoreRoute = useEffectEvent(() =>
+    navigate(locationPage(), history.state ?? {}, false),
+  );
   useEffect(() => {
-    const back = () => navigate(locationPage(), history.state ?? {}, false);
+    const back = () => restoreRoute();
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
   }, []);
@@ -581,6 +599,7 @@ function Dashboard() {
         return (
           <Experiments
             key={scope}
+            optimizationDrafts={optimizationDrafts}
             binding={workClient}
             observedCluster={identity}
             draft={workClient ? experimentDraft : undefined}
@@ -612,7 +631,9 @@ function Dashboard() {
           return <HBasePanel key={workClient.checked} binding={workClient} />;
         return (
           <LiveData
+            key={scope}
             binding={workClient}
+            selection={work.data}
             start={(template, input) => {
               work.choose(template, input);
               navigate("jobs");

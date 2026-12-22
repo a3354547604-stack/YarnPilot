@@ -49,7 +49,14 @@ test("数据格式保留原值直到确认，键盘选择不会提交表单", as
   await expect(format).toHaveText("订单 CSV");
   expect(writes).toEqual([]);
   await page.goto(entry + "#jobs");
-  await expect(page.locator("#job-input-version")).toBeDisabled();
+  await expect(page.getByText(/暂无此格式的输入/)).toBeVisible();
+  await expect(page.locator("#job-input-version")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "添加输入", exact: true }),
+  ).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "核对作业", exact: true }),
+  ).toBeDisabled();
 });
 
 test("队列与状态互斥展开，支持前缀检索、恢复全部和点击外部关闭", async ({

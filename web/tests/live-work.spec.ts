@@ -29,17 +29,32 @@ test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({
   await expect(side.locator("pre")).toHaveText("blue blue\ngreen", {
     timeout: 15000,
   });
-  await expect(side).toContainText(/单词总数 3|Total words 3/);
+  await expect(side.locator(".input-expected")).toContainText(
+    /预期结果|Expected output/,
+  );
+  await expect(side.locator(".input-expected")).toContainText(
+    /单词总数 3|Total words 3/,
+  );
   const metadata = side.locator(".file-meta");
-  await expect(metadata.locator("code").first()).toBeHidden();
+  const digest = metadata.locator(".run-source code");
+  await expect(digest).toBeHidden();
   await metadata.locator("summary").click();
-  await expect(metadata.locator("code").first()).toHaveText(sha);
+  await expect(digest).toHaveText(sha);
+  await expect(metadata.locator(".run-identifier code")).toContainText(
+    "/inputs/",
+  );
   await button(/浏览 HDFS 工作区|Browse workspace/).click();
   await page
     .locator(".dir-entry")
     .filter({ hasText: "inputs" })
     .click({ timeout: 15000 });
-  await expect(page.locator(".directory code")).toHaveText("/inputs", {
+  await expect(page.getByLabel(/当前目录|Current directory/)).toHaveText(
+    "/inputs",
+    {
+      timeout: 15000,
+    },
+  );
+  await expect(page.locator(".directory .dir-entry").first()).toBeVisible({
     timeout: 15000,
   });
   const downloading = page.waitForEvent("download");
@@ -60,6 +75,9 @@ test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({
   await expect(side.locator(".run-source a")).toHaveCount(1, {
     timeout: 45000,
   });
+  await expect(
+    side.getByRole("button", { name: /复制应用 ID|Copy application ID/ }),
+  ).toBeVisible();
   const link = await side.locator(".run-source a").getAttribute("href");
   expect(link).toMatch(/cluster\/app\/application_\d+_\d+/);
   await expect(side.locator("tbody td")).toHaveText(

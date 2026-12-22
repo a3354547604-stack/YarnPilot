@@ -11,6 +11,45 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator(".metrics")).toBeVisible();
 });
 
+test.describe("低像素比", () => {
+  test.use({ deviceScaleFactor: 0.67 });
+  test("切换分段时玻璃仅停在选中项，旧位置无残影", async ({ page }) => {
+    await page.goto(entry + "#nodes");
+    const track = page.locator(".segments.sub-pages");
+    const alpha = () =>
+      track.evaluate((el) => {
+        const canvas = el.querySelector<HTMLCanvasElement>("canvas.lens")!;
+        const { width, height } = canvas;
+        const pixels = canvas
+          .getContext("2d")!
+          .getImageData(0, 0, width, height).data;
+        const scale = width / el.clientWidth;
+        return [...el.querySelectorAll("button")].map((b) => {
+          let opaque = 0;
+          for (
+            let x = Math.round((b.offsetLeft + 6) * scale);
+            x < Math.round((b.offsetLeft + b.offsetWidth - 6) * scale);
+            x++
+          ) {
+            for (let y = 0; y < height; y++)
+              if (pixels[(y * width + x) * 4 + 3] > 15) opaque++;
+          }
+          return opaque > 0;
+        });
+      });
+    await expect(track.locator("canvas.lens")).toHaveCount(1);
+    await expect.poll(alpha).toEqual([true, false, false]);
+    for (const index of [1, 2, 0, 2]) {
+      await track.locator("button").nth(index).click();
+      await expect.poll(alpha).toEqual([0, 1, 2].map((i) => i === index));
+    }
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    for (const index of [0, 2, 1, 2, 0])
+      await track.locator("button").nth(index).click();
+    await expect.poll(alpha).toEqual([true, false, false]);
+  });
+});
+
 async function chooseWorkspace(page: Page, name: "潮汐" | "山湖") {
   await page.locator("nav").getByRole("button", { name: "设置" }).click();
   const chooser = page.getByRole("group", { name: "主题" });

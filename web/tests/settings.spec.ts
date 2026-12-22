@@ -115,6 +115,17 @@ test("独立数据库和本机只读端点，重启重新探测、保存与清�
     await expect(result).toContainText("1700000001000");
     await expect(page.locator(".connection .badge")).toHaveText("已保存");
     await expect(url).toHaveValue(root);
+    await expect(button("保存并检查")).toHaveCount(0);
+    await url.press("Enter");
+    await expect(result).toContainText("仅测试");
+    expect(calls).toBe(3);
+    await name.fill("临时改名");
+    await expect(button("保存并检查")).toBeEnabled();
+    await expect(
+      page.locator(".connection .description").first(),
+    ).toContainText("仍使用原连接");
+    await name.fill("课程实验");
+    await expect(button("保存并检查")).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("settings.png") });
     await button("切换外观模式").click();
     await button("English").click();
@@ -128,7 +139,7 @@ test("独立数据库和本机只读端点，重启重新探测、保存与清�
     await expect(url).toHaveValue(root);
     await expect(result).toContainText("HTTP 403");
     await expect(result).not.toContainText("1700000001000");
-    expect(calls).toBe(3);
+    expect(calls).toBe(4);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: info.outputPath("denied.png") });
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
@@ -139,6 +150,10 @@ test("独立数据库和本机只读端点，重启重新探测、保存与清�
         await page.evaluate(() => document.body.scrollWidth <= innerWidth),
       ).toBeTruthy();
     }
+    await button("Clear connection").click();
+    await expect(button("Cancel")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(button("Clear connection")).toBeFocused();
     await button("Clear connection").click();
     await button("Cancel").click();
     await expect(name).toHaveValue("课程实验");
@@ -479,6 +494,14 @@ test("模拟两条运行记录，核对筛选、空结果、失效链接和停�
     await expect(detail.locator("h2")).toHaveText("第一项");
     await detail.getByRole("button", { name: "停止作业" }).click();
     await expect(detail).toContainText("确认停止关联应用");
+    await expect(
+      detail.getByRole("button", { name: "取消", exact: true }),
+    ).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(
+      detail.getByRole("button", { name: "停止作业" }),
+    ).toBeFocused();
+    await detail.getByRole("button", { name: "停止作业" }).click();
     await search.fill("application_123_0002");
     await expect(list.locator("button[aria-pressed=true]")).toContainText(
       "第二项",
@@ -796,10 +819,34 @@ test("HBase 检查与启用分开，按键回读不使用本机记录兜底", as
     await page.goto(base + "/?source=live#metrics");
     const button = (name: string) =>
       page.getByRole("button", { name, exact: true });
-    await page.getByLabel("网关地址").fill(gateway);
+    const gatewayInput = page.getByLabel("网关地址");
+    await expect(button("检查连接")).toBeDisabled();
+    await expect(page.locator(".hb-connect")).not.toContainText("待创建");
+    for (const invalid of [
+      "https://gateway.invalid/path",
+      "gateway.invalid",
+      "http://gateway.invalid:0",
+      "https://gateway.invalid?x=1",
+      "https://test@gateway.invalid",
+      "https://gateway.invalid#foo",
+    ]) {
+      await gatewayInput.fill(invalid);
+      await expect(button("检查连接")).toBeDisabled();
+    }
+    await gatewayInput.fill(gateway);
+    expect(writes).toEqual([]);
     await button("检查连接").click();
     await expect(page.getByText(probe.jobs)).toBeVisible();
+    await expect(page.locator(".hb-probe")).toContainText(
+      "确认启用后会创建缺少的专用表",
+    );
     expect(writes).toEqual(["check"]);
+    await gatewayInput.fill("https://other.invalid");
+    await expect(button("确认启用同步")).toHaveCount(0);
+    await gatewayInput.fill(gateway);
+    await gatewayInput.press("Enter");
+    await expect(page.locator(".hb-probe")).toBeVisible();
+    expect(writes).toEqual(["check", "check"]);
     await button("确认启用同步").click();
     await button("application_123_0001").click();
     await expect(page.locator(".hb-detail")).toContainText("与本地快照一致");
@@ -831,7 +878,7 @@ test("HBase 检查与启用分开，按键回读不使用本机记录兜底", as
     await button("按时间查询").click();
     expect(new URL(page.url()).searchParams.has("archive")).toBe(false);
     await expect(page.locator(".hb-filters")).toBeVisible();
-    expect(writes).toEqual(["check", "config", "pause", "resume"]);
+    expect(writes).toEqual(["check", "check", "config", "pause", "resume"]);
   } finally {
     await stop();
     await removeTestDir(folder, { recursive: true, force: true });
@@ -916,6 +963,10 @@ test("实验回放与分析按轮查询，资源缺口不插值，证据不全�
         });
       if (p.endsWith("/work/client")) return reply(binding);
       if (p.endsWith("/experiments")) return reply([exp]);
+      if (p.endsWith("/work/optimizations"))
+        return reply({ items: [], versions: [], activeExperiment: null });
+      if (p.endsWith("/work/hbase"))
+        return reply({ config: null, tickets: [], sources: [] });
       if (p.endsWith("/e/report")) {
         const stamp = (value: number) => ({ value, reason: "" });
         const pair = (value: number) => ({
@@ -1057,6 +1108,44 @@ test("实验回放与分析按轮查询，资源缺口不插值，证据不全�
     await page.getByRole("button", { name: "提交前等待" }).click();
     await expect(page.locator(".an-comparison")).toContainText("0.000 s");
     await expect(page.locator(".an-resources")).toContainText("没有采样记录");
+    await expect(page.locator(".an-resources a")).toHaveCount(0);
+    const toolbar = page.locator(".exp-toolbar");
+    const positions = () =>
+      toolbar.evaluate((root) =>
+        [
+          ...root.querySelectorAll(
+            ".glass-select,.exp-views button,.plan-actions button",
+          ),
+        ].map((b) => {
+          const r = b.getBoundingClientRect();
+          return [r.left, r.top + scrollY, r.width, r.height].map(Math.round);
+        }),
+      );
+    const reference = await positions();
+    await page.getByRole("button", { name: "自动优化", exact: true }).click();
+    await expect(page.locator(".optimizer")).toBeVisible();
+    expect(await positions()).toEqual(reference);
+    await page.getByRole("button", { name: "实验回放", exact: true }).click();
+    await expect(page.locator(".exp-metrics")).toBeVisible();
+    expect(await positions()).toEqual(reference);
+    await page.route("**/work/hbase", (r) =>
+      r.fulfill({
+        json: {
+          config: { cluster: binding.cluster },
+          sources: [{ id: "e", experiment: true }],
+          tickets: [{ id: "e", state: "VERIFIED" }],
+        },
+      }),
+    );
+    await page.getByRole("button", { name: "性能分析", exact: true }).click();
+    await expect(
+      page.getByRole("link", { name: "核对 HBase 指标" }),
+    ).toHaveAttribute("href", "?archive=e#metrics");
+    await page.getByRole("button", { name: "提交前等待", exact: true }).click();
+    await expect(page.locator(".an-jobs .choice-track")).toHaveAttribute(
+      "data-aligned",
+      "",
+    );
     await page.route("**/preferences", (route) =>
       route.fulfill({ json: route.request().postDataJSON() }),
     );

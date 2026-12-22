@@ -36,7 +36,7 @@ window.motion = (() => {
     const listeners = new AbortController();
     const listen = (target, name, fn) =>
       target.addEventListener(name, fn, { signal: listeners.signal });
-    let colors, fill, centers, targetWidth, goalX, first, last;
+    let colors, fill, centers, targetWidth, goalX, first, last, scale;
     const spring = () => ({ x: 0, v: 0 });
     const head = spring(),
       tail = spring(),
@@ -60,17 +60,18 @@ window.motion = (() => {
         track.clientWidth,
         last + buttons.at(-1).offsetWidth / 2 + buttons[0].offsetLeft,
       );
-      const scale = Math.min(devicePixelRatio, 2);
-      const bitmapWidth = Math.round(size * scale);
-      const bitmapHeight = Math.round(track.clientHeight * scale);
+      const ratio = Math.min(devicePixelRatio, 2);
+      const bitmapWidth = Math.round(size * ratio);
+      const bitmapHeight = Math.round(track.clientHeight * ratio);
       const resized =
-        lens.width !== bitmapWidth || lens.height !== bitmapHeight;
+        lens.width !== bitmapWidth || lens.height !== bitmapHeight || ratio !== scale;
       if (resized) {
+        scale = ratio;
         lens.width = bitmapWidth;
         lens.height = bitmapHeight;
-        lens.style.width = size + "px";
         ctx.setTransform(scale, 0, 0, scale, 0, 0);
       }
+      if (lens.style.width !== size + "px") lens.style.width = size + "px";
       const css = getComputedStyle(lens);
       const color = (key) => css.getPropertyValue("--" + key).trim();
       const nextColors = [
@@ -176,7 +177,9 @@ window.motion = (() => {
       );
       shape.arc(x, mid, a, Math.PI / 2, 1.5 * Math.PI);
       shape.closePath();
-      ctx.clearRect(0, 0, lens.width, lens.height);
+      // clearRect uses the scaled coordinate system. At browser zoom below
+      // 100%, bitmap dimensions alone leave the previous selection behind.
+      ctx.clearRect(0, 0, Math.ceil(lens.width / scale), Math.ceil(lens.height / scale));
       ctx.fillStyle = fill;
       ctx.fill(shape);
       const rim = ctx.createLinearGradient(

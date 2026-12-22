@@ -319,6 +319,58 @@ test("重选优化标签和刷新保留历史，切换实验不沿用旧编号",
   expect(errors).toEqual([]);
 });
 
+test("优化参数随实验保留，半填数值和手工预算不丢失，版本变更后不复用", async ({
+  page,
+}) => {
+  const { button, errors } = await setup(page);
+  const writes: string[] = [];
+  let versions: { limit: number; number: number; search: string }[] = [];
+  page.on("request", (req) => {
+    if (req.method() !== "GET") writes.push(req.method());
+  });
+  await page.route("**/work/optimizations?*", (r) =>
+    r.fulfill({ json: { items: [], activeExperiment: null, versions } }),
+  );
+  await page.goto(target + "#experiments");
+  const history = page.getByRole("combobox", { name: "实验历史" });
+  const budget = page.locator("input[name=maxRounds]");
+  const repeats = page.locator("input[name=repeats]");
+  const gain = page.locator("input[name=thresholdPercent]");
+  await budget.fill("5");
+  await repeats.fill("4");
+  await gain.clear();
+  await chooseOption(history, "exp2");
+  await expect(budget).toHaveValue("8");
+  await expect(gain).toHaveValue("5");
+  await budget.fill("3");
+  await chooseOption(history, "exp");
+  await expect(budget).toHaveValue("5");
+  await expect(gain).toHaveValue("");
+  await expect(repeats).toHaveValue("4");
+  await button("运行记录").click();
+  await button("性能实验").click();
+  await expect(gain).toHaveValue("");
+  await repeats.fill("5");
+  await expect(budget).toHaveValue("5");
+  await button("放弃参数草稿").click();
+  await button("继续编辑").click();
+  await expect(budget).toHaveValue("5");
+  await button("放弃参数草稿").click();
+  await button("确认放弃").click();
+  await expect(budget).toHaveValue("8");
+  await expect(repeats).toHaveValue("3");
+  await expect(gain).toHaveValue("5");
+  versions = [{ limit: 2, number: 1, search: "old" }];
+  await chooseOption(history, "exp2");
+  await expect(budget).toHaveValue("8");
+  await expect(page.locator(".optimizer [role=alert]")).toContainText(
+    "POLICY_CHANGED",
+  );
+  await expect(page.locator(".draft-note")).toHaveCount(0);
+  expect(writes).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test("重填每档重复次数、切换候选时保留手工预算，必填框清空不写入", async ({
   page,
 }) => {

@@ -1,3 +1,4 @@
+import { ChoiceTrack } from "./ChoiceTrack";
 import { GlassSelect } from "./GlassSelect";
 import { useState, useEffect, useRef } from "react";
 import { api, say as l } from "./work";
@@ -463,7 +464,7 @@ export function ResourceTrace({
             ...apps.map((id) => ({ value: id, label: id })),
           ]}
         />
-        <div>
+        <ChoiceTrack value={metric} label={l("资源指标", "Resource metric")}>
           {(["memoryMB", "vcores"] as const).map((m) => (
             <button
               key={m}
@@ -473,7 +474,7 @@ export function ResourceTrace({
               {m === "memoryMB" ? l("内存", "Memory") : "vCores"}
             </button>
           ))}
-        </div>
+        </ChoiceTrack>
         {zoomed && (
           <button className="more" onClick={() => view.zoom(null)}>
             {l("恢复全程", "Reset range")}

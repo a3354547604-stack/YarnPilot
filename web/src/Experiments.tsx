@@ -10,8 +10,17 @@ import {
   Plus,
   Star,
 } from "lucide-react";
-import { say as l, api, missingHive, problem, type Binding } from "./work";
-import { AddInput, type InputFile } from "./InputWriter";
+import {
+  say as l,
+  localStamp as stamp,
+  api,
+  missingHive,
+  problem,
+  type Binding,
+} from "./work";
+import { AddInput, formatLabel, type InputFile } from "./InputWriter";
+import { ExperimentArchiveLink } from "./HBasePanel";
+import { focusChoice } from "./ChoiceTrack";
 import { templates, templateIds, type Template } from "./templates";
 import { stateLabel } from "./LiveJobs";
 import {
@@ -31,7 +40,7 @@ import {
 } from "./ExperimentGroups";
 import { t } from "./locale";
 import { ExperimentAnalysis } from "./ExperimentAnalysis";
-import { Optimizer } from "./Optimizer";
+import { Optimizer, type OptimizationDrafts } from "./Optimizer";
 import "./experiments.css";
 
 type Choice = { template: Template; input: string };
@@ -108,17 +117,6 @@ export type Experiment = {
 const label = (key: Template) => t(templates[key].label);
 const duration = (ms: number | null) =>
   ms === null || ms < 0 ? "—" : (ms / 1000).toFixed(1) + l(" 秒", " s");
-const stamp = (value: string | number | null) =>
-  value
-    ? new Date(value).toLocaleString(l("zh-CN", "en-GB"), {
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hour12: false,
-      })
-    : "—";
 function source(template: Template, files: InputFile[]) {
   return files.filter((x) => x.kind === templates[template].input);
 }
@@ -307,33 +305,40 @@ function PlanEditor({
                       <span>
                         {i + 1}　{label(template)}
                       </span>
-                      <GlassSelect
-                        required
-                        aria-label={
-                          label(template) + l("输入版本", " input version")
-                        }
-                        value={present ? input : ""}
-                        disabled={!options.length}
-                        onChange={(value) => useInput(template, value)}
-                        placeholder={
-                          !options.length
-                            ? l("需要添加输入", "Input needed")
-                            : l("请选择有效版本", "Select an available version")
-                        }
-                        options={options.map((f) => ({
-                          value: f.id,
-                          label:
-                            f.name +
-                            " · v" +
-                            f.version +
-                            " · " +
-                            f.rows +
-                            " " +
-                            l("行", "rows") +
-                            " · " +
-                            f.sha.slice(0, 8),
-                        }))}
-                      />
+                      {options.length ? (
+                        <GlassSelect
+                          required
+                          aria-label={
+                            label(template) + l("输入版本", " input version")
+                          }
+                          value={present ? input : ""}
+                          onChange={(value) => useInput(template, value)}
+                          placeholder={l(
+                            "请选择有效版本",
+                            "Select an available version",
+                          )}
+                          options={options.map((f) => ({
+                            value: f.id,
+                            label:
+                              f.name +
+                              " · v" +
+                              f.version +
+                              " · " +
+                              f.rows +
+                              " " +
+                              l("行", "rows") +
+                              " · " +
+                              f.sha.slice(0, 8),
+                          }))}
+                        />
+                      ) : (
+                        <small className="exp-missing">
+                          {input
+                            ? l("原输入不可用", "Previous input unavailable")
+                            : l("待添加", "Input required")}{" "}
+                          · {formatLabel(templates[template].input)}
+                        </small>
+                      )}
                       <div>
                         <button
                           type="button"
@@ -742,14 +747,12 @@ function ExecutionProgress({ item }: { item: Experiment }) {
 function Report({
   item,
   binding,
-  observedCluster,
   blocked,
   busy,
   act,
 }: {
   item: Experiment;
   binding: Binding | null;
-  observedCluster: string | null;
   blocked: boolean;
   busy: boolean;
   act: (action: "stop" | "start") => void;
@@ -768,10 +771,9 @@ function Report({
     !!binding &&
     item.checked === binding.checked &&
     item.cluster === binding.cluster;
-  const cluster = observedCluster ?? binding?.cluster;
   return (
     <>
-      <div className="row">
+      <div className="row choice-summary">
         <h2>{item.spec.name}</h2>
         <span
           className={
@@ -798,9 +800,6 @@ function Report({
           {stamp(item.created)} · {l("队列 ", "Queue ")}
           {item.spec.queue}
         </span>
-        {cluster && item.cluster !== cluster && (
-          <strong>{l("来自其他集群", "Different cluster")}</strong>
-        )}
         <details className="work-location" open={ready}>
           <summary>{l("运行环境", "Run environment")}</summary>
           <code>
@@ -838,9 +837,14 @@ function Report({
               <>
                 <br />
                 {l(
-                  "确认后将向真实集群提交作业，每次使用独立输出目录。Hive 可能启动多个 YARN 应用。",
-                  "Confirmation submits real jobs, each with a separate output. Hive may launch multiple applications.",
+                  "确认后会向集群提交作业，每次使用独立的输出目录。",
+                  "Confirmation submits jobs to the cluster, each with a separate output directory.",
                 )}
+                {item.spec.tasks.some((task) => task.template === "daily") &&
+                  l(
+                    "Hive 可能启动多个 YARN 应用。",
+                    " Hive may launch multiple YARN applications.",
+                  )}
               </>
             )}
           </p>
@@ -922,10 +926,7 @@ function Report({
           binding.cluster === item.cluster &&
           item.ended &&
           item.rounds.some((r) => r.tasks.some((t) => t.apps.length > 0)) && (
-            <a className="more" href={"?archive=" + item.id + "#metrics"}>
-              {l("查看本次 HBase 指标", "View HBase metrics")}
-              <ArrowUpRight size={15} />
-            </a>
+            <ExperimentArchiveLink id={item.id} cluster={item.cluster} />
           )}
         {ready && binding && (
           <button
@@ -948,6 +949,7 @@ const query = () =>
   new URLSearchParams(location.search).get("experiment") ?? "";
 export function Experiments({
   binding,
+  optimizationDrafts,
   observedCluster,
   draft,
   onDraft,
@@ -955,6 +957,7 @@ export function Experiments({
   binding: Binding | null;
   observedCluster: string | null;
   draft?: ExperimentDraft;
+  optimizationDrafts: OptimizationDrafts;
   onDraft: (draft?: ExperimentDraft) => void;
 }) {
   const [history, setHistory] = useState<Experiment[]>();
@@ -975,6 +978,7 @@ export function Experiments({
   const [readingInputs, setReadingInputs] = useState(false);
   const revision = useRef(0);
   const item = history?.find((x) => x.id === id);
+  const cluster = observedCluster ?? binding?.cluster;
   const active = history?.find((x) => x.started && !x.ended);
   const searching = history?.find((x) => x.optimizing);
   useEffect(() => {
@@ -1114,11 +1118,11 @@ export function Experiments({
             options={history.map((x) => ({
               value: x.id,
               label:
-                stamp(x.created) +
-                " · " +
                 x.spec.name +
                 " · " +
-                stateLabel(x.state),
+                stateLabel(x.state) +
+                " · " +
+                stamp(x.created),
             }))}
           />
         ) : draft ? (
@@ -1130,19 +1134,26 @@ export function Experiments({
           <div
             className="analysis-switch exp-views"
             role="group"
+            onKeyDown={focusChoice}
             aria-label={l("实验视图", "Experiment view")}
           >
             <button
               aria-pressed={!analysis && !optimizing}
+              disabled={busy}
               onClick={() => choose(id, false)}
             >
               {l("实验回放", "Replay")}
             </button>
-            <button aria-pressed={analysis} onClick={() => choose(id, true)}>
+            <button
+              aria-pressed={analysis}
+              disabled={busy}
+              onClick={() => choose(id, true)}
+            >
               {l("性能分析", "Performance analysis")}
             </button>
             <button
               aria-pressed={optimizing}
+              disabled={busy}
               onClick={() => choose(id, false, true)}
             >
               {l("自动优化", "Optimize")}
@@ -1160,7 +1171,7 @@ export function Experiments({
           >
             {l("放弃草稿", "Discard draft")}
           </button>
-        ) : !binding || (optimizing && item?.ended) ? null : (
+        ) : !binding ? null : (
           <div className="plan-actions">
             {item && (
               <button
@@ -1185,6 +1196,13 @@ export function Experiments({
           </div>
         )}
       </div>
+      {!draft && item && cluster && item.cluster !== cluster && (
+        <p className="history-note">
+          {l("历史集群 ID ", "Recorded cluster ID ")}
+          <code>{item.cluster}</code>
+          {l("，与当前集群 ID 不同。", " differs from the current cluster ID.")}
+        </p>
+      )}
       {draft && discardKey === draft.key && (
         <div
           className="notice"
@@ -1215,6 +1233,7 @@ export function Experiments({
           </div>
         </div>
       )}
+      {error && !editor && <p role="alert">{error}</p>}
       {busy && (
         <p role="status">
           {readingInputs
@@ -1248,7 +1267,7 @@ export function Experiments({
           <ArrowUpRight size={15} />
         </button>
       )}
-      {readingInputs ? null : editor && binding ? (
+      {editor && binding ? (
         <PlanEditor
           editor={editor}
           change={({ spec, key, files }) => {
@@ -1269,6 +1288,7 @@ export function Experiments({
       ) : item?.ended && optimizing ? (
         <Optimizer
           key={item.id}
+          drafts={optimizationDrafts}
           experiment={item}
           binding={binding}
           blocked={!!active}
@@ -1284,7 +1304,6 @@ export function Experiments({
         />
       ) : item ? (
         <Report
-          observedCluster={observedCluster}
           key={item.id}
           item={item}
           binding={binding}
@@ -1316,7 +1335,7 @@ export function Experiments({
       ) : (
         <p>{l("读取实验中…", "Loading experiments…")}</p>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && editor && <p role="alert">{error}</p>}
     </section>
   );
 }

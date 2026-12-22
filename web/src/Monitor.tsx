@@ -31,6 +31,7 @@ import {
 import { t, statuses } from "./locale";
 import { say as l } from "./work";
 import { Trend } from "./Trend";
+import { CopyButton } from "./CopyButton";
 
 export type Detail =
   | { job: App }
@@ -99,6 +100,7 @@ function Listing({
   title,
   head,
   rows,
+  keys,
   extra,
   empty,
 }: {
@@ -106,6 +108,7 @@ function Listing({
   title: string;
   head: string[];
   rows: ReactNode[][];
+  keys: string[];
   extra?: ReactNode;
   empty?: ReactNode;
 }) {
@@ -129,7 +132,7 @@ function Listing({
             </thead>
             <tbody>
               {rows.map((r, i) => (
-                <tr key={i}>
+                <tr key={keys[i]}>
                   {r.map((c, j) => (
                     <td key={j} data-label={head[j]}>
                       {c}
@@ -276,6 +279,7 @@ export function Applications({
             ? t("No matching applications")
             : t("No YARN applications")
         }
+        keys={jobs.map((job) => job.id)}
         rows={jobs.map((job) => [
           <button
             className="app"
@@ -289,6 +293,7 @@ export function Applications({
               {job.type === "Hive" ? <Box size={16} /> : <Database size={15} />}
             </span>
             {appName(job)}
+            <ChevronRight size={15} aria-hidden="true" />
           </button>,
           <Status job={job} />,
           engine(job.type),
@@ -535,7 +540,7 @@ export function Nodes({ s, open }: Props) {
   return (
     <Listing
       kind="nodes"
-      title={t("Workers")}
+      title={t("Workers") + " · " + s.nodes.length}
       empty={t("No workers reported")}
       head={[
         t("Node"),
@@ -544,6 +549,7 @@ export function Nodes({ s, open }: Props) {
         t("Allocated vCores"),
         t("Health report"),
       ]}
+      keys={s.nodes.map((node) => node.name)}
       rows={s.nodes.map((node) => [
         <button
           className="app"
@@ -551,6 +557,7 @@ export function Nodes({ s, open }: Props) {
         >
           <Server size={16} />
           {node.name}
+          <ChevronRight size={15} aria-hidden="true" />
         </button>,
         <span
           className={"badge " + (node.state === "RUNNING" ? "green" : "amber")}
@@ -568,7 +575,7 @@ export function Queues({ s, open, go }: Props) {
   return (
     <Listing
       kind="queues"
-      title={t("Capacity and allocation")}
+      title={t("Capacity and allocation") + " · " + s.summary.queues.length}
       empty={t("No leaf queue data from this scheduler")}
       head={[
         t("Queue"),
@@ -579,6 +586,7 @@ export function Queues({ s, open, go }: Props) {
         t("Pending"),
         t("Applications"),
       ]}
+      keys={s.summary.queues.map((queue) => queue.name)}
       rows={s.summary.queues.map((queue) => [
         <button
           className="app"
@@ -703,8 +711,12 @@ export function DetailView({
       const a = detail.job;
       return (
         <>
-          <p>
+          <p className="run-identifier">
             <code>{a.id}</code>
+            <CopyButton
+              value={a.id}
+              label={l("复制应用 ID", "Copy application ID")}
+            />
           </p>
           {field(t("Status"), <Status job={a} />)}
           {field(t("Queue"), a.queue)}

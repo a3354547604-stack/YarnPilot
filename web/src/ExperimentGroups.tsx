@@ -1,3 +1,4 @@
+import { focusChoice } from "./ChoiceTrack";
 import { GlassSelect } from "./GlassSelect";
 import type { Experiment, Round, Spec } from "./Experiments";
 import { say as l } from "./work";
@@ -160,6 +161,7 @@ export function PairPicker({
   return (
     <div
       className="exp-pairs"
+      onKeyDown={focusChoice}
       role="group"
       aria-label={l("查看分组", "View pair")}
     >

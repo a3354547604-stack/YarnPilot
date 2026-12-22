@@ -25,6 +25,17 @@ export type Binding = {
 export function missingHive(binding: Binding, template: string) {
   return template === "daily" && !!binding.info && binding.info.hive !== "yes";
 }
+// One local clock for records, experiment rounds and optimizer trials.
+const clock = new Intl.DateTimeFormat("sv-SE", {
+  dateStyle: "short",
+  timeStyle: "medium",
+  hour12: false,
+});
+export function localStamp(value: string | number | null) {
+  if (value == null) return "—";
+  const date = new Date(value);
+  return Number.isFinite(date.valueOf()) ? clock.format(date) : "—";
+}
 export async function api<T>(
   path: string,
   method = "GET",
@@ -248,8 +259,12 @@ export function problem(error: unknown) {
       "The output path already exists. Verify the original job and keep its output before creating a new run.",
     ],
     IN_USE: [
-      "已关联运行的输入受保护。",
-      "Inputs referenced by runs are protected.",
+      "此版本已有作业引用，无法删除。需要更新内容时，可上传同名文件创建新版本。",
+      "A job references this version. To update the contents, upload a new version with the same file name.",
+    ],
+    INVALID_TEXT: [
+      "请选择包含有效内容的 UTF-8 文本文件，文件不能只有空白或包含空字符。",
+      "Select a UTF-8 text file with non-whitespace content and no null characters.",
     ],
     INVALID_INPUT: [
       "文件格式或内容不适用于此模板。",

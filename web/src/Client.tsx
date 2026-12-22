@@ -7,7 +7,14 @@ import {
   Terminal,
   Pencil,
 } from "lucide-react";
-import { api, problem, say as l, type Binding, type Target } from "./work";
+import {
+  api,
+  problem,
+  say as l,
+  localStamp,
+  type Binding,
+  type Target,
+} from "./work";
 import type { Check } from "./settings";
 
 function Capabilities({
@@ -121,8 +128,7 @@ function Capabilities({
       </dl>
       {!unavailable && (
         <small>
-          {l("客户端检查时间", "Client checked")} ·{" "}
-          {new Date(client.checked).toLocaleString()}
+          {l("客户端检查时间", "Client checked")} · {localStamp(client.checked)}
         </small>
       )}
       {!unavailable && !client.ready && (

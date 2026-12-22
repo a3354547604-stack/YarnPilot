@@ -71,7 +71,16 @@ test("队列运行数可下钻，再次搜索和查看作业后返回保留筛�
   await page.getByRole("button", { name: "搜索 YARN 应用" }).click();
   await expect(search).toHaveValue("yp-" + runId);
   await search.fill("词频");
+  await page.getByRole("button", { name: "作业模板", exact: true }).click();
+  await page.getByRole("button", { name: "YARN 应用", exact: true }).click();
+  await expect(search).toHaveValue("词频");
+  await expect(page.locator(".filters .glass-select").first()).toHaveText(
+    "production",
+  );
   await page.getByRole("button", { name: "词频汇总" }).click();
+  await expect(
+    page.getByRole("button", { name: "复制应用 ID", exact: true }),
+  ).toBeVisible();
   await expect(page.locator("dialog")).toContainText("yp-" + runId);
   await page.getByRole("link", { name: "查看作业运行记录" }).click();
   await expect(page).toHaveURL(entry + "?run=" + runId + "#runs");

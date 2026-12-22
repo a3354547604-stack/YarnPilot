@@ -1,6 +1,6 @@
 import { GlassSelect } from "./GlassSelect";
-import { useLayoutEffect, useRef, useState } from "react";
-import { Upload, X } from "lucide-react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import { FileText, FileUp, LoaderCircle, Upload, X } from "lucide-react";
 import {
   inputKinds,
   templates,
@@ -107,7 +107,12 @@ type WriterProps = {
   busy: boolean;
   perform: (task: () => Promise<void>) => Promise<void>;
   written: (saved: InputFile) => void | Promise<void>;
+  clearFeedback: () => void;
 };
+
+const maxBytes = 2 * 1024 * 1024;
+const validFilename = (name: string) =>
+  /^[\p{L}0-9_-][\p{L}0-9_. -]{0,79}$/u.test(name);
 
 export function InputWriter({
   binding,
@@ -115,6 +120,7 @@ export function InputWriter({
   busy,
   perform,
   written,
+  clearFeedback,
 }: WriterProps) {
   const picker = useRef<HTMLInputElement>(null);
   const mounted = useRef(true);
@@ -129,9 +135,45 @@ export function InputWriter({
     fixed ?? "orders",
   );
   const [file, setFile] = useState<File>();
+  const [name, setName] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const [multiple, setMultiple] = useState(false);
+  const [pending, setPending] = useState<"upload" | "generate">();
+  const hintId = useId();
+  const validSize = !!file && file.size > 0 && file.size <= maxBytes;
+  const validName = validFilename(name);
+  function chooseFile(files?: FileList | null) {
+    if (busy) return;
+    clearFeedback();
+    const next = files?.length === 1 ? files[0] : undefined;
+    setMultiple(!!files && files.length > 1);
+    setName(next?.name ?? "");
+    setFile(next);
+    if (picker.current) {
+      if (!next) picker.current.value = "";
+      else if (files && picker.current.files !== files)
+        picker.current.files = files;
+    }
+  }
+  async function write(kind: "upload" | "generate", task: () => Promise<void>) {
+    if (busy || pending) return;
+    setPending(kind);
+    try {
+      await perform(task);
+    } finally {
+      if (mounted.current) setPending(undefined);
+    }
+  }
   async function upload() {
-    if (!file || file.size === 0 || file.size > 2097152) return;
+    if (!file || !validName || !validSize) return;
     const bytes = new Uint8Array(await file.arrayBuffer());
+    try {
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      if (!text.trim() || text.includes("\0")) throw Error();
+    } catch {
+      throw Error("INVALID_TEXT");
+    }
+    if (!mounted.current) return;
     let content = "";
     for (let i = 0; i < bytes.length; i += 8192)
       content += String.fromCharCode(...bytes.subarray(i, i + 8192));
@@ -140,7 +182,7 @@ export function InputWriter({
       "POST",
       {
         kind,
-        name: file.name,
+        name,
         content: btoa(content),
       },
       binding,
@@ -148,6 +190,7 @@ export function InputWriter({
     if (!mounted.current) return;
     if (picker.current) picker.current.value = "";
     setFile(undefined);
+    setName("");
     await written(saved);
   }
   async function generate(form: FormData) {
@@ -170,37 +213,141 @@ export function InputWriter({
           <FilePicker
             label={l("数据格式", "Format")}
             kind={kind}
-            setKind={setKind}
+            setKind={(kind) => {
+              clearFeedback();
+              setKind(kind);
+            }}
           />
         )}
         <small>{formatHint(kind)}</small>
-        <label>
-          {l("本地文件（UTF-8，最大 2 MiB）", "UTF-8 file up to 2 MiB")}
-          <input
-            ref={picker}
-            type="file"
-            disabled={busy}
-            onChange={(e) => setFile(e.target.files?.[0])}
-          />
-        </label>
+        <div className="local-file">
+          <label
+            className="file-drop"
+            data-dragging={dragging}
+            data-disabled={busy}
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (!busy && e.dataTransfer.types.includes("Files")) {
+                e.dataTransfer.dropEffect = "copy";
+                setDragging(true);
+              }
+            }}
+            onDragLeave={(e) => {
+              if (
+                !(
+                  e.relatedTarget instanceof Node &&
+                  e.currentTarget.contains(e.relatedTarget)
+                )
+              )
+                setDragging(false);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              if (e.dataTransfer.files.length) chooseFile(e.dataTransfer.files);
+            }}
+          >
+            {file ? <FileText size={20} /> : <FileUp size={20} />}
+            <span>
+              <b>
+                {dragging
+                  ? l("松开以选择文件", "Drop to select")
+                  : (file?.name ??
+                    l("选择文件或拖到这里", "Choose a file or drop it here"))}
+              </b>
+              <small>
+                {file
+                  ? file.size.toLocaleString() +
+                    l(" 字节 · 点击更换", " bytes · Choose another")
+                  : l("UTF-8 文本，最大 2 MiB", "UTF-8 text, up to 2 MiB")}
+              </small>
+            </span>
+            <input
+              ref={picker}
+              type="file"
+              aria-label={l("选择本地文件", "Choose a local file")}
+              disabled={busy}
+              onChange={(e) => chooseFile(e.target.files)}
+            />
+          </label>
+          {file && (
+            <button
+              className="soft"
+              type="button"
+              aria-label={l("取消选择文件", "Clear selected file")}
+              onClick={() => {
+                chooseFile();
+                picker.current?.focus();
+              }}
+            >
+              <X size={16} />
+            </button>
+          )}
+        </div>
+        {multiple && (
+          <small role="alert">
+            {l(
+              "一次只能上传一个文件，请重新选择。",
+              "Choose just one file at a time.",
+            )}
+          </small>
+        )}
+        {file && !validSize && (
+          <small role="alert">
+            {l(
+              "请选择非空、大小不超过 2 MiB 的文件。",
+              "Choose a non-empty file up to 2 MiB.",
+            )}
+          </small>
+        )}
+        {file && validSize && (
+          <div className="upload-name choice-summary">
+            <label>
+              {l("HDFS 文件名", "HDFS file name")}
+              <input
+                value={name}
+                spellCheck={false}
+                autoComplete="off"
+                aria-invalid={!validName}
+                aria-describedby={hintId}
+                onChange={(e) => {
+                  clearFeedback();
+                  setName(e.target.value);
+                }}
+              />
+            </label>
+            <small id={hintId} role={validName ? undefined : "alert"}>
+              {validName
+                ? l(
+                    "同名文件会生成新版本，本地文件不受影响。",
+                    "A matching name creates a new version. Your local file stays unchanged.",
+                  )
+                : l(
+                    "限 1 至 80 个字符，可用文字、数字、下划线、短横线、点和空格。开头不能是点或空格。",
+                    "Use 1–80 letters, digits, underscores, hyphens, dots or spaces. Do not start with a dot or space.",
+                  )}
+            </small>
+          </div>
+        )}
       </div>
       <button
         type="button"
         className="primary"
-        disabled={busy || !file || file.size === 0 || file.size > 2097152}
-        onClick={() => perform(upload)}
+        disabled={busy || !validName || !validSize}
+        onClick={() => write("upload", upload)}
       >
-        <Upload size={16} />
-        {l("上传至 HDFS", "Upload to HDFS")}
+        {pending === "upload" ? (
+          <>
+            <LoaderCircle className="busy-icon" size={16} />
+            {l("正在写入 HDFS…", "Writing to HDFS…")}
+          </>
+        ) : (
+          <>
+            <Upload size={16} />
+            {l("上传至 HDFS", "Upload to HDFS")}
+          </>
+        )}
       </button>
-      {file && (!file.size || file.size > 2097152) && (
-        <p role="alert">
-          {l(
-            "请选择非空、大小不超过 2 MiB 的文件。",
-            "Choose a non-empty file up to 2 MiB.",
-          )}
-        </p>
-      )}
       {fixed !== "words" && (
         <details className="input-generator">
           <summary>{l("生成实验输入", "Generate experiment input")}</summary>
@@ -216,7 +363,7 @@ export function InputWriter({
               event.stopPropagation();
               if (busy) return;
               const data = new FormData(event.currentTarget);
-              void perform(() => generate(data));
+              void write("generate", () => generate(data));
             }}
           >
             {!fixed && (
@@ -254,7 +401,9 @@ export function InputWriter({
               </label>
             </div>
             <button type="submit" className="soft" disabled={busy}>
-              {l("生成并写入 HDFS", "Generate in HDFS")}
+              {pending === "generate"
+                ? l("正在生成并写入…", "Generating…")
+                : l("生成并写入 HDFS", "Generate in HDFS")}
             </button>
           </form>
         </details>
@@ -328,8 +477,8 @@ export function AddInput({
         busy={busy}
         perform={perform}
         written={written}
+        clearFeedback={() => fail("")}
       />
-      {busy && <p role="status">{l("正在写入 HDFS…", "Writing to HDFS…")}</p>}
       {error && <p role="alert">{error}</p>}
     </dialog>
   );

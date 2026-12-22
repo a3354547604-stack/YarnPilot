@@ -9,7 +9,13 @@ import {
   ShieldCheck,
   ArrowRight,
 } from "lucide-react";
-import { api, problem, say as l, type Binding } from "./work";
+import {
+  api,
+  problem,
+  say as l,
+  localStamp as stamp,
+  type Binding,
+} from "./work";
 import { roundId } from "./ExperimentGroups";
 import { templates, type Template } from "./templates";
 import { t } from "./locale";
@@ -41,14 +47,74 @@ type Ticket = {
   verifiedAt: number;
 };
 type Status = { config: Config | null; sources: Source[]; tickets: Ticket[] };
+
+export function ExperimentArchiveLink({
+  id,
+  cluster,
+}: {
+  id: string;
+  cluster: string;
+}) {
+  const [match, setMatch] = useState<{
+    id: string;
+    cluster: string;
+    verified: boolean;
+  }>();
+  useEffect(() => {
+    let gone = false;
+    void api<Status>("/hbase")
+      .then(({ config, sources, tickets }) => {
+        if (
+          gone ||
+          config?.cluster !== cluster ||
+          !sources.some((s) => s.id === id && s.experiment)
+        )
+          return;
+        setMatch({
+          id,
+          cluster,
+          verified: tickets.some((t) => t.id === id && t.state === "VERIFIED"),
+        });
+      })
+      .catch(() => {
+        if (!gone) setMatch(undefined);
+      });
+    return () => {
+      gone = true;
+    };
+  }, [id, cluster]);
+  if (match?.id !== id || match.cluster !== cluster) return null;
+  return (
+    <a
+      className="more"
+      href={"?archive=" + encodeURIComponent(id) + "#metrics"}
+    >
+      {match.verified
+        ? l("核对 HBase 指标", "Check HBase metrics")
+        : l("查看 HBase 同步状态", "View HBase sync status")}
+      <ArrowRight size={14} />
+    </a>
+  );
+}
 type Row = { key: string; version: number; cells: Record<string, string> };
 type Page = { rows: Row[]; truncated: boolean };
 type Detail = { row: Row; verification: "MATCH" | "MISMATCH" | "UNKNOWN" };
 
 const templateLabel = (id: string) =>
   Object.hasOwn(templates, id) ? t(templates[id as Template].label) : id;
-const stamp = (ms: number) =>
-  new Date(ms).toLocaleString(l("zh-CN", "en-GB"), { hour12: false });
+type SyncAction = "check" | "config" | "pause" | "resume" | "queue";
+
+// Give feedback before a network round trip. The server validates the URL again.
+function gatewayRoot(input: string) {
+  if (!/^https?:\/\/[^\s/?#@\\]+\/?$/i.test(input) || input.length > 512)
+    return false;
+  try {
+    const url = new URL(input);
+    return !!url.hostname && url.port !== "0" && !/:\/?$/.test(input);
+  } catch {
+    return false;
+  }
+}
 function dateInput(offset: number, anchor = Date.now()) {
   const d = new Date(anchor);
   d.setDate(d.getDate() + offset);
@@ -74,7 +140,8 @@ export function HBasePanel({ binding }: { binding: Binding }) {
   const [data, setData] = useState<Status>();
   const [issue, setIssue] = useState("");
   const [offline, setOffline] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<SyncAction>();
+  const busy = !!pending;
   const [input, setInput] = useState<string>();
   const [probe, setProbe] = useState<Probe>();
   const [selected, setSelected] = useState(
@@ -114,20 +181,27 @@ export function HBasePanel({ binding }: { binding: Binding }) {
   }, []);
   const config = data?.config;
   const url = input ?? config?.url ?? "";
+  const valid = gatewayRoot(url.trim());
   const all = data?.tickets ?? [];
   const done = all.filter((t) => t.state === "VERIFIED");
   const sources = data?.sources ?? [];
   const source = sources.find((s) => s.id === selected);
   const ticket = all.find((t) => t.id === source?.id);
-  async function action(op: "check" | "config" | "pause" | "resume" | "queue") {
+  async function action(op: SyncAction) {
+    if (
+      busy ||
+      (op === "check" && !valid) ||
+      (op === "config" && (!valid || !probe))
+    )
+      return;
     setIssue("");
-    setBusy(true);
+    setPending(op);
     try {
       const result = await api<Probe>(
         "/hbase/" + op,
         op === "config" ? "PUT" : "POST",
         op === "config" || op === "check"
-          ? { url }
+          ? { url: url.trim() }
           : { scope: config?.scope, id: source?.id },
         binding,
       );
@@ -143,7 +217,7 @@ export function HBasePanel({ binding }: { binding: Binding }) {
       setIssue(problem(e));
       setProbe(undefined);
     } finally {
-      setBusy(false);
+      setPending(undefined);
     }
   }
   if (!data)
@@ -162,19 +236,31 @@ export function HBasePanel({ binding }: { binding: Binding }) {
       </section>
     );
   const setup = (
-    <div>
+    <form
+      className="hb-connect"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        void action("check");
+      }}
+    >
       <p>
         {l(
-          "仅连接可信的 HBase 2.x REST 网关。检查不会建表。启用时补建下列专用表，自动同步此后完成的作业与实验，历史记录可单独补写。",
-          "Use a trusted HBase 2.x REST gateway. Check is read-only. Enabling creates missing tables and syncs future completions. Select older results manually.",
+          "启用后，YarnPilot 会将新完成的作业和实验指标写入 HBase，方便按时间或应用 ID 查询。历史记录可按需补写。",
+          "Sync metrics from newly completed jobs and experiments to HBase for lookup by time or application ID. You can sync older records separately.",
         )}
       </p>
       <div className="studio-controls vertical">
         <label>
           {l("网关地址", "Gateway URL")}
           <input
+            type="url"
+            autoComplete="off"
+            spellCheck={false}
             value={url}
-            placeholder="http://host:port"
+            aria-invalid={!!url.trim() && !valid}
+            aria-describedby="hb-url-note"
+            placeholder="https://hbase.example.org"
             disabled={busy}
             onChange={(e) => {
               setInput(e.target.value);
@@ -183,41 +269,65 @@ export function HBasePanel({ binding }: { binding: Binding }) {
             }}
           />
         </label>
+        <small
+          id="hb-url-note"
+          role={url.trim() && !valid ? "alert" : undefined}
+        >
+          {url.trim() && !valid
+            ? problem(Error("HB_URL"))
+            : l(
+                "填写可信的 HBase 2.x REST 网关根地址。检查连接只读取版本和表状态。",
+                "Use a trusted HBase 2.x REST gateway. Checking reads the version and table status only.",
+              )}
+        </small>
       </div>
       {probe && (
-        <p>
-          HBase {probe.version}
-          <br />
+        <div className="hb-probe choice-summary" role="status">
+          <strong>
+            HBase {probe.version} · {l("连接成功", "Connected")}
+          </strong>
           {[probe.jobs, probe.samples].map((name, i) => (
-            <span key={name}>
-              <code>{name}</code> ·{" "}
+            <div className="row" key={name}>
+              <code>{name}</code>
               {(i ? probe.samplesReady : probe.jobsReady)
                 ? l("就绪", "Ready")
                 : l("待创建", "Missing")}
-              <br />
-            </span>
+            </div>
           ))}
-        </p>
+          {(!probe.jobsReady || !probe.samplesReady) && (
+            <small>
+              {l(
+                "确认启用后会创建缺少的专用表。",
+                "Enabling sync creates the missing tables.",
+              )}
+            </small>
+          )}
+        </div>
       )}
       <div className="hb-actions">
         <button
-          className="soft"
-          disabled={!url || busy}
-          onClick={() => action("check")}
+          type="submit"
+          className={probe ? "soft" : "primary"}
+          disabled={!valid || busy}
         >
-          {l("检查连接", "Check connection")}
+          {pending === "check"
+            ? l("正在检查…", "Checking…")
+            : l("检查连接", "Check connection")}
         </button>
         {probe && (
           <button
+            type="button"
             className="primary"
             disabled={busy}
             onClick={() => action("config")}
           >
-            {l("确认启用同步", "Enable sync")}
+            {pending === "config"
+              ? l("正在启用…", "Enabling…")
+              : l("确认启用同步", "Enable sync")}
           </button>
         )}
       </div>
-    </div>
+    </form>
   );
   return (
     <div className={"live-work hb" + (config ? " studio-grid" : " hb-setup")}>
@@ -293,8 +403,10 @@ export function HBasePanel({ binding }: { binding: Binding }) {
               <button
                 className="more"
                 aria-expanded={edit}
+                disabled={busy}
                 onClick={() => {
                   setEdit(!edit);
+                  setIssue("");
                   setProbe(undefined);
                   setInput(undefined);
                 }}

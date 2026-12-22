@@ -23,12 +23,77 @@
 .live-work .file-preview pre {
   max-height: 345px;
 }
+.live-work .studio .input-expected {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin-block: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.input-expected b {
+  color: var(--ink);
+  font-weight: 560;
+}
 .live-work .notice {
   margin-top: 16px;
 }
-.live-work .studio-controls input[type="file"] {
+.input-writer .local-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.input-writer .local-file > button {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+.input-writer .file-drop {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 68px;
+  padding: 11px 14px;
+  border-radius: 16px;
+  background: var(--track);
+  color: var(--key);
+  cursor: pointer;
+}
+.file-drop span {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.file-drop b { font-weight: 570; }
+.file-drop > :not(input) { pointer-events: none; }
+.file-drop[data-disabled="true"] { opacity: .65; cursor: default; }
+.file-drop[data-disabled="false"]:hover,
+.file-drop[data-dragging="true"], .file-drop:focus-within {
+  background: var(--selected);
+  box-shadow: var(--glaze), var(--lift);
+}
+.file-drop:has(:focus-visible), .file-drop[data-dragging="true"] {
+  outline: 2px solid var(--key);
+  outline-offset: 2px;
+}
+.file-drop input[type="file"] {
+  position: absolute;
+  inset: 0;
+  height: 100%;
   width: 100%;
-  font-size: 12px;
+  opacity: 0;
+  cursor: inherit;
+}
+.file-drop input::file-selector-button { cursor: pointer; }
+.input-writer .upload-name { display: grid; gap: 7px; }
+@media (prefers-reduced-motion: no-preference) {
+  .file-drop { transition: background-color .2s, box-shadow .22s; }
+  .file-drop svg { transition: transform .28s var(--rest); }
+  .file-drop[data-dragging="true"] svg { transform: translateY(-3px); }
 }
 .live-work code {
   font:
@@ -101,6 +166,84 @@
 .live-work .studio-list button {
   min-width: 0;
 }
+.live-work .input-progress {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 42px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  color: var(--sub);
+  background: var(--track);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.live-work .version-total {
+  font-weight: 450;
+}
+.live-work .input-retry p {
+  margin: 0 0 10px;
+}
+.live-work .studio-count {
+  font-size: 13px;
+  width: auto;
+  min-width: 30px;
+  padding-inline: 9px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.live-work .studio-count, .run-summary, .run-list, .job-stats, .run-source {
+  font-variant-numeric: tabular-nums;
+}
+.live-work .run-filename {
+  display: flex;
+  gap: 4px;
+  white-space: nowrap;
+}
+.run-filename span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.run-list code {
+  font-size: .93em;
+}
+.run-identifier {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 10px;
+}
+.copy-value {
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 11px;
+  color: var(--key);
+  background: var(--track);
+}
+.copy-value:hover, .copy-value:focus-visible {
+  background: var(--selected);
+}
+.copy-value [role="status"]:not(:empty) {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  translate: -50% 0;
+  bottom: calc(100% + 4px);
+  font-size: 12px;
+  color: var(--ink);
+  box-shadow: var(--glaze), var(--lift);
+  border-radius: 12px;
+  background: var(--paper);
+  padding: 6px 10px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.live-work .run-source > span { white-space: nowrap; }
+.live-work .run-source :is(a, code), .run-identifier code { min-width: 0; }
+.live-work .run-source code, .run-identifier code { user-select: all; }
 @media (max-width: 500px) {
   .live-work .work-fields .field {
     display: flex;
@@ -137,7 +280,8 @@
 .live-work .directory .file-actions {
   gap: 4px;
 }
-.live-work .file-actions code {
+.live-work .file-actions code,
+.live-work .directory code {
   max-width: 100%;
   overflow-wrap: anywhere;
 }

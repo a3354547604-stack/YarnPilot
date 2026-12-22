@@ -152,7 +152,7 @@ body:has(#inspector:not([hidden])) #tune {
 .failure-filter { gap: 5px; padding: 7px 12px; font-size: 12px; border-radius: 19px; }
 .failure-filter[aria-pressed="true"] { color: #fff; background: #a43818; }
 .studio-count { vertical-align: middle; font-size: 13px; }
-.studio .input-heading label { font-size: 13px; font-weight: 550; }
+.studio .input-heading > span { font-size: 13px; font-weight: 550; }
 .live-work .studio-controls:has(.input-heading) { gap: 6px; }
 .work-location code { display: block; margin-top: 10px; }
 .studio-controls input::file-selector-button {
@@ -216,6 +216,34 @@ body:has(#inspector:not([hidden])) #tune {
   background: transparent;
   box-shadow: none;
 }
+.choice-track {
+  position: relative;
+  isolation: isolate;
+}
+.choice-track[data-aligned]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 auto auto 0;
+  width: var(--pick-w);
+  height: var(--pick-h);
+  transform: translate(var(--pick-x), var(--pick-y));
+  background: color-mix(in srgb, var(--paper) 84%, transparent);
+  border-radius: 13px;
+  box-shadow: var(--glaze), 0 2px 6px #183b5626;
+}
+.experiments .choice-track[data-aligned] button[aria-pressed="true"] {
+  background: transparent;
+  color: var(--key);
+  box-shadow: none;
+}
+.experiments .history-note {
+  color: var(--sub);
+  font-size: 13px;
+  margin: -4px 0 16px;
+  overflow-wrap: anywhere;
+}
+.experiments .history-note code { color: var(--ink); }
 .an-title { justify-content: start; gap: 8px 14px; }
 .an-title small { font: 500 11px Mono, monospace; }
 .an-title .an-source { margin-left: auto; }
@@ -333,7 +361,20 @@ body:has(#inspector:not([hidden])) #tune {
 @keyframes settle-bar {
   from { transform: scaleX(0); }
 }
+@keyframes settle-choice {
+  from { opacity: .28; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes busy-spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: no-preference) {
+  .busy-icon { animation: busy-spin 1.05s linear infinite; }
+  .choice-track[data-aligned]::before {
+    transition: transform 310ms var(--rest), width 240ms var(--rest), height 240ms var(--rest);
+  }
+  #workspace .choice-summary, .tide .experiments :is(.analysis, .optimizer),
+  .view-content .input-retry, .copy-value [role="status"]:not(:empty) {
+    animation: settle-choice 230ms var(--rest) backwards;
+  }
   :where(body:not(.tide)) :not([data-page="settings"]) > .view-content:not([data-enter=""]) { animation: enter-page .22s var(--rest); }
   :where(body:not(.tide)) .view-content :is(.metrics > .metric, .studio-grid > .panel) > :not(.cover),
   :where(body:not(.tide)) .view-content :is(.analysis, .exp-toolbar, .exp-timeline, .listing > .row, .job-stats),
