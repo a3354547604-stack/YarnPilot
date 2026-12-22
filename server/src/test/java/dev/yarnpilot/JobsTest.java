@@ -268,6 +268,7 @@ class JobsTest {
         }
         verifyNoInteractions(client);
         when(client.execute(eq(target),anyString(),eq(55))).thenReturn("OK");
+        when(client.transfer(eq(target),anyString(),eq(180),any(),isNull())).thenReturn("1234");
         var saved=data.upload(file,binding.checked().toString());
         assertEquals(saved,data.get(binding,saved.id()));
         assertTrue(data.remove(saved.id(),saved.id(),binding.checked().toString()).deleted());

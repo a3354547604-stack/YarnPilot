@@ -13,6 +13,7 @@ final class WorkSpace {
     record Binding(Target target, String profile, String url, String cluster, String fs, String actor,
                    Instant checked, Map<String,String> info, boolean ready) {
         String scope() { return url+"|"+cluster+"|"+fs+"|"+target.root(); }
+        String storage() { return profile+"|"+fs+"|"+target.root()+"|"+actor; }
         String begin() { return PilotClient.preamble(target,cluster); }
     }
     private final WorkStore store;

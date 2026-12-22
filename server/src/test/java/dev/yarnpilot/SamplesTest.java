@@ -45,8 +45,9 @@ class SamplesTest {
 
     @Test void workspaceAllowsOnlyPublishedDirectories() {
         assertNull(Datasets.relative(""));
+        assertEquals("outputs/订单 A",Datasets.relative("outputs/订单 A"));
         assertEquals("runs/abc/output",Datasets.relative("runs/abc/output"));
-        for (var path : List.of("..", "/user","inputs/..","inputs/xx;pwd","inputs//a","inputs/a b",".incoming-x")) {
+        for (var path : List.of("..", "/user","inputs/..","inputs/xx;pwd","inputs//a","inputs/ a",".temp/uploads",".incoming-x")) {
             assertThrows(WorkError.class,()->Datasets.relative(path));
         }
     }

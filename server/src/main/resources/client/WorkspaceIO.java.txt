@@ -15,21 +15,6 @@ public class WorkspaceIO {
         }
     }
 
-    static byte[] read(FileSystem fs, Path path, String expected) throws Exception {
-        FileStatus st = fs.getFileStatus(path);
-        check(st.isFile() && st.getLen() <= MAX, "TOO_LARGE");
-        byte[] data = new byte[(int)st.getLen()];
-        try (DataInputStream stream = fs.open(path)) {
-            stream.readFully(data);
-            check(stream.read() == -1, "INPUT_CHANGED");
-        }
-        StringBuilder hash = new StringBuilder();
-        for (byte b : MessageDigest.getInstance("SHA-256").digest(data))
-            hash.append(String.format("%02x", b));
-        check(expected.contentEquals(hash), "INPUT_CHANGED");
-        return data;
-    }
-
     // Check the ResourceManager actually selected by Hadoop's own configuration as well.
     static void verifyCluster(YarnConfiguration conf) throws Exception {
         String endpoint = org.apache.hadoop.yarn.webapp.util.WebAppUtils.getRMWebAppURLWithScheme(conf);
@@ -57,83 +42,186 @@ public class WorkspaceIO {
             check(UserGroupInformation.getCurrentUser().getShortUserName().equals(actor), "BAD_USER");
             Path base = new Path(root);
             check(fs.getFileStatus(base).isDirectory(), "BAD_ROOT");
-            if (op.equals("browse")) {
-                Path dir = base;
-                if (args.length == 5) {
-                    for (String part : args[4].split("/")) {
-                        check(part.matches("[a-zA-Z0-9_][a-zA-Z0-9_.-]*"),"BAD_ROOT");
-                        dir = new Path(dir,part);
-                        check(!fs.getFileLinkStatus(dir).isSymlink(),"BAD_ROOT");
-                    }
-                }
-                check(fs.getFileStatus(dir).isDirectory(), "BAD_ROOT");
-                for (FileStatus entry : fs.listStatus(dir)) {
-                    String name = entry.getPath().getName();
-                    if (!name.matches("[a-zA-Z0-9_][a-zA-Z0-9_.-]*") || entry.isSymlink()) continue;
-                    if (dir.equals(base) && !name.matches("inputs|runs")) continue;
-                    System.out.println(name + "\t" + entry.isDirectory() + "\t" + entry.getLen() +
-                        "\t" + entry.getPermission() + "\t" + entry.getModificationTime());
-                }
-                return;
-            }
-            Path input = new Path(base, "inputs");
-            if (op.equals("list")) {
-                if (fs.exists(input)) {
-                    for (FileStatus file : fs.listStatus(input)) {
-                        String id = file.getPath().getName();
-                        if (id.matches("[a-f0-9]{32}") && file.isDirectory()) System.out.println(id);
-                    }
-                }
-                return;
-            }
-            String id = args[4], expected = args[5];
-            check(id.matches("[a-f0-9]{32}"),"BAD_INPUT");
-            Path version = new Path(input, id);
-            Path file = new Path(version, "data");
-            if (fs.exists(input)) check(!fs.getFileLinkStatus(input).isSymlink(),"BAD_ROOT");
-            if (op.equals("put")) {
-                Path staged = new Path(base, ".incoming-" + id);
-                check(!fs.exists(staged) && !fs.exists(version), "VERSION_CONFLICT");
-                fs.mkdirs(input);
-                fs.mkdirs(staged);
-                try {
-                    Path temp = new Path(staged, "data");
-                    try (InputStream src = new FileInputStream(args[6]); OutputStream dest = fs.create(temp,false)) {
-                        org.apache.hadoop.io.IOUtils.copyBytes(src, dest, 8192, false);
-                    }
-                    read(fs,temp,expected);
-                    fs.setPermission(temp, new FsPermission((short)0440));
-                    check(fs.rename(staged,version), "PUBLISH_FAILED");
-                } finally {
-                    if (fs.exists(staged)) fs.delete(staged,true);
-                }
-                System.out.println("OK");
-            } else {
-                check(fs.exists(file), "INPUT_MISSING");
-                check(!fs.getFileLinkStatus(version).isSymlink() && !fs.getFileLinkStatus(file).isSymlink(),"BAD_ROOT");
-                byte[] bytes = read(fs,file,expected);
-                if (op.equals("preview")) {
-                    FileStatus status = fs.getFileStatus(file);
-                    BlockLocation[] blocks=fs.getFileBlockLocations(status,0,status.getLen());
-                    int min=Integer.MAX_VALUE;
-                    for(BlockLocation block : blocks) min=Math.min(min,block.getHosts().length);
-                    System.out.println(blocks.length+" "+status.getReplication()+" "+
-                        (blocks.length==0?-1:min)+" "+status.getPermission());
-                    System.out.println(Base64.getEncoder().encodeToString(Arrays.copyOf(bytes,Math.min(16385,bytes.length))));
-                }
-                if (op.equals("get")) System.out.println(Base64.getEncoder().encodeToString(bytes));
-                if (op.equals("delete")) {
-                    check(fs.listStatus(version).length == 1 && fs.delete(file,false), "DELETE_FAILED");
-                    fs.delete(version,false);
-                    System.out.println("OK");
-                }
-                if (op.equals("validate")) {
-                    check(args[6].matches("[a-f0-9]{32}"), "BAD_RUN");
-                    check(!fs.exists(new Path(base,"runs/"+args[6])), "OUTPUT_EXISTS");
-                    fs.access(base, org.apache.hadoop.fs.permission.FsAction.WRITE);
-                    System.out.println("OK");
-                }
-            }
+            new WorkspaceIO(fs,base,conf).execute(op,args);
         }
+    }
+
+    final FileSystem fs;
+    final Path base;
+    final FileContext context;
+    WorkspaceIO(FileSystem fs,Path base,YarnConfiguration conf) throws IOException {
+        this.fs=fs;
+        this.base=base;
+        this.context=FileContext.getFileContext(fs.getUri(),conf);
+    }
+
+    static String encode(String value) throws Exception {
+        return Base64.getEncoder().encodeToString(value.getBytes("UTF-8"));
+    }
+
+    Path path(String token) throws Exception {
+        String value=new String(Base64.getDecoder().decode(token),"UTF-8");
+        String[] parts=value.split("/",-1);
+        check(parts.length<=12 && parts[0].matches("inputs|outputs|runs|\\.temp"),"BAD_ROOT");
+        Path result=base;
+        for(String part:parts) {
+            check(part.length()<=255 && !part.isEmpty() && !part.equals(".") && !part.equals("..") &&
+                !part.equals(".snapshot") && !part.equals(".reserved") &&
+                !part.matches(".*[:\\\\\\p{Cntrl}].*") && part.indexOf('\n')<0 && part.indexOf('\r')<0, "BAD_ROOT");
+            result=new Path(result,part);
+            try { check(!fs.getFileLinkStatus(result).isSymlink(),"BAD_ROOT"); }
+            catch(FileNotFoundException missing) { /* leaf may not yet exist */ }
+        }
+        return result;
+    }
+    void mkdir(Path dir) throws Exception {
+        check(fs.mkdirs(dir,new FsPermission((short)0700)) && fs.getFileStatus(dir).isDirectory(),"BAD_ROOT");
+        check(!fs.getFileLinkStatus(dir).isSymlink(),"BAD_ROOT");
+    }
+    FileStatus file(Path p) throws Exception {
+        check(fs.exists(p),"INPUT_MISSING");
+        FileStatus st=fs.getFileLinkStatus(p);
+        check(st.isFile() && !st.isSymlink(),"BAD_ROOT");
+        if(fs instanceof org.apache.hadoop.hdfs.DistributedFileSystem)
+            check(((org.apache.hadoop.hdfs.DistributedFileSystem)fs).isFileClosed(p),"FILE_BUSY");
+        return st;
+    }
+    static String hash(InputStream src,OutputStream to) throws Exception {
+        MessageDigest md=MessageDigest.getInstance("SHA-256");
+        byte[] buf=new byte[65536];
+        int n;
+        while((n=src.read(buf))!=-1) {
+            md.update(buf,0,n);
+            if(to!=null) to.write(buf,0,n);
+        }
+        StringBuilder hex=new StringBuilder();
+        for(byte b:md.digest()) hex.append(String.format("%02x",b));
+        return hex.toString();
+    }
+    long verify(Path p,String sha) throws Exception {
+        FileStatus s=file(p);
+        try(InputStream from=fs.open(p)) {
+            check(hash(from,null).equals(sha),"INPUT_CHANGED");
+        }
+        FileStatus after=file(p);
+        check(s.getLen()==after.getLen() && s.getModificationTime()==after.getModificationTime(),"INPUT_CHANGED");
+        return after.getModificationTime();
+    }
+    void guard(Path source,String sha,String mtime) throws Exception {
+        long actual=verify(source,sha);
+        check(mtime.equals("0") || actual==Long.parseLong(mtime),"INPUT_CHANGED");
+    }
+    void list(Path dir) throws Exception {
+        if(!fs.exists(dir))return;
+        check(fs.getFileStatus(dir).isDirectory(),"BAD_ROOT");
+        RemoteIterator<FileStatus> it=fs.listStatusIterator(dir);
+        while(it.hasNext()){
+            FileStatus s=it.next();
+            String name=s.getPath().getName();
+            if(s.isSymlink() || name.equals(".temp") || name.equals(".snapshot"))continue;
+            if(dir.equals(base) && !name.matches("inputs|outputs|runs"))continue;
+            System.out.println(encode(name)+"\t"+s.isDirectory()+"\t"+s.getLen()+"\t"+s.getPermission()+"\t"+
+                s.getModificationTime()+"\t"+encode(s.getOwner()));
+        }
+    }
+    void preview(Path p) throws Exception {
+        FileStatus s=file(p);
+        BlockLocation[] blocks=fs.getFileBlockLocations(s,0,Math.min(s.getLen(),16385));
+        int min=Integer.MAX_VALUE;
+        for(BlockLocation block:blocks) min=Math.min(min,block.getHosts().length);
+        long count=(s.getLen()+s.getBlockSize()-1)/s.getBlockSize();
+        System.out.println(count+" "+s.getReplication()+" "+(s.getLen()==0?-1:
+            (count==blocks.length && min!=Integer.MAX_VALUE ? min : -1))+" "+s.getPermission()+" "+s.getModificationTime()+" "+
+            encode(s.getOwner())+" "+s.getLen());
+        byte[] bytes=new byte[(int)Math.min(s.getLen(),16385)];
+        try(DataInputStream from=fs.open(p)){from.readFully(bytes);}
+        System.out.println(Base64.getEncoder().encodeToString(bytes));
+    }
+    void execute(String op,String[] args) throws Exception {
+        if(op.equals("browse")){
+            list(args.length==4 ? base : path(args[4]));
+            return;
+        }
+        Path p=path(args[4]);
+        if(op.equals("preview")){preview(p);return;}
+        if(op.equals("download") || op.equals("get")){
+            FileStatus st=file(p);
+            if(op.equals("get"))check(st.getLen()<=MAX,"TOO_LARGE");
+            try(InputStream in=fs.open(p)){
+                OutputStream out=op.equals("get") ? Base64.getEncoder().wrap(System.out) : System.out;
+                org.apache.hadoop.io.IOUtils.copyBytes(in,out,65536,false);
+                out.close();
+            }
+            return;
+        }
+        if(op.equals("stat")){
+            if(!fs.exists(p)){System.out.println("MISSING");return;}
+            FileStatus st=file(p);
+            try(InputStream in=fs.open(p)){
+                System.out.println(hash(in,null)+" "+st.getModificationTime()+" "+st.getLen());
+            }
+            return;
+        }
+        String sha=args[5];
+        if(op.equals("validate")){
+            guard(p,sha,args[6]);
+            check(!fs.exists(path(args[7])),"OUTPUT_EXISTS");
+            fs.access(base,org.apache.hadoop.fs.permission.FsAction.WRITE);
+        } else if(op.equals("publish")){
+            Path stage=path(args[6]);
+            mkdir(stage.getParent());
+            mkdir(p.getParent());
+            check(!fs.exists(stage),"FILE_EXISTS");
+            try {
+                try(OutputStream stream=fs.create(stage,false)) {
+                    check(hash(System.in,stream).equals(sha),"INPUT_CHANGED");
+                }
+                verify(stage,sha);
+                fs.setPermission(stage,new FsPermission((short)0440));
+                boolean replace=!args[7].equals("-");
+                if(replace)guard(p,args[7],args[8]);
+                else check(!fs.exists(p),"FILE_EXISTS");
+                context.rename(stage,p,replace ? Options.Rename.OVERWRITE : Options.Rename.NONE);
+            } finally {
+                if(fs.exists(stage) && file(stage).isFile())fs.delete(stage,false);
+            }
+            System.out.println(file(p).getModificationTime());
+            return;
+        } else if(op.equals("rename")){
+            Path destination=path(args[7]);
+            check(!fs.exists(destination),"FILE_EXISTS");
+            guard(p,sha,args[6]);
+            context.rename(p,destination,Options.Rename.NONE);
+        } else if(op.equals("delete")){
+            guard(p,sha,args[6]);
+            check(fs.delete(p,false),"DELETE_FAILED");
+        } else if(op.equals("freeze")){
+            Path copy=path(args[7]);
+            check(!fs.exists(copy.getParent()),"FILE_EXISTS");
+            mkdir(copy.getParent());
+            file(p);
+            try(InputStream from=fs.open(p);OutputStream out=fs.create(copy,false)){
+                check(hash(from,out).equals(sha),"INPUT_CHANGED");
+            }
+            fs.setPermission(copy,new FsPermission((short)0440));
+            verify(copy,sha);
+            guard(p,sha,args[6]);
+        } else if(op.equals("audit")){
+            guard(p,sha,args[6]);
+            Path copy=path(args[7]);
+            verify(copy,sha);
+            check(fs.listStatus(copy.getParent()).length==1,"INPUT_CHANGED");
+        } else if(op.equals("release")){
+            // Never recursively remove a directory or delete unrecognised contents.
+            if(fs.exists(p)) {
+                verify(p,sha);
+                check(fs.delete(p,false),"DELETE_FAILED");
+            }
+            Path parent=p.getParent();
+            if(fs.exists(parent))check(fs.delete(parent,false),"DELETE_FAILED");
+            Path batch=parent.getParent();
+            if(fs.exists(batch) && fs.listStatus(batch).length==0) fs.delete(batch,false);
+        } else {check(false,"BAD_OPERATION");}
+        System.out.println("OK");
     }
 }

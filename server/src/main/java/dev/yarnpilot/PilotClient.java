@@ -74,13 +74,26 @@ final class PilotClient {
     }
 
     String execute(Target target, String script, int timeout) {
+        return transfer(target,script,timeout,null,null);
+    }
+
+    // Stream a bounded upload through the existing fixed bash launcher. A separate
+    // binary stdout channel keeps large downloads out of the JSON command buffer.
+    String transfer(Target target,String script,int timeout,Path upload,OutputStream download) {
         check(slots.tryAcquire(), "CLIENT_BUSY");
         Process p = null;
         try {
             p = new ProcessBuilder(command(target.validate())).start();
             Process child = p;
             try (var service = Executors.newVirtualThreadPerTaskExecutor()) {
-                var out = service.submit(() -> child.getInputStream().readNBytes(6_000_001));
+                var out = service.submit(() -> {
+                    try (var stream=child.getInputStream()) {
+                        if(download!=null){ stream.transferTo(download); return new byte[0]; }
+                        byte[] bytes=stream.readNBytes(6_000_001);
+                        stream.transferTo(OutputStream.nullOutputStream());
+                        return bytes;
+                    }
+                });
                 var err = service.submit(() -> {
                     try (var stream = child.getErrorStream()) {
                         var prefix = new String(stream.readNBytes(16384), UTF_8);
@@ -89,7 +102,16 @@ final class PilotClient {
                     }
                 });
                 var write = service.submit(() -> {
-                    try (var stdin = child.getOutputStream()) { stdin.write((script+"\n").getBytes(UTF_8)); }
+                    try (var stdin = child.getOutputStream()) {
+                        stdin.write((script+"\n").getBytes(UTF_8));
+                        if(upload!=null){
+                            try (var b64=Base64.getMimeEncoder(8192,new byte[]{10}).wrap(new FilterOutputStream(stdin) {
+                                @Override public void write(byte[] bytes,int off,int len)throws IOException{out.write(bytes,off,len);}
+                                @Override public void close() throws IOException {flush();}
+                            })) { Files.copy(upload,b64); }
+                            stdin.write("\nYP_END_PAYLOAD\n".getBytes(UTF_8));
+                        }
+                    }
                     return true;
                 });
                 try {

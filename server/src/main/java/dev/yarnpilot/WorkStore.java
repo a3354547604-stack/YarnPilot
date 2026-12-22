@@ -121,14 +121,23 @@ final class WorkStore {
         }
     }
 
+    record Entry(String kind,String id,Object value) {}
     synchronized void save(String kind, String id, Object value) {
+        commit(new Entry(kind,id,value));
+    }
+
+    synchronized void commit(Entry... entries) {
         try (var c = DriverManager.getConnection(db); var s = c.prepareStatement("""
                 INSERT INTO records VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data
                 """)) {
-            s.setString(1, kind);
-            s.setString(2, id);
-            s.setString(3, json.writeValueAsString(value));
-            s.executeUpdate();
+            c.setAutoCommit(false);
+            for(var entry:entries){
+                s.setString(1,entry.kind());
+                s.setString(2,entry.id());
+                s.setString(3,json.writeValueAsString(entry.value()));
+                s.executeUpdate();
+            }
+            c.commit();
         } catch (IOException | SQLException ex) {
             throw new WorkError("WORK_STORAGE");
         }
