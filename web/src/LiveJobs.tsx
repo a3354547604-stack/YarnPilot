@@ -244,7 +244,9 @@ export function LiveSetup({
   const item = templates[draft.template];
   const unavailable = !!binding && missingHive(binding, draft.template);
   const compatible = files.filter(
-    (d) => (d.kind === item.input || !!d.meta && d.id===draft.input) && !(d.size > jobLimit),
+    (d) =>
+      (d.kind === item.input || (!!d.meta && d.id === draft.input)) &&
+      !(d.size > jobLimit),
   );
   const loaded = !loadingInputs && !inputError;
   const file =
@@ -1041,6 +1043,7 @@ export function LiveRuns({
           key={run.plan.id}
           run={run}
           cluster={observedCluster ?? binding?.cluster ?? null}
+          binding={binding}
           readOnly={!binding}
           runs={runs}
           work={work}
@@ -1124,6 +1127,7 @@ function RunDiagnosis({ run }: { run: Run }) {
 }
 
 function RunDetails({
+  binding,
   cluster,
   readOnly,
   run,
@@ -1133,7 +1137,7 @@ function RunDetails({
   onCompare,
   error,
   reload,
-}: Omit<Actions, "binding"> & {
+}: Actions & {
   cluster: string | null;
   readOnly: boolean;
   run: Run;
@@ -1156,6 +1160,18 @@ function RunDetails({
     );
   }
   const { plan } = run;
+  const root = binding?.target.root;
+  const directory =
+    root && plan.output?.startsWith(root + "/")
+      ? plan.output.slice(root.length + 1)
+      : "";
+  const canBrowse =
+    binding &&
+    plan.binding.profile === binding.profile &&
+    plan.binding.fs === binding.fs &&
+    plan.binding.actor === binding.actor &&
+    plan.binding.target.root === root &&
+    /^(outputs|runs)(\/[a-zA-Z0-9_-]+)+$/.test(directory);
   const oldCluster = !!cluster && plan.binding.cluster !== cluster;
   type FileCheck = {
     state: string;
@@ -1401,6 +1417,20 @@ function RunDetails({
         </div>
       </div>
       {(stopError || error) && <p role="alert">{stopError || error}</p>}
+      {canBrowse && run.ended && (
+        <button
+          className="more"
+          onClick={() => {
+            work.data.go(directory);
+            work.data.setQuery("");
+            work.data.pick("");
+            go("data");
+          }}
+        >
+          {l("查看输出目录", "Browse output directory")}{" "}
+          <ArrowRight size={15} />
+        </button>
+      )}
       <RunDiagnosis run={run} />
       <details>
         <summary>

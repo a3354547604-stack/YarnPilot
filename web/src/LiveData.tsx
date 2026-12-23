@@ -32,6 +32,8 @@ import {
   type Binding,
 } from "./work";
 import "./live-work.css";
+import { StorageInventory } from "./StorageInventory";
+import { ChartPie } from "lucide-react";
 import {
   AddInput,
   jobLimit,
@@ -168,6 +170,7 @@ export function LiveData({
     field: "name" | "size" | "modified";
     dir: number;
   }>({ field: "modified", dir: -1 });
+  const [inventory, setInventory] = useState(false);
   const [files, setFiles] = useState<InputFile[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, fail] = useState("");
@@ -316,7 +319,7 @@ export function LiveData({
         ask(undefined);
     }
     function escape(e: KeyboardEvent) {
-      if (e.key === "Escape" && !saving && !adding) {
+      if (e.key === "Escape" && !saving && !adding && !inventory) {
         if (action) reset();
         else if (compact) closeDetail();
       }
@@ -327,7 +330,7 @@ export function LiveData({
       document.removeEventListener("pointerdown", close);
       document.removeEventListener("keydown", escape);
     };
-  }, [action, adding, saving, compact]);
+  }, [action, adding, saving, compact, inventory]);
   function saved(d: InputFile, previous?: InputFile) {
     reset();
     if (!previous && !matchesQuery(d)) setQuery("");
@@ -434,7 +437,12 @@ export function LiveData({
     ["runs", l("旧版输出", "Past outputs")],
   ];
   return (
+    <>
+    {inventory && <StorageInventory
+      binding={binding} openRun={openRun} back={() => setInventory(false)}
+      browse={(dir) => {setInventory(false);visit(dir);}} />}
     <section
+      style={inventory ? {display:"none"}:undefined}
       className="panel studio live-work file-hub"
       data-compact={compact && !!current}
       data-glass=".57"
@@ -445,6 +453,9 @@ export function LiveData({
           {l("HDFS 文件", "HDFS files")}
         </h2>
         <div className="fh-tools">
+          <button className="soft storage-entry" disabled={busy || adding} onClick={()=>{reset(); setInventory(true)}}>
+            <ChartPie size={16}/>{l("存储盘点","Storage")}
+          </button>
           <button
             className="soft"
             aria-label={l("刷新文件", "Refresh files")}
@@ -1040,5 +1051,6 @@ export function LiveData({
         </div>
       </div>
     </section>
+    </>
   );
 }

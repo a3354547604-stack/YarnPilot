@@ -270,6 +270,10 @@ export function problem(error: unknown) {
       "SSH 连接失败，请检查地址、端口和密钥。",
       "Check SSH host, port and key.",
     ],
+    CLIENT_BUSY: [
+      "客户端正在处理其他请求，请稍后重试。",
+      "Client busy. Try again shortly.",
+    ],
     SOURCE_CHANGED: [
       "连接或客户端已变化。请刷新页面，核对工作目录后重试。",
       "The connection or client changed. Reload and check the workspace before retrying.",
