@@ -1,5 +1,11 @@
 # 06 API 接口文档
 
+## v0.5.1-alpha.15 · 并发与核对
+
+- `GET /api/v1/work/experiments/{id}/capacity` 验证当前配置与计划绑定一致后读取队列。queueMB、requestMB、slots 均可空。按队列上限除以单个 AM 取整申请值向下取整，未扣当前已用额度。混合 Hive 或缺少参数不猜测。inputs[] 包含 template、rows、skipped、units（词数或有效记录数）、cents（订单金额，分）。此请求不启动作业。
+- 详情 rounds[].peakLaunchedJobs 为按应用区间计算的作业峰值，缺测为 null。基准 base.amLimitMB 从已记录的容量信息派生。samples 中 amBlocked 只记录当次明确的 AM 限制。详见[数据库](05-数据库设计.md)。
+- report.checks 的 inputs 是与冻结输入一致并成功运行的核对数，outputs 是其中也与预期输出匹配的数量。amBlockedRounds 是有明确 AM 受限样本的零基轮次，显示时从 1 起算。原 validation 仍兼容，输出数不能单独决定比较或推荐。HTML、JSON、CSV 增加相应事实项，不导出原始调度诊断。
+
 ## v0.5.1-alpha.14 · 实验和优化响应增量
 
 沿用 `/api/v1/work` 的实验详情、报告及优化详情。无新提交参数。`environment.requested` 为本次请求时刻，历史可空。`environment.rounds[]` 按零基索引记录检查状态。等待中批次尚未结束，当前检查的 `admitted` 为空，不应当成已提交作业。

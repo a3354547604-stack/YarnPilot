@@ -80,7 +80,7 @@ export function Cursor({ view }: { view: WindowRange }) {
     />
   );
 }
-function useSamples(item: Experiment, pair: number) {
+export function useSamples(item: Experiment, pair: number, enabled = true) {
   const [data, setData] = useState<History[]>();
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -107,13 +107,14 @@ function useSamples(item: Experiment, pair: number) {
         if (running && !disposed) timer = window.setTimeout(refresh, 2000);
       }
     }
-    void refresh();
+    if (enabled && item.started) void refresh();
     return () => {
       disposed = true;
       clearTimeout(timer);
     };
-  }, [item.id, pair, running, attempt]);
-  return { data, error, retry: () => setAttempt((a) => a + 1) };
+  }, [item.id, pair, running, attempt, enabled]);
+  const current = enabled && data?.[0]?.experiment === item.id && data[0].round === pair * 2;
+  return { data: current ? data : undefined, error, retry: () => setAttempt((a) => a + 1) };
 }
 
 function Plot({
@@ -386,6 +387,7 @@ function Evidence({
 }
 
 export function ResourceTrace({
+  samples,
   item,
   pair,
   rounds,
@@ -397,8 +399,9 @@ export function ResourceTrace({
   rounds: Round[];
   view: WindowRange;
   zoomed: boolean;
+  samples: ReturnType<typeof useSamples>;
 }) {
-  const { data, error, retry } = useSamples(item, pair);
+  const { data, error, retry } = samples;
   const [scope, setScope] = useState("cluster");
   const [metric, setMetric] = useState<Metric>("memoryMB");
   if (!data)

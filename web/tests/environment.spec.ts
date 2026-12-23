@@ -16,7 +16,7 @@ for (const [grade, id, theme, count] of [
     const panel = page.locator(".env-status");
     await panel.locator("summary").click();
     await expect(panel.locator(".env-round")).toHaveCount(count);
-    await expect(panel).toContainText(grade === "COMPARABLE" ? "可比较" : "集群提交数量与本轮应用数不符");
+    await expect(panel).toContainText(grade === "COMPARABLE" ? "各轮起点与运行检查通过" : "集群提交数量与本轮应用数不符");
     await page.locator(".rep-open").click();
     for (const format of ["JSON", "CSV", "HTML"]) {
       const download = page.waitForEvent("download");

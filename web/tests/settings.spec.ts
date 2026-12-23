@@ -1226,6 +1226,36 @@ test("实验回放与分析按轮查询，资源缺口不插值，证据不全�
     await page.getByRole("button", { name: /返回实验/ }).click();
     await expect(page).toHaveURL(/experiment=e#experiments$/);
     await expect(page.locator("a.exp-bar").first()).toBeVisible();
+
+    // Inspecting a previous pair must not switch live job status to historical data.
+    const live = {
+      ...exp, state: "RUNNING", ended: null, spec: { ...exp.spec, repeats: 2, budget: 8 },
+      rounds: [...exp.rounds, ...exp.rounds.map((r,i) => ({
+        ...r, start: r.start + 40000, end: i ? null : r.end + 40000,
+        tasks: r.tasks.map((t,j) => ({
+          ...t, runId: "live" + i + j, submitted: r.start + 40000,
+          ended: i ? null : t.ended + 40000, state: i ? "RUNNING" : t.state,
+        })),
+      }))],
+    };
+    starts.push(50000,70000);
+    await page.route("**/work/experiments", route => route.fulfill({json:[live]}));
+    let memory = 512;
+    await page.route("**/e/samples?round=3", route => route.fulfill({json:{
+      experiment: "e", round: 3, source: "live", periodMs: 2000, now: 72000,
+      points: [{id:"1", at:72000, received:72000, reason:"",
+        cluster: {memoryMB:memory,vcores:1}, queue: {memoryMB:memory,vcores:1},
+        runs: live.rounds[3].tasks.map((t,j) => ({runId:t.runId,apps:[{
+          state:j ? "ACCEPTED" : "RUNNING", memoryMB:j ? 0 : memory, vcores:j ? 0 : 1,
+        }]})),
+      }],
+    }}));
+    await page.reload();
+    await expect(page.locator(".exp-live")).toContainText("512 MB");
+    await page.locator(".exp-pairs button").first().click();
+    memory = 768;
+    await expect(page.locator(".exp-live")).toContainText("768 MB");
+    await expect(page.locator(".exp-pairs button").first()).toHaveAttribute("aria-pressed","true");
     expect(writes).toEqual([]);
   } finally {
     await stop();

@@ -1,3 +1,4 @@
+import { Facts } from "./ExperimentChecks";
 import { OverlapNote } from "./Experiments";
 import { EnvironmentStatus, envReason } from "./Environment";
 import { ChoiceTrack } from "./ChoiceTrack";
@@ -74,6 +75,7 @@ export type Report = {
   formula: string;
   source: string;
   missingMetrics: string[];
+  checks?: {inputs: number; outputs: number; amBlockedRounds: number[]};
   validation: {
     comparable: boolean;
     grade?: string;
@@ -103,6 +105,9 @@ function issue(key: string) {
     NOT_SUBMITTED: ["未提交", "Not submitted"],
     RUN_MISMATCH: ["运行关联异常", "Run mismatch"],
     INPUT_CHANGED: ["输入文件不符", "Input mismatch"],
+    INPUT_UNVERIFIED: ["无法核实输入", "Input not verified"],
+    INPUT_MISSING: ["输入文件缺失", "Input unavailable"],
+    COUNTER_MISMATCH: ["作业计数与输入不符", "Counter mismatch"],
     MISSING_APP: ["应用记录不足", "Missing application"],
     APP_MISMATCH: ["应用关联或终态异常", "Application mismatch"],
     OUTPUT_MISMATCH: ["输出与基准不符", "Output mismatch"],
@@ -592,6 +597,7 @@ export function ExperimentAnalysis({
         </small>
       </ReportTools>
       <EnvironmentStatus {...item} comparable={comparable} />
+      <Facts item={item} data={data} />
       <OverlapNote item={item} />
       {comparable && repeats > 1 && (
         <ChoiceTrack
@@ -639,9 +645,7 @@ export function ExperimentAnalysis({
       ) : (
         <section className="an-unavailable">
           <h3>
-            {data.validation.grade === "OBSERVATION" ? l("仅供观察", "Observation only") :
-              data.validation.grade === "INVALID" ? l("实验无效", "Invalid experiment") :
-              l("证据不足，暂不比较", "Insufficient evidence for comparison")}
+            {l("证据不足，暂不比较", "Insufficient evidence for comparison")}
           </h3>
           <p>{reasons.map(issue).join(" · ")}</p>
           <small>

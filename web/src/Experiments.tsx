@@ -1,4 +1,5 @@
 import { EnvironmentStatus, envReason, type Environment } from "./Environment";
+import { Preflight, LiveJobs, FinishNotice } from "./ExperimentChecks";
 import { GlassSelect } from "./GlassSelect";
 import { useEffect, useState, useRef } from "react";
 import {
@@ -27,7 +28,7 @@ import { stateLabel } from "./LiveJobs";
 import {
   Cursor,
   position,
-  ResourceTrace,
+  ResourceTrace, useSamples,
   type WindowRange,
 } from "./ResourceTrace";
 import {
@@ -76,6 +77,7 @@ type Task = {
 };
 export type Round = {
   launchOverlap?: boolean | null;
+  peakLaunchedJobs?: number | null;
   limit: number;
   start: number | null;
   end: number | null;
@@ -527,7 +529,7 @@ function Overview({ item }: { item: Experiment }) {
   );
 }
 
-function Timeline({ item, pair }: { item: Experiment; pair: number }) {
+function Timeline({ item, pair, samples }: { item: Experiment; pair: number; samples: ReturnType<typeof useSamples> }) {
   const rounds = item.rounds.slice(pair * 2, pair * 2 + 2);
   const [range, setRange] = useState<[number, number] | null>(null);
   const [cursor, move] = useState<number | null>(null);
@@ -654,6 +656,7 @@ function Timeline({ item, pair }: { item: Experiment; pair: number }) {
         </div>
       ))}
       <ResourceTrace
+        samples={samples}
         item={item}
         pair={pair}
         rounds={rounds}
@@ -720,7 +723,7 @@ function ExecutionProgress({ item }: { item: Experiment }) {
   const finished = item.rounds
     .flatMap((r) => r.tasks)
     .filter((x) => x.ended).length;
-  const active = current?.tasks.filter((x) => x.runId && !x.ended) ?? [];
+
   return (
     <div>
       <div className="row" role="status">
@@ -742,13 +745,6 @@ function ExecutionProgress({ item }: { item: Experiment }) {
         value={finished}
         max={planned(item.spec)}
       />
-      {!!active.length && (
-        <small>
-          {active
-            .map((x) => label(x.template) + " · " + stateLabel(x.state))
-            .join(" / ")}
-        </small>
-      )}
     </div>
   );
 }
@@ -772,6 +768,13 @@ function Report({
     item.rounds.findLastIndex((r) => r.start != null),
   );
   const pair = selected ?? (item.ended ? 0 : Math.floor(latest / 2));
+  const live = item.rounds.findIndex(r => r.tasks.some(t => t.runId && !t.ended));
+  const livePair = Math.floor(live / 2);
+  const pinned = live >= 0 && !item.ended && livePair !== pair;
+  // Keep the live status attached to the current round while inspecting an older pair.
+  const samples = useSamples(item, pair);
+  const background = useSamples(item, livePair, pinned);
+  const status = pinned ? background : samples;
   const ready = item.state === "READY";
   const late =
     item.state === "SUCCEEDED" && item.rounds.some((r) => r.onTime === false);
@@ -781,6 +784,7 @@ function Report({
     item.cluster === binding.cluster;
   return (
     <>
+      <FinishNotice item={item} samples={samples.data} />
       <div className="row choice-summary">
         <h2>{item.spec.name}</h2>
         <span
@@ -857,6 +861,7 @@ function Report({
             )}
           </p>
           <p>{l("每轮开始前自动等待集群空闲并连续检查资源。共享集群持续繁忙时会停止，不会中断其他作业。", "Each round waits for stable idle resources. A busy cluster times out without interrupting other jobs.")}</p>
+          {sameClient && <Preflight item={item} />}
           <Allowance spec={item.spec} />
           {binding && (!sameClient || blocked) && (
             <p role="alert">
@@ -908,6 +913,8 @@ function Report({
                 ))}
             </div>
           )}
+          {live >= 0 && !item.ended && <LiveJobs round={item.rounds[live]}
+            history={status.error ? undefined : status.data?.find(x => x.round === live)} />}
           <Allowance spec={item.spec} item={item} />
           {item.issue && item.issue !== "BUDGET_EXHAUSTED" && (
             <p role="alert">
@@ -927,7 +934,7 @@ function Report({
             </p>
           )}
           <PairPicker item={item} pair={pair} choose={setSelected} />
-          <Timeline key={pair} item={item} pair={pair} />
+          <Timeline key={pair} item={item} pair={pair} samples={samples} />
           <LoadTable item={item} />
         </>
       )}

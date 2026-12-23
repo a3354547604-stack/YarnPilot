@@ -1,5 +1,9 @@
 # WSL 2 中的 Hadoop 演示集群
 
+## 三个工作节点
+
+在仓库根目录的 WSL 终端运行 `LAB_WORKERS=3 bash lab/cluster.sh up`。新建默认仍为两个 worker，若已存在同前缀的 worker3，up、stop 会包含它并核对项目标签，保留容器及数据。已有集群的 up 不改变调度器比例。停服前核对其他用户和正在运行的作业。不要直接删除 DataNode。实际可调度容量、队列 AM 限制和物理资源应分别核实，同机三个容器共享物理内存和磁盘。见[三节点实测](../plans/v0.5.1/ACCEPTANCE.md)。
+
 在 WSL 终端进入仓库根目录，保持发行版和 Docker Engine 运行。实测已有本地镜像 `hadoop336:1.0`，含 Java 8、Hadoop 3.3.6、Bash、curl、nobody 用户，已设置 JAVA_HOME、HADOOP_HOME 和 Hadoop 命令路径，支持直接执行 sleep。仓库不含镜像。其他兼容镜像可通过 HADOOP_IMAGE 指定，未验证。
 
 ```bash

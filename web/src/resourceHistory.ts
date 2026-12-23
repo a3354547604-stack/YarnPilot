@@ -8,6 +8,7 @@ export type Allocation = {
 };
 type Usage = Allocation & { running: number | null; pending: number | null };
 export type AppPoint = Allocation & {
+  amBlocked?: boolean;
   id: string;
   state: string;
   started: number | null;

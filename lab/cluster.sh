@@ -10,6 +10,14 @@ hdfs_port=${HDFS_PORT:-19870}
 label="dev.yarnpilot.lab=$prefix"
 master=$prefix-master
 nodes=("$master" "$prefix-worker1" "$prefix-worker2")
+# Retain an existing third worker across restarts. Never remove a DataNode on scale-down.
+if [[ ${LAB_WORKERS:-2} != 2 && ${LAB_WORKERS:-2} != 3 ]]; then
+  echo "LAB_WORKERS must be 2 or 3" >&2; exit 2
+fi
+if [[ ${LAB_WORKERS:-2} == 3 ]] || docker container inspect "$prefix-worker3" >/dev/null 2>&1; then
+  nodes+=("$prefix-worker3")
+fi
+workers=$(( ${#nodes[@]} - 1 ))
 
 owned() {
   [[ $(docker inspect -f '{{index .Config.Labels "dev.yarnpilot.lab"}}' "$1") == "$prefix" ]] ||
@@ -55,7 +63,7 @@ done
 docker port "$master" 8088
 for attempt in {1..60}; do
   if docker exec "$master" curl -sf -H 'Accept: application/json' http://master:8088/ws/v1/cluster/metrics |
-        grep -Eq '"activeNodes"[ ]*:[ ]*2([,}])'; then
+        grep -Eq '"activeNodes"[ ]*:[ ]*'"$workers"'([,}])'; then
     docker exec "$master" hdfs dfsadmin -report | grep -E 'Live datanodes|Hostname'
     docker exec "$master" yarn node -list
     exit 0

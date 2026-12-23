@@ -56,15 +56,27 @@ final class Experiments {
                 String state, String issue, Long submitted, Long ended, List<App> apps) {}
     record Round(int limit, Long start, Long end, Long elapsedMs, Long criticalMs, List<Task> tasks,
                  ExperimentLoad load, Boolean onTime) {
-        @com.fasterxml.jackson.annotation.JsonProperty("launchOverlap")
-        Boolean launchOverlap(){
-            if(limit<2 || tasks.stream().anyMatch(t->t.ended==null || t.apps.isEmpty() ||
+        // Count jobs, not applications. A Hive job can have several intervals.
+        @com.fasterxml.jackson.annotation.JsonProperty("peakLaunchedJobs")
+        Integer peakLaunchedJobs(){
+            if(tasks.isEmpty() || tasks.stream().anyMatch(t->t.ended==null || t.apps.isEmpty() ||
                 t.apps.stream().anyMatch(a->a.launched()==null || a.launched()<a.started() ||
                     a.finished()<=a.launched())))return null;
-            for(int i=0;i<tasks.size();i++)for(int k=0;k<i;k++)
-                for(var a:tasks.get(i).apps)for(var b:tasks.get(k).apps)
-                    if(a.launched()<b.finished() && b.launched()<a.finished())return true;
-            return false;
+            var launches=new TreeSet<Long>();
+            for(var t:tasks)for(var app:t.apps)launches.add(app.launched());
+            int peak=0;
+            for(long at:launches){
+                int active=0;
+                for(var t:tasks)
+                    if(t.apps.stream().anyMatch(a->a.launched()<=at && at<a.finished()))active++;
+                peak=Math.max(peak,active);
+            }
+            return peak;
+        }
+        @com.fasterxml.jackson.annotation.JsonProperty("launchOverlap")
+        Boolean launchOverlap(){
+            var peak=peakLaunchedJobs();
+            return limit<2 || peak==null?null:peak>1;
         }
     }
     record Stats(Double elapsedMs,Double criticalMs) {}
@@ -178,6 +190,53 @@ final class Experiments {
 
     @GetMapping("/{id}")
     View detail(@PathVariable String id) { return view(owned(id)); }
+
+    record InputCheck(String template,int rows,int skipped,long units,long cents) {}
+    record Capacity(Long queueMB,Long requestMB,Long slots,List<InputCheck> inputs) {}
+
+    // Estimate queue-wide AM memory only. Hive may start different applications.
+    static Capacity estimate(Plan p,Long queueMB){
+        var inputs=java.util.stream.IntStream.range(0,p.slots.size()).mapToObj(i->{
+            var slot=p.slots.get(i);
+            var expected=slot.expected;
+            return new InputCheck(p.spec.tasks.get(i).template,slot.data.rows(),
+                expected.invalid(),expected.units(),expected.cents());
+        }).toList();
+        if(p.spec.tasks.stream().anyMatch(t->t.template.equals("daily")))
+            return new Capacity(queueMB,null,null,inputs);
+        var info=p.binding.info();
+        try {
+            long mb=Integer.parseInt(info.get("mrAM"));
+            long step=Integer.parseInt(info.get("allocationStep"));
+            if(mb>0 && step>0){
+                long request=((mb+step-1)/step)*step;
+                return new Capacity(queueMB,request,queueMB==null?null:queueMB/request,inputs);
+            }
+        } catch(NumberFormatException ignored){ /* A historical client may lack the hints. */ }
+        return new Capacity(queueMB,null,null,inputs);
+    }
+
+    @GetMapping("/{id}/capacity")
+    Capacity capacity(@PathVariable String id){
+        var p=owned(id);
+        sameClient(p);
+        var b=p.binding;
+        Long limit=null;
+        try {
+            limit=space.rm.timed(()->{
+                if(!b.cluster().equals(space.rm.id(b.url())))return null;
+                var root=space.rm.read(b.url(),"scheduler").at("/scheduler/schedulerInfo");
+                var queues=new ArrayList<com.fasterxml.jackson.databind.JsonNode>();
+                ResourceHistory.collect(root,p.spec.queue,"",queues,0);
+                if(queues.size()!=1 || !b.cluster().equals(space.rm.id(b.url())))return null;
+                var q=queues.getFirst();
+                if(!"RUNNING".equals(q.path("state").asText()))return null;
+                return Snapshot.count(q.path("AMResourceLimit"),"memory");
+            });
+        } catch(ResourceManager.Failure ignored){ /* advisory only */ }
+        sameClient(p);
+        return estimate(p,limit);
+    }
 
     @PostMapping("/{id}/start")
     @ResponseStatus(HttpStatus.ACCEPTED)

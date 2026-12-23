@@ -264,9 +264,10 @@ function detail(r: SafeReport, l: Translator, reference: boolean) {
  <p class="muted">${stamp(r.started)} — ${stamp(r.ended)} UTC　·　${r.state}　·　${l("已核对", "Verified")} ${r.validation.verified}/${r.validation.planned}</p>
  <p>${l("集群", "Cluster")} ${c.cluster}　/　${l("队列", "Queue")} ${c.queue}　·　A ×1　B ×${c.limit}　·　${c.repeats} ${l("组", c.repeats === 1 ? "pair" : "pairs")}　·　${l("提交上限", "Budget")} ${c.budget}　·　${l("时限", "Deadline")} ${c.deadlineSeconds == null ? "—" : c.deadlineSeconds + " s"}</p>
  </header>
+ ${r.validation.inputsMatched != null ? `<p>${l("输入核对通过","Inputs matched")} ${r.validation.inputsMatched}/${r.validation.planned} · ${l("输出与预期一致","Outputs matched")} ${r.validation.outputsMatched}/${r.validation.planned}</p>` : ""}
  ${summary(r, l)}
- ${table([l("轮次","Round"),l("独立集群 · 等待","Dedicated · Wait"),l("连续稳定 / 要求","Stable / Required"),l("运行中检查","Runtime checks"),l("启动后重叠","Post-launch overlap"),l("环境异常","Environment issue")],
- r.rounds.map(x=>[x.round,sec(x.environment?.waitMs ?? null),x.environment ? `${x.environment.stable} / ${x.environment.required}` : "—",x.environment?.runtimeChecks ?? "—",x.launchOverlap == null ? "—" : x.launchOverlap ? l("是","Yes") : l("否","No"),x.environment?.issue || "—"]))}
+ ${table([l("轮次","Round"),l("独立集群 · 等待","Dedicated · Wait"),l("连续稳定 / 要求","Stable / Required"),l("运行中检查","Runtime checks"),l("启动后重叠","Post-launch overlap"),l("作业峰值（按应用）","Peak launched jobs"),l("观察到 AM 限制","AM limit observed"),l("环境异常","Environment issue")],
+ r.rounds.map(x=>[x.round,sec(x.environment?.waitMs ?? null),x.environment ? `${x.environment.stable} / ${x.environment.required}` : "—",x.environment?.runtimeChecks ?? "—",x.launchOverlap == null ? "—" : x.launchOverlap ? l("是","Yes") : l("否","No"),x.peakLaunchedJobs ?? "—",x.amBlocked ? l("是","Yes") : "—",x.environment?.issue || "—"]))}
  <p class="note">${load}${l("结果只描述这次实验，不能据此确定最优并发数。", "These results describe this experiment only and do not determine an optimal concurrency level.")}</p>
  ${evidence(r, l)}
  </article>`;

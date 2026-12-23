@@ -22,7 +22,7 @@ final class ResourceHistory {
         }
     }
     record Application(String id,String state,Long started,Long finished,Long memoryMB,
-                       Long vcores,Long containers,String reason) {}
+                       Long vcores,Long containers,String reason,Boolean amBlocked) {}
     record RunSample(String runId,List<Application> apps,String reason) {}
     record Point(String id,long at,long received,Usage cluster,Usage queue,List<RunSample> runs,String reason) {}
     record History(String experiment,int round,String source,long now,int periodMs,boolean truncated,
@@ -144,7 +144,10 @@ final class ResourceHistory {
             var finish=time(a,"finishedTime");
             boolean terminal=Set.of("FINISHED","FAILED","KILLED").contains(state);
             String reason=terminal?"TERMINAL":(mb==null || cores==null || containers==null)?"PARTIAL":"";
-            apps.put(id,new Application(id,state,start,finish,mb,cores,containers,reason));
+            // Persist only a recognized condition, never raw scheduler diagnostics.
+            var diagnostic=a.path("diagnostics").asText("").toLowerCase(Locale.ROOT);
+            boolean blocked="ACCEPTED".equals(state) && diagnostic.contains("am resource limit exceeded");
+            apps.put(id,new Application(id,state,start,finish,mb,cores,containers,reason,blocked));
         }
         return new RunSample(run,List.copyOf(apps.values()),apps.isEmpty()?"NO_MATCH":"");
     }

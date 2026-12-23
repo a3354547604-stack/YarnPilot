@@ -19,7 +19,16 @@ class EnvironmentGuard {
                 Long.getLong("yarnpilot.environment.timeout-ms",60000));
         }
     }
-    record Base(String cluster,long nodes,long totalMB,long cores,String queue,String capacity) {}
+    record Base(String cluster,long nodes,long totalMB,long cores,String queue,String capacity) {
+        // Expose the captured partition limit without changing the persisted baseline key.
+        @com.fasterxml.jackson.annotation.JsonProperty(value="amLimitMB",access=com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+        Long amLimitMB(){
+            if(capacity==null)return null;
+            var parts=capacity.split("/",-1);
+            if(parts.length!=3 || !parts[2].matches("[0-9]{1,10}"))return null;
+            return Long.valueOf(parts[2]);
+        }
+    }
     record Sample(ExperimentLoad load,Base base,Long submitted,Long containers,Long availableMB,Long availableCores,
                   Long queueMB,Long queueCores,Long queueApps,String reason) {}
     record Stage(int index,Policy policy,Instant since,Instant last,int streak,String reason,

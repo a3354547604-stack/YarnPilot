@@ -35,9 +35,10 @@ final class ExperimentReport {
         }
     }
     record Summary(Pair total,Pair critical,Double speedup,Double reduction) {}
+    record Checks(int inputs,int outputs,List<Integer> amBlockedRounds) {}
     record Report(String experiment,String state,String source,String formula,Conditions conditions,
                   Validation validation,Summary summary,List<RoundResult> rounds,List<Job> perJob,
-                  Set<String> missingMetrics,List<Evidence> evidenceRefs,EnvironmentGuard.Book environment) {}
+                  Set<String> missingMetrics,List<Evidence> evidenceRefs,EnvironmentGuard.Book environment,Checks checks) {}
 
     private final Experiments experiments;
     private final Jobs jobs;
@@ -64,7 +65,8 @@ final class ExperimentReport {
         var all=new ArrayList<List<Observation>>();
         var applications=new HashSet<String>();
         var runIds=new HashSet<String>();
-        int verified=0;
+        int verified=0,inputs=0,outputs=0;
+        var blocked=new ArrayList<Integer>();
         if(Tuning.invalidInput(view.issue()))reasons.add(view.issue());
         if(!"SUCCEEDED".equals(view.state())) reasons.add(view.state());
         for(int i=0;i<view.rounds().size();i++){
@@ -74,7 +76,10 @@ final class ExperimentReport {
             if(total==null || total<=0 || round.criticalMs()==null)
                 reasons.add(total==null?reason:"INVALID_TIME");
             if(round.load()==null || !round.load().reason().isEmpty())missing.add("LOAD");
-            var resources=resources(history.history(id,i),round.start(),round.end());
+            var snapshots=history.history(id,i);
+            if(snapshots.points().stream().flatMap(pt->pt.runs().stream()).flatMap(r->r.apps().stream())
+                    .anyMatch(app->Boolean.TRUE.equals(app.amBlocked())))blocked.add(i);
+            var resources=resources(snapshots,round.start(),round.end());
             if(resources.points()==0)missing.add("NO_SAMPLES");
             if(resources.truncated())missing.add("TRUNCATED");
             if(resources.gaps()>0)missing.add("GAPS");
@@ -92,6 +97,12 @@ final class ExperimentReport {
                 var run=jobs.find(slot.id(i));
                 String ref="R"+(i+1)+"-J"+(j+1);
                 String issue=verify(plan,j,i,run,runIds,applications);
+                if(run!=null && "SUCCEEDED".equals(run.state()) && !Tuning.invalidInput(issue) &&
+                    !"RUN_MISMATCH".equals(issue) && !Tuning.invalidInput(view.issue())){
+                    inputs++;
+                    if(slot.expected().equals(run.plan().expected()) && !run.output().isEmpty()
+                            && slot.expected().lines().equals(run.output()))outputs++;
+                }
                 var timing=timing(r.start(),task.submitted(),task.ended());
                 if(timing.duration.value==null && issue.isEmpty())issue="INVALID_TIME";
                 if(issue.isEmpty())verified++;
@@ -128,7 +139,7 @@ final class ExperimentReport {
         var summary=new Summary(total,critical,valid?total.serial.value/total.parallel.value:null,
             valid?1.0-total.parallel.value/total.serial.value:null);
         return new Report(id,view.state(),"history","v1",conditions,
-            new Validation(valid,verified,planned,List.copyOf(reasons),grade,complete),summary,rounds,jobsSummary,missing,evidence,environment);
+            new Validation(valid,verified,planned,List.copyOf(reasons),grade,complete),summary,rounds,jobsSummary,missing,evidence,environment,new Checks(inputs,outputs,List.copyOf(blocked)));
     }
 
     private static String verify(Plan p,int j,int i,Jobs.Run run,Set<String> runs,Set<String> apps){

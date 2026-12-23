@@ -66,7 +66,7 @@ final class WorkSpace {
             if (split <= 0) return;
             String key=line.substring(0,split);
             if (Set.of("user","cluster","java","hadoop","fs","javac","jar","hive","yarn","hdfs","base64","nohup",
-                "sha256sum","home","readable","writable").contains(key)) info.put(key, line.substring(split+1));
+                "sha256sum","home","readable","writable","mrAM","allocationStep").contains(key)) info.put(key, line.substring(split+1));
         });
         String actor = info.get("user");
         check(actor != null && actor.matches("[a-zA-Z_][a-zA-Z0-9_-]{0,31}") &&

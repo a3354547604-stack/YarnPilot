@@ -1024,6 +1024,13 @@ class JobsTest {
         assertEquals(512L,rows.getLast().memoryMB());
         assertNull(rows.getLast().finished());
         assertEquals(123L,rows.getLast().started());
+        var entry=(com.fasterxml.jackson.databind.node.ObjectNode)array.get(1);
+        entry.put("state","ACCEPTED").put("diagnostics","Queue's AM resource limit exceeded. private-text");
+        var app=ResourceHistory.applications(data,token,binding).apps().getLast();
+        assertTrue(app.amBlocked());
+        assertFalse(json.writeValueAsString(app).contains("private-text"));
+        entry.put("diagnostics","awaiting scheduling");
+        assertFalse(ResourceHistory.applications(data,token,binding).apps().getLast().amBlocked());
     }
 
     @Test void experimentRejectsInvalidLimitsAndStaleBindings() {

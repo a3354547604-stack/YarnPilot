@@ -86,6 +86,8 @@ function project({ item, data }: RecordSource, cluster: string, queue: string) {
     return {
       round: roundLabel(i),
       limit: i % 2 ? number(spec.limit) : 1,
+      peakLaunchedJobs: number(item.rounds[i].peakLaunchedJobs ?? null),
+      amBlocked: data.checks?.amBlockedRounds?.includes(i) ? true : null,
       launchOverlap: typeof item.rounds[i].launchOverlap === "boolean" ? item.rounds[i].launchOverlap : null,
       startMs: timestamp(item.rounds[i].start),
       endMs: timestamp(item.rounds[i].end),
@@ -199,6 +201,8 @@ function project({ item, data }: RecordSource, cluster: string, queue: string) {
     },
     validation: {
       comparable: valid,
+      inputsMatched: number(data.checks?.inputs ?? null),
+      outputsMatched: number(data.checks?.outputs ?? null),
       grade: code(valid ? "COMPARABLE" : v.grade === "INVALID" ? "INVALID" : v.complete ? "OBSERVATION" : "INCOMPLETE"),
       verified: number(v.verified),
       planned: number(v.planned),
@@ -348,6 +352,10 @@ export function csv(bundle: Bundle) {
           source: "history",
           experiment_state: r.state,
           comparable: r.validation.comparable,
+          inputs_matched: r.validation.inputsMatched,
+          outputs_matched: r.validation.outputsMatched,
+          peak_launched_jobs: round.peakLaunchedJobs,
+          am_limit_observed: round.amBlocked ? "yes" : "",
           grade: r.validation.grade,
           launch_overlap: round.launchOverlap ?? "",
           policy: round.environment?.policy ?? "",

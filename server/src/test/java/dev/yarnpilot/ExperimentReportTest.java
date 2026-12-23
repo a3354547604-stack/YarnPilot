@@ -33,6 +33,49 @@ class ExperimentReportTest {
         when(space.profile()).thenReturn(new Settings.Profile("profile","local",url));
     }
 
+    private Task task(String name,Jobs.App... apps){
+        return new Task(name,"input",1,"digest",1,name,"SUCCEEDED","",1L,100L,List.of(apps));
+    }
+    @Test void countDistinctJobsAndExcludeTouchingIntervalsAndUnknownLaunches(){
+        var a=new Jobs.App("a","FINISHED","SUCCEEDED",1L,40L,100,10L);
+        var b=new Jobs.App("b","FINISHED","SUCCEEDED",2L,50L,100,20L);
+        var c=new Jobs.App("c","FINISHED","SUCCEEDED",2L,80L,100,50L);
+        var hive=task("daily",a,b);
+        var r=new Round(2,1L,100L,99L,99L,List.of(hive,task("sales",c)),null,null);
+        assertEquals(1,r.peakLaunchedJobs());
+        assertFalse(r.launchOverlap());
+        var concurrent=new Round(3,1L,100L,99L,99L,List.of(task("one",a),task("two",b),task("three",c)),null,null);
+        assertEquals(2,concurrent.peakLaunchedJobs());
+        assertTrue(concurrent.launchOverlap());
+        var missing=new Jobs.App("d","FINISHED","SUCCEEDED",2L,80L,100);
+        var incomplete=new Round(2,1L,100L,99L,99L,List.of(hive,task("sales",missing)),null,null);
+        assertNull(incomplete.peakLaunchedJobs());
+        assertNull(incomplete.launchOverlap());
+    }
+
+    @Test void capacityEstimatesOneAndThreeApplicationsWithoutAssumingDefaults() {
+        var hint=new WorkSpace.Binding(target,"profile",url,"1234","hdfs://nn:9000","pilot",now,
+            Map.of("mrAM","500","allocationStep","256"),true);
+        var spec=new Spec("test","default",List.of(new Choice("keywords","a"),new Choice("access","b")),"access",2);
+        var p=new Plan(id,spec,hint,List.of(),now);
+        assertEquals(512L,Experiments.estimate(p,768L).requestMB());
+        assertEquals(1L,Experiments.estimate(p,768L).slots());
+        assertEquals(3L,Experiments.estimate(p,1536L).slots());
+        assertNull(Experiments.estimate(p,null).slots());
+        assertNull(Experiments.estimate(new Plan(id,spec,binding,List.of(),now),768L).slots());
+        var hive=new Spec("test","default",List.of(new Choice("daily","a"),new Choice("sales","b")),"daily",2);
+        assertNull(Experiments.estimate(new Plan(id,hive,hint,List.of(),now),1536L).slots());
+    }
+
+    @Test void preflightReportsSkippedRowsAndOrderTotals() {
+        var expected=Samples.expected("orders","1,2026-01-01,A,100\n2,2026-01-01,A,-10\n3,2026-01-01,B,20").get("sales");
+        var data=new Datasets.Data("x",binding.scope(),"orders.csv","orders",1,
+            "a".repeat(64),9,3,null,"upload",Map.of("sales",expected),now,false);
+        var spec=new Spec("test","default",List.of(new Choice("sales","x")),"sales",1);
+        var p=new Plan(id,spec,binding,List.of(new Slot(data,expected,"a","b",List.of())),now);
+        assertEquals(new Experiments.InputCheck("sales",3,1,2,120),Experiments.estimate(p,null).inputs().getFirst());
+    }
+
     private ExperimentReport fixture(String state,String fault) {
         var choices=new ArrayList<Choice>();
         var slots=new ArrayList<Slot>();
@@ -104,6 +147,8 @@ class ExperimentReportTest {
         var r=api.report(id);
         assertTrue(r.validation().comparable());
         assertEquals(8,r.validation().verified());
+        assertEquals(8,r.checks().inputs());
+        assertEquals(8,r.checks().outputs());
         assertEquals(11000.5,r.summary().total().serial().value());
         assertEquals(9000.5,r.summary().total().parallel().value());
         assertEquals(11000.5/9000.5,r.summary().speedup());
@@ -130,6 +175,14 @@ class ExperimentReportTest {
         assertFalse(r.validation().comparable());
         assertTrue(r.validation().reasons().contains(fault));
         assertEquals(7,r.validation().verified());
+        if(fault.equals("OUTPUT_MISMATCH")){
+            assertEquals(8,r.checks().inputs());
+            assertEquals(7,r.checks().outputs());
+        }
+        if(fault.equals("INPUT_CHANGED")){
+            assertEquals(7,r.checks().inputs());
+            assertEquals(7,r.checks().outputs());
+        }
         assertNull(r.summary().speedup());
         assertNull(r.summary().critical().serial().value());
         assertNull(r.perJob().getFirst().duration().savedMs());

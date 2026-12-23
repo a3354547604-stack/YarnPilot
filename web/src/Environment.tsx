@@ -3,7 +3,7 @@ import { say as l } from "./work";
 type Sample = {
   load: { at: string; running: number | null; pending: number | null; allocatedMB: number | null;
     vcores: number | null; activeNodes: number | null };
-  base: { nodes: number; totalMB: number; cores: number; capacity: string } | null;
+  base: { nodes: number; totalMB: number; cores: number; capacity: string; amLimitMB?: number | null } | null;
   queueMB: number | null;
   queueCores: number | null;
   queueApps: number | null;
@@ -20,6 +20,7 @@ type Stage = {
   releaseMs: number | null;
   reason: string;
   interference: string;
+  sealed?: string | null;
   streak: number;
   checks: number;
   first: Sample;
@@ -69,9 +70,9 @@ export function EnvironmentStatus({ environment, started, ended, comparable, opt
   const title = waiting ? (reason ? envReason(reason) || l("正在重新读取集群状态", "Checking cluster status again")
       : l("正在确认资源稳定", "Checking resource stability"))
     : !ended ? l("本轮已通过起点检查", "Start checks passed")
-    : comparable === true ? l("可比较", "Comparable")
+    : comparable === true ? l("各轮起点与运行检查通过", "Start and runtime checks passed")
     : optimization && !reason ? l("环境检查记录", "Environment checks")
-    : l("不用于性能比较", "Excluded from comparison");
+    : l("逐轮环境记录", "Round observations");
   return <section className="env-status">
     <div className="row" role="status">
       <strong>{title}</strong>

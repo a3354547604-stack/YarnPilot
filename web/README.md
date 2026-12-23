@@ -1,4 +1,6 @@
-# YarnPilot Web · v0.5.1-alpha.14
+# YarnPilot Web · v0.5.1-alpha.15
+
+新验收用例 `npx playwright test concurrency.spec.ts --workers=1` 会真实提交，限独立本地实验环境。需要 YARNPILOT_LAB、YP_START_PAIR（已核对、未启动的两模板单组实验 ID）、YP_AM_MB（本次三节点场景为 768 或 1536）。前置条件见[验收](../plans/v0.5.1/ACCEPTANCE.md)。请勿对共享工作区设置该变量。
 
 实验起点和运行检查均来自服务端。真实浏览器回归需设置 `YARNPILOT_LAB` 为隔离实例本机地址，`YARNPILOT_ENV_ACCEPTED` 为默认采样的三组可比较实验 ID，`YARNPILOT_ENV_OBSERVED` 为单组外部提交干扰实验 ID。临界值用例再设置 `YARNPILOT_ENV_NEAR_MISS` 为该三组实验下复测降幅略低于 5% 的优化 ID。运行 `npx playwright test environment.spec.ts --workers=1`，仅读取记录并检查 HTML、CSV、JSON 下载。
 
