@@ -237,6 +237,25 @@ final class Experiments {
     // True requests a fresh observation immediately before admitting the round.
     private boolean advance(Plan plan, Batch batch, ExperimentLoad sample) {
         boolean stopping=batch.state.equals("STOPPING");
+        // Inspect every admitted round before finalizing. An earlier completed round must not
+        // make a draining batch appear idle while a later sibling is still running.
+        String invalid=Tuning.invalidInput(batch.issue)?batch.issue:"";
+        List<Run> admitted=new ArrayList<>();
+        for(int round=0;round<2*plan.spec.repeats;round++)for(var slot:plan.slots){
+            var run=jobs.find(slot.id(round));
+            if(run==null)continue;
+            admitted.add(run);
+            if(Jobs.invalidInput(run) && !"INPUT_CHANGED".equals(invalid))invalid=Jobs.inputIssue(run);
+        }
+        if(!invalid.isEmpty()){
+            boolean live=false;
+            for(var run:admitted){
+                if(run.ended()==null && jobs.stop(run.plan().id()).ended()==null)live=true;
+            }
+            if(!live)persist(batch.change("INCOMPLETE",invalid,true));
+            else if(!invalid.equals(batch.issue))persist(batch.change("DRAINING",invalid,false));
+            return false;
+        }
         int used=0;
         for (int round=0;round<2*plan.spec.repeats;round++) {
             boolean serial=round%2==0;
@@ -350,13 +369,17 @@ final class Experiments {
         var rounds=new ArrayList<Round>();
         for (int i=0;i<p.spec.repeats*2;i++) rounds.add(round(p,batch,i));
         long used=rounds.stream().flatMap(r->r.tasks.stream()).filter(t->t.runId!=null).count();
-        boolean valid=batch!=null && batch.state.equals("SUCCEEDED") &&
+        boolean invalid=batch!=null && (Tuning.invalidInput(batch.issue) ||
+            rounds.stream().flatMap(r->r.tasks.stream()).filter(t->t.runId!=null)
+                .anyMatch(t->Jobs.invalidInput(jobs.find(t.runId))));
+        boolean valid=batch!=null && !invalid && batch.state.equals("SUCCEEDED") &&
             rounds.stream().allMatch(r->r.elapsedMs!=null && r.elapsedMs>0);
         Stats a=valid ? stats(rounds,0) : null;
         Stats b=valid ? stats(rounds,1) : null;
         var target=p.binding.target();
         return new View(p.id,p.spec,p.created,batch==null?null:batch.started,batch==null?null:batch.ended,
-            batch==null?"READY":batch.state,batch==null?"":batch.issue,target.mode(),p.binding.actor(),
+            batch==null?"READY":invalid && batch.ended!=null?"INCOMPLETE":batch.state,
+            invalid && !Tuning.invalidInput(batch.issue)?"INPUT_CHANGED":batch==null?"":batch.issue,target.mode(),p.binding.actor(),
             p.binding.cluster(),target.root(),p.binding.checked(),rounds,
             valid?a.elapsedMs/b.elapsedMs:null,valid?1.0-b.elapsedMs/a.elapsedMs:null,
             used,a,b,ExperimentLoad.compare(rounds.stream().map(Round::load).toList()),optimizing);

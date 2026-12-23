@@ -1,7 +1,10 @@
 set -euo pipefail
 umask 077
 status() { echo "$1 $(date +%s%3N)" > next; mv next state; }
+verify_on_exit=no
 finish() {
+  # A failing Hadoop command or a killed application skips the normal post-check.
+  if [[ $verify_on_exit == yes ]]; then audit || true; fi
   if [[ $1 == 0 ]]; then status DONE
   elif [[ -f stop ]]; then status STOPPED
   else status FAILED; fi
@@ -14,13 +17,19 @@ input=$root/$copy
 destination=$root/$output
 read -ra audit_args <<< "$checks"
 audit() {
-  hadoop jar "$checker" WorkspaceIO "$root" "$fs" "$actor" "$checkMode" "${audit_args[@]}" || {
-    echo YP_INPUT_UNVERIFIED >&2
-    exit 4
-  }
+  if ! hadoop jar "$checker" WorkspaceIO "$root" "$fs" "$actor" "$checkMode" "${audit_args[@]}" 2>audit.log; then
+    cat audit.log >&2
+    if grep -Eq '^YP_ERROR (INPUT_CHANGED|INPUT_MISSING|BAD_ROOT|FILE_BUSY)$' audit.log; then
+      echo YP_INPUT_UNVERIFIED >&2
+    else
+      echo YP_AUDIT_UNAVAILABLE >&2
+    fi
+    return 4
+  fi
 }
 audit
 [[ ! -f stop ]] || exit 3
+verify_on_exit=yes
 status SUBMITTED
 if [[ "$template" == daily ]]; then
 export HADOOP_HEAPSIZE=512
@@ -41,5 +50,6 @@ else
   hadoop jar "$job" PilotJob "$template" "$input" "$destination" "$queue" "$run"
   hdfs dfs -cat "$destination/part-r-*" > result.tmp
 fi
+verify_on_exit=no
 audit
 mv result.tmp result

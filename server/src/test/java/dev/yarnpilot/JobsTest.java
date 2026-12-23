@@ -268,7 +268,7 @@ class JobsTest {
         }
         verifyNoInteractions(client);
         when(client.execute(eq(target),anyString(),eq(55))).thenReturn("OK");
-        when(client.transfer(eq(target),anyString(),eq(180),any(),isNull())).thenReturn("1234");
+        when(client.transfer(eq(target),anyString(),eq(180),any(),isNull())).thenReturn("1234 88");
         var saved=data.upload(file,binding.checked().toString());
         assertEquals(saved,data.get(binding,saved.id()));
         assertTrue(data.remove(saved.id(),saved.id(),binding.checked().toString()).deleted());
@@ -505,6 +505,58 @@ class JobsTest {
         jobs.reconcile(id);
         assertEquals("CLIENT_START_FAILED",jobs.find(id).issue());
         assertEquals("FAILED",jobs.find(id).state(),jobs.find(id).issue());
+    }
+
+    private List<String> brokenInputs(String trigger){
+        verifiedExperiment();
+        var plan=experimentService.owned(token);
+        var now=Instant.now();
+        var start=now.minusSeconds(trigger.equals("TOTAL_TIMEOUT")?700:trigger.equals("ROUND_TIMEOUT")?180:10);
+        var ids=List.of(Datasets.id(),Datasets.id(),Datasets.id());
+        var trial=new Tuning.Trial("SEARCH",2,ids,new ExperimentLoad(start,0L,0L,0L,0L,2L,""),start,
+                trigger.equals("HISTORY")?now:null,null,null,trigger.equals("HISTORY")?"ROUND_TIMEOUT":"");
+        store.save("optimization",searchId,new Optimizations.Search(searchId,draft(6),start,start,
+            trigger.equals("HISTORY")?now:null,trigger.equals("HISTORY")?"FINISHED":"RUNNING","",List.of(trial)));
+        var slot=plan.slots().getFirst();
+        var ref=new Jobs.Review(ids.getFirst(),new Jobs.Draft("test",plan.spec().tasks().getFirst().template(),
+            slot.data().id(),"default"),slot.data(),binding,"out",slot.expected(),null,"optimization-"+searchId);
+        store.save("run",ref.id(),new Jobs.Run(ref,"FAILED",false,start,now,List.of(),"",
+            trigger.equals("CANCELLED")?"INPUT_MISSING":"INPUT_CHANGED",List.of()));
+        reloadSearch();
+        return ids;
+    }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"ROUND_TIMEOUT","TOTAL_TIMEOUT","CANCELLED","HISTORY"})
+    void invalidInputDominatesConcurrentStopsAndReplay(String trigger){
+        var ids=brokenInputs(trigger);
+        if(trigger.equals("CANCELLED"))optimizer.stop(searchId);
+        optimizer.tick();
+        reloadSearch();
+        optimizer.tick();
+        var result=optimizer.detail(searchId);
+        assertEquals("FAILED",result.search().state());
+        assertEquals("INPUT_CHANGED",result.search().issue());
+        assertEquals(1,result.search().trials().size());
+        assertNull(jobs.find(ids.get(1)));
+        assertTrue(result.candidates().isEmpty());
+        assertNull(result.verdict());
+        assertThrows(WorkError.class,()->optimizer.change(searchId,new Optimizations.Change(0,null)));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"YP_INPUT_UNVERIFIED,INPUT_CHANGED","YP_AUDIT_UNAVAILABLE,INPUT_UNVERIFIED"})
+    void stoppedClientCannotHideAuditFailure(String marker,String expected) throws Exception {
+        var id=prepare("wordcount");
+        jobs.confirm(id);
+        var r=jobs.find(id);
+        store.save("run",id,r.update("STOPPING",List.of(),"","",List.of()).stop());
+        jobs=new Jobs(space,datasets,store);
+        response(id,0,"");
+        doReturn("STOPPED 123\n"+PilotClient.encode((marker+"\n").getBytes(UTF_8)))
+            .when(client).execute(eq(target),contains("read -r phase"),eq(18));
+        jobs.reconcile(id);
+        assertEquals("FAILED",jobs.find(id).state());
+        assertEquals(expected,jobs.find(id).issue());
     }
 
     @Test void expiredSearchNeverEnqueuesAfterRestart(){

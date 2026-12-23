@@ -55,7 +55,15 @@ final class Tuning {
     record Verdict(String reason,Integer winner,Double gain,Double retestGain) {}
     record Next(String phase,int limit) {}
 
+    static boolean invalidInput(String issue){
+        return "INPUT_CHANGED".equals(issue) || "INPUT_MISSING".equals(issue) || "INPUT_UNVERIFIED".equals(issue);
+    }
+    static boolean invalidInputs(List<Trial> trials){
+        return trials.stream().anyMatch(t->invalidInput(t.issue));
+    }
+
     static List<Candidate> table(Rules rules,List<Trial> trials){
+        if(invalidInputs(trials))return List.of();
         return rules.candidates.stream().map(limit->{
             var rows=trials.stream().filter(t->"SEARCH".equals(t.phase) && limit==t.limit && t.ended!=null).toList();
             String issue=rows.stream().map(t->t.exclusion(rules)).filter(reason->!reason.isEmpty())
@@ -76,6 +84,7 @@ final class Tuning {
 
     // Rotate the starting slot on each repetition. Reserve two independent verification rounds.
     static Next next(Rules r,List<Trial> trials){
+        if(invalidInputs(trials))return null;
         int index=trials.size();
         if(index<r.planned()-2)return new Next("SEARCH",r.at(index));
         var first=fastest(r,table(r,trials));
@@ -91,6 +100,7 @@ final class Tuning {
     }
 
     static Verdict verdict(Rules r,List<Trial> trials){
+        if(invalidInputs(trials))return new Verdict("INPUT_CHANGED",null,null,null);
         var table=table(r,trials);
         if(table.stream().anyMatch(c->c.count!=r.repeats))return new Verdict("INCOMPLETE",null,null,null);
         var best=fastest(r,table);

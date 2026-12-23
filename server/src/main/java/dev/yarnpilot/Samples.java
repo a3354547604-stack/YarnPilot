@@ -30,7 +30,14 @@ final class Samples {
         return output.toString().getBytes(UTF_8);
     }
 
-    // Computed independently of the remote jobs, on the exact bytes being published.
+    // Only the selected template participates in admission, never in file storage.
+    static Expected verified(String template,String text){
+        check(template!=null && FORMATS.containsKey(template),"BAD_FORMAT");
+        var result=aggregate(template,text);
+        check(!result.lines.isEmpty(),"INVALID_INPUT");
+        return result;
+    }
+
     static Map<String,Expected> expected(String kind, String input) {
         var results = new TreeMap<String,Expected>();
         FORMATS.forEach((job,format)->{

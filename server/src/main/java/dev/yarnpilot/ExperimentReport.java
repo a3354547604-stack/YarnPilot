@@ -61,6 +61,7 @@ final class ExperimentReport {
         var applications=new HashSet<String>();
         var runIds=new HashSet<String>();
         int verified=0;
+        if(Tuning.invalidInput(view.issue()))reasons.add(view.issue());
         if(!"SUCCEEDED".equals(view.state())) reasons.add(view.state());
         for(int i=0;i<view.rounds().size();i++){
             var round=view.rounds().get(i);
@@ -123,6 +124,7 @@ final class ExperimentReport {
 
     static String verifyRun(Plan p,int j,String expectedId,Jobs.Run run,Set<String> runs,Set<String> apps){
         if(run==null)return "NOT_SUBMITTED";
+        if(Jobs.invalidInput(run))return Jobs.inputIssue(run);
         var slot=p.slots().get(j);
         var choice=p.spec().tasks().get(j);
         var review=run.plan();

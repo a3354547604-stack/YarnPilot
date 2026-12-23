@@ -29,7 +29,8 @@ final class Jobs {
                String log,String issue,List<String> output) {
         Run update(String next, List<App> observed, String tail, String reason, List<String> rows) {
             boolean terminal=Set.of("SUCCEEDED","FAILED","CANCELLED").contains(next);
-            return new Run(plan,next,stopping,submitted,terminal?Instant.now():null,observed,tail,reason,rows);
+            return new Run(plan,next,stopping,submitted,terminal?Instant.now():null,observed,tail,
+                invalidInput(this)?inputIssue(this):reason,rows);
         }
         Run stop() {
             return new Run(plan,"STOPPING",true,submitted,null,apps,log,issue,output);
@@ -63,15 +64,15 @@ final class Jobs {
             draft.name.chars().noneMatch(Character::isISOControl),"BAD_NAME");
         check(draft.queue!=null && draft.queue.matches("[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}"),"BAD_QUEUE");
         Data data=datasets.get(b,draft.input);
-        check(draft.template!=null && data.kind().equals(Samples.FORMATS.get(draft.template)), "BAD_FORMAT");
+        check(draft.template!=null && Samples.FORMATS.containsKey(draft.template) &&
+            (data.meta()!=null || data.kind().equals(Samples.FORMATS.get(draft.template))), "BAD_FORMAT");
         if ("daily".equals(draft.template)) check("yes".equals(b.info().get("hive")),"NO_HIVE");
         check(data.size()<=Datasets.MAX,"UNVERIFIED_INPUT");
         String id=Datasets.id();
         String output=Datasets.output("jobs",draft.template,id,Instant.now());
         check("OK".equals(datasets.operation(b,"validate",data,output,null)),"INPUT_CHANGED");
-        Expected expected= data.expected()==null ?
-            Samples.expected(data.kind(),new String(datasets.read(b,data),UTF_8)).get(draft.template) :
-            data.expected().get(draft.template);
+        Expected expected=data.expected()==null?null:data.expected().get(draft.template);
+        if(expected==null)expected=Samples.verified(draft.template,new String(datasets.read(b,data),UTF_8));
         check(expected!=null && !expected.lines().isEmpty(),"INVALID_INPUT");
         return new Review(id,draft,data,b,b.target().root()+"/"+output,expected,Instant.now().plusSeconds(600),"run-"+id);
     }
@@ -106,6 +107,28 @@ final class Jobs {
                 }
             }
         }
+    }
+
+    private static String auditMarker(String tail){
+        if(tail==null || !tail.contains("YP_"))return "";
+        if(tail.contains("YP_INPUT_UNVERIFIED") && tail.lines().anyMatch("YP_INPUT_UNVERIFIED"::equals))
+            return "INPUT_CHANGED";
+        if(tail.contains("YP_AUDIT_UNAVAILABLE") && tail.lines().anyMatch("YP_AUDIT_UNAVAILABLE"::equals))
+            return "INPUT_UNVERIFIED";
+        return "";
+    }
+    static String inputIssue(Run r){
+        if(r==null)return "";
+        if(Tuning.invalidInput(r.issue))return "INPUT_UNVERIFIED".equals(r.issue)?r.issue:"INPUT_CHANGED";
+        return auditMarker(r.log);
+    }
+
+    static boolean invalidInput(Run r){return !inputIssue(r).isEmpty();}
+
+    // The job refresher can win the race with the batch controller after a restart.
+    private boolean invalidSibling(Review p){
+        if(p.protection==null || p.protection.startsWith("run-"))return false;
+        return runs.values().stream().anyMatch(r->p.protection.equals(r.plan.protection) && invalidInput(r));
     }
 
     Run find(String id) { return runs.get(id); }
@@ -223,7 +246,8 @@ final class Jobs {
             synchronized(this) {
                 if (runs.get(id)!=r) return;
                 // On restart this worker may run before the optimizer's timeout/stop reconciler.
-                if(store.activeSearch().filter(s->!s.canLaunch(id,Instant.now())).isPresent() ||
+                if(invalidSibling(p) || store.activeSearch().filter(s->!s.canLaunch(id,Instant.now()) ||
+                        s.trials().stream().flatMap(t->t.ids().stream()).map(this::find).anyMatch(Jobs::invalidInput)).isPresent() ||
                         store.haltedExperimentOwns(id)){
                     record(r.update("CANCELLED",List.of(),"","",List.of()));
                     return;
@@ -239,7 +263,7 @@ final class Jobs {
                     "CLIENT_MANAGER","SOURCE_CHANGED","INPUT_CHANGED","CLIENT_RESOURCES","CLIENT_START_FAILED").contains(ex.getMessage())) throw ex;
                 synchronized(this) {
                     var latest=runs.get(id);
-                    record(latest.update(latest.stopping?"CANCELLED":"FAILED",List.of(),"",ex.getMessage(),List.of()));
+                    record(latest.update(latest.stopping && !Tuning.invalidInput(ex.getMessage())?"CANCELLED":"FAILED",List.of(),"",ex.getMessage(),List.of()));
                 }
             }
             return;
@@ -290,9 +314,14 @@ final class Jobs {
             }
         } else if (!active && ("FAILED".equals(phase)||"STOPPED".equals(phase))) {
             state=("STOPPED".equals(phase)||apps.stream().anyMatch(a->a.state.equals("KILLED")))?"CANCELLED":"FAILED";
-            if ("FAILED".equals(state)) issue=tail.contains("YP_INPUT_UNVERIFIED")?"INPUT_CHANGED":
-                    tail.contains("unknown queue")?"UNKNOWN_QUEUE":"CLIENT_FAILED";
+            if ("FAILED".equals(state)) issue=tail.contains("unknown queue")?"UNKNOWN_QUEUE":"CLIENT_FAILED";
         } else if (r.stopping) state="STOPPING";
+        String audit=invalidInput(r)?inputIssue(r):auditMarker(tail);
+        if(!audit.isEmpty()){
+            issue=audit;
+            state=active?"STOPPING":"FAILED";
+            output=List.of();
+        }
         synchronized(this) {
             Run latest=runs.get(id);
             if (!r.stopping && latest.stopping) return;

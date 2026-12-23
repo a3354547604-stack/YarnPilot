@@ -12,10 +12,12 @@ import org.springframework.stereotype.Repository;
 @Repository
 final class WorkStore {
     private final String db;
+    final Path staging;
     private final ObjectMapper json;
 
     WorkStore(@Value("${yarnpilot.data-dir}") Path directory, ObjectMapper mapper) throws Exception {
         json = mapper;
+        staging=directory.toAbsolutePath().normalize().resolve("uploads");
         db = "jdbc:sqlite:" + Files.createDirectories(directory.toAbsolutePath()).resolve("work.sqlite").toUri();
         try (var c = DriverManager.getConnection(db); var sql = c.createStatement()) {
             sql.executeUpdate("""
@@ -160,6 +162,27 @@ final class WorkStore {
         return recent(kind,type,-1);
     }
 
+    synchronized void finishStage(String name){
+        try(var c=DriverManager.getConnection(db);var s=c.prepareStatement(
+                "DELETE FROM records WHERE kind='upload_stage' AND id=?")){
+            s.setString(1,name);
+            s.executeUpdate();
+        }catch(SQLException ex){throw new WorkError("WORK_STORAGE");}
+    }
+
+    synchronized List<Jobs.Run> protectedRuns(String key){
+        try(var c=DriverManager.getConnection(db);var s=c.prepareStatement("""
+            SELECT data FROM records WHERE kind='run' AND json_extract(data,'$.plan.protection')=?
+            """)){
+            s.setString(1,key);
+            var runs=new ArrayList<Jobs.Run>();
+            try(var rows=s.executeQuery()){
+                while(rows.next())runs.add(json.readValue(rows.getString(1),Jobs.Run.class));
+            }
+            return runs;
+        }catch(IOException|SQLException ex){throw new WorkError("WORK_STORAGE");}
+    }
+
     synchronized Optional<Jobs.Run> outputOwner(String directory,String storage) {
         try (var c=DriverManager.getConnection(db);var s=c.prepareStatement("""
                 SELECT data FROM records WHERE kind='run' AND json_extract(data,'$.plan.output')=?
@@ -179,6 +202,7 @@ final class WorkStore {
 
     synchronized <T> List<T> pending(String kind,Class<T> type) {
         String condition=switch(kind){
+            case "upload_stage" -> " AND json_extract(data,'$.status')='WRITING'";
             case "execution_input" -> " AND json_extract(data,'$.state') NOT IN ('RELEASED','CHECK')";
             case "file_operation" -> " AND json_extract(data,'$.status') IN ('PENDING','CHECK')";
             default -> throw new IllegalArgumentException(kind);

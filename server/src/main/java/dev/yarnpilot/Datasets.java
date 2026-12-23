@@ -18,7 +18,11 @@ import dev.yarnpilot.WorkSpace.Binding;
 final class Datasets {
     static final int MAX=2097152, UPLOAD_MAX=64*1024*1024;
     static final String CLIENT_HEADER="X-YarnPilot-Client";
-    record Meta(String fileId,String path,long modified,String source,String owner,String permission) {}
+    record Meta(String fileId,String path,long modified,String source,String owner,String permission,Long inode) {
+        Meta(String fileId,String path,long modified,String source,String owner,String permission){
+            this(fileId,path,modified,source,owner,permission,null);
+        }
+    }
     // id is an immutable selection token. fileId survives managed edits and renames.
     record Data(String id,String scope,String name,String kind,int version,String sha,long size,
                 int rows,Long seed,String generator,Map<String,Samples.Expected> expected,Instant created,boolean deleted,Meta meta) {
@@ -35,18 +39,25 @@ final class Datasets {
         Data marked(Meta info,boolean removed) {
             return new Data(id,scope,name,kind,version,sha,size,rows,seed,generator,expected,created,removed,info);
         }
+        String inode(){return meta==null || meta.inode==null?"-":meta.inode.toString();}
         Data observed(long timestamp,String owner,String permission){
-            return marked(new Meta(identity(),path(),timestamp,meta.source,owner,permission),deleted);
+            return marked(new Meta(identity(),path(),timestamp,meta.source,owner,permission,meta.inode),deleted);
+        }
+        Data staged(long timestamp,long inode){
+            return marked(new Meta(identity(),path(),timestamp,meta.source,meta.owner,meta.permission,inode),deleted);
         }
     }
     record Upload(String name,String kind,String content){}
     record Preview(String text,boolean truncated,String path,String sha,int blocks,int replication,
                    Integer available,String permission,long modified,String owner,long size,boolean busy,String runId,String runName){}
-    record Entry(String name,boolean folder,long bytes,String permission,long modified,String owner){}
-    record Edit(String name,String kind){}
+    record Entry(String name,boolean folder,long bytes,String permission,long modified,String owner,long inode){}
+    record Edit(String name,String kind,String template){
+        Edit(String name,String kind){this(name,kind,null);}
+    }
     record Operation(String id,String action,Data before,Data after,String status) {
         Operation state(String state){return new Operation(id,action,before,after,state);}
     }
+    record LocalStage(String request,String storage,String name,String status) {}
     record Candidate(String name,String from,String to,String status){}
     private final WorkStore store;
     private final WorkSpace space;
@@ -55,6 +66,10 @@ final class Datasets {
         this.store=store;
         this.space=space;
         inputs=new ExecutionInputs(store,this,space);
+        // A single service owns a data directory. Never remove a previous process's file.
+        for(LocalStage s:store.pending("upload_stage",LocalStage.class)){
+            store.save("upload_stage",s.name,new LocalStage(s.request,s.storage,s.name,"CHECK"));
+        }
     }
     static String sha(byte[] bytes){
         try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));}
@@ -112,18 +127,18 @@ final class Datasets {
         var arg=relative(path);
         return call(b,"browse",arg==null?"":token(arg)).lines().map(line->{
             var f=line.split("\t");
-            check(f.length==6,"CLIENT_FAILED");
-            return new Entry(decode(f[0]),Boolean.parseBoolean(f[1]),Long.parseLong(f[2]),f[3],Long.parseLong(f[4]),decode(f[5]));
+            check(f.length==7,"CLIENT_FAILED");
+            return new Entry(decode(f[0]),Boolean.parseBoolean(f[1]),Long.parseLong(f[2]),f[3],Long.parseLong(f[4]),decode(f[5]),Long.parseLong(f[6]));
         }).toList();
     }
     @GetMapping("/data/browse")
     List<Entry> browse(@RequestParam(defaultValue="") String path){return directory(space.require(),path);}
 
     private static Data external(Binding b,Entry e,Data prior,String dir){
-        var id="external-"+sha((b.storage()+"|"+dir+"|"+e.name+"|"+e.modified+"|"+e.bytes).getBytes(UTF_8));
+        var id="external-"+sha((b.storage()+"|"+dir+"|"+e.name+"|"+e.modified+"|"+e.bytes+"|"+e.inode).getBytes(UTF_8));
         return new Data(id,b.storage(),e.name,"",0,"",e.bytes,0,null,"external",null,Instant.ofEpochMilli(e.modified),false,
             new Meta(prior==null?id:prior.identity(),dir+"/"+e.name,e.modified,e.folder?"folder":
-                !dir.equals("inputs")?"readonly":prior==null?"external":"changed",e.owner,e.permission));
+                !dir.equals("inputs")?"readonly":prior==null?"external":"changed",e.owner,e.permission,e.inode==0?null:e.inode));
     }
 
     List<Data> catalog(Binding b,boolean includeExternal){
@@ -141,7 +156,7 @@ final class Datasets {
                     if(includeExternal)result.add(external(b,entry,null,"inputs"));
                     continue;
                 }
-                if(entry.bytes==d.size && entry.modified==d.modified())result.add(d);
+                if(entry.bytes==d.size && entry.modified==d.modified() && (d.meta.inode==null || d.meta.inode==entry.inode))result.add(d);
                 else if(includeExternal)result.add(external(b,entry,d,"inputs"));
             }
         }
@@ -216,7 +231,7 @@ final class Datasets {
         if(entry==null)return new InputStatus("MISSING",null,null,null,original);
         var actual=stat(current,entry.path());
         if(actual==null)return new InputStatus("MISSING",null,null,null,original);
-        boolean usable=actual[0].equals(entry.sha) && (entry.modified()==0 || actual[1].equals(""+entry.modified()));
+        boolean usable=(entry.inode().equals("-") || entry.inode().equals(actual[3])) && actual[0].equals(entry.sha) && (entry.modified()==0 || actual[1].equals(""+entry.modified()));
         String state=!usable || !actual[0].equals(recorded.sha) ? "CHANGED" :
             !entry.path().equals(recorded.path())?"RENAMED":"SAME";
         return new InputStatus(state,usable?entry.id:null,entry.name,Long.parseLong(actual[2]),original);
@@ -258,7 +273,10 @@ final class Datasets {
         var pending=store.pending("file_operation",Operation.class).stream().filter(op->op.status.equals("PENDING")).toList();
         if(pending.isEmpty())return;
         var b=space.require();
-        for(var op:pending)if(op.after.scope.equals(b.storage()))reconcile(b,op);
+        for(var op:pending)if(op.after.scope.equals(b.storage())){
+            try{reconcile(b,op);}
+            catch(WorkError retry){ /* Keep this operation pending without blocking unrelated paths. */ }
+        }
     }
     private void reconcile(Binding b,Operation op){
         var post=op.after;
@@ -266,13 +284,19 @@ final class Datasets {
         var prior=op.before;
         var renamed=op.action.equals("rename");
         var old=renamed?stat(b,prior.path()):current;
-        boolean matches=current!=null && current[0].equals(post.sha) && Long.parseLong(current[2])==post.size;
+        boolean matches=current!=null && !post.inode().equals("-") && post.inode().equals(current[3]) &&
+            current[0].equals(post.sha) && current[1].equals(""+post.modified()) && Long.parseLong(current[2])==post.size;
         if(post.deleted && current==null)complete(op,post);
         else if(!post.deleted && matches && (!renamed || old==null))
             complete(op,post.observed(Long.parseLong(current[1]),post.meta.owner,post.meta.permission));
         else {
             boolean unchanged=prior==null?current==null:old!=null && old[0].equals(prior.sha) &&
-                old[1].equals(""+prior.modified()) && (!renamed || current==null);
+                old[1].equals(""+prior.modified()) && (prior.inode().equals("-") || prior.inode().equals(old[3])) &&
+                (!renamed || current==null);
+            // The remote publisher may still be active after a timeout. Never discard a staged
+            // object on recovery or assume an unchanged target means the rename cannot still occur.
+            if(op.action.equals("publish") && (!post.inode().equals("-") ||
+                    stat(b,".temp/uploads/"+op.id)!=null))unchanged=false;
             store.save("file_operation",op.id,op.state(unchanged?"ABORTED":"CHECK"));
         }
     }
@@ -285,18 +309,40 @@ final class Datasets {
         String args=token(after.path())+" "+after.sha;
         try{
             if(action.equals("publish")){
-                args+=" "+token(".temp/uploads/"+op.id)+" "+(before==null?"- 0":before.sha+" "+before.modified());
-                String command=script(b,"publish",args).replace("hadoop jar \"$jarfile\" WorkspaceIO",
+                String stage=token(".temp/uploads/"+op.id);
+                String command=script(b,"stage",stage+" "+after.sha).replace("hadoop jar \"$jarfile\" WorkspaceIO",
                     "base64 -d <<'YP_END_PAYLOAD' | hadoop jar \"$jarfile\" WorkspaceIO");
-                String modified=space.client.transfer(b.target(),command,180,upload,null);
-                after=after.observed(Long.parseLong(modified),b.actor(),"r--r-----");
-            } else {
+                String receipt=space.client.transfer(b.target(),command,180,upload,null);
+                check(receipt.matches("[0-9]+ [1-9][0-9]*"),"CLIENT_FAILED");
+                String[] fields=receipt.split(" ");
+                after=after.staged(Long.parseLong(fields[0]),Long.parseLong(fields[1]));
+                op=new Operation(key,action,before,after,"PENDING");
+                store.save("file_operation",key,op);
+                args+=" "+stage+" "+after.inode()+" "+after.modified();
+                String prior=before==null?"- 0 -":before.sha+" "+before.modified()+" "+before.inode();
+                check("OK".equals(call(b,"publish",args+" "+prior)),"CLIENT_FAILED");
+            }else{
                 String tail=action.equals("rename")?" "+token(after.path()):"";
-                check("OK".equals(call(b,action,token(before.path())+" "+before.sha+" "+before.modified()+tail)),"CLIENT_FAILED");
+                check("OK".equals(call(b,action,token(before.path())+" "+before.sha+" "+before.modified()+
+                    tail+" "+before.inode())),"CLIENT_FAILED");
             }
         }catch(WorkError ex){
-            if(Set.of("FILE_EXISTS","INPUT_CHANGED","INPUT_MISSING","BAD_ROOT","FILE_BUSY").contains(ex.getMessage()))
+            if(Set.of("FILE_EXISTS","INPUT_CHANGED","INPUT_MISSING","BAD_ROOT","FILE_BUSY","HDFS_QUOTA","HDFS_CAPACITY").contains(ex.getMessage())){
+                if(action.equals("publish") && after.inode().equals("-")){
+                    // No file ID was received. Leave the operation pending for non-destructive
+                    // reconciliation even when the client reported a quota error.
+                    throw ex;
+                }
+                if(action.equals("publish")){
+                    try{
+                        check("OK".equals(call(b,"discardStage",args)),"DELETE_FAILED");
+                    }catch(WorkError unknown){
+                        store.save("file_operation",op.id,op.state("CHECK"));
+                        throw ex;
+                    }
+                }
                 store.save("file_operation",op.id,op.state("ABORTED"));
+            }
             throw ex;
         }
         complete(op,after);
@@ -330,18 +376,25 @@ final class Datasets {
         return spool(name,kind,bytes,null,checked,replace,key);
     }
     Path stagingFile() throws IOException {
-        return Files.createTempFile("yp-upload-",".part");
+        Files.createDirectories(store.staging);
+        check(!Files.isSymbolicLink(store.staging),"LOCAL_STAGING_FAILED");
+        return store.staging.resolve("yp-upload-"+id()+".part");
     }
     private Data spool(String name,String kind,InputStream bytes,Long seed,String checked,String replace,String key){
         name(name);
         check(kind!=null && Samples.FORMATS.containsValue(kind),"BAD_FORMAT");
-        writeTarget(checked);
+        var target=writeTarget(checked);
+        String request=key==null?id():key;
+        check(request.matches("[a-f0-9]{32}"),"BAD_INPUT");
         try{
             Path tmp=stagingFile();
+            String local=tmp.getFileName().toString();
+            store.insert("upload_stage",local,new LocalStage(request,target.storage(),local,"WRITING"),Map.of());
+            Files.createFile(tmp);
             try{
                 var hash=MessageDigest.getInstance("SHA-256");
                 long size=0;
-                try(var out=new DigestOutputStream(Files.newOutputStream(tmp),hash)){
+                try(var out=new DigestOutputStream(Files.newOutputStream(tmp,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS),hash)){
                     byte[] buffer=new byte[65536];
                     for(int n;(n=bytes.read(buffer))!=-1;){
                         size+=n;
@@ -352,18 +405,15 @@ final class Datasets {
                 }
                 check(size>0,"INVALID_INPUT");
                 int rows=0;
-                Map<String,Samples.Expected> expected=null;
                 if(size<=MAX){
                     String text=Files.readString(tmp,UTF_8);
                     check(!text.isBlank() && !text.contains("\0"),"INVALID_INPUT");
                     rows=(int)text.lines().count();
-                    expected=Samples.expected(kind,text);
                 }
                 String sha=HexFormat.of().formatHex(hash.digest());
                 synchronized(this){
                     var b=writeTarget(checked);
-                    String request=key==null?id():key;
-                    check(request.matches("[a-f0-9]{32}"),"BAD_INPUT");
+                    check(b.storage().equals(target.storage()),"SOURCE_CHANGED");
                     var prev=store.get("file_operation",request,Operation.class);
                     if(prev.isPresent()){
                         var op=prev.get();
@@ -372,6 +422,8 @@ final class Datasets {
                             && saved.sha.equals(sha) && saved.kind.equals(kind) && Objects.equals(saved.seed,seed)
                             && Objects.equals(replace,op.before==null?null:op.before.id),"KEY_REUSED");
                         check(op.status.equals("DONE"),"OPERATION_RECOVERY_REQUIRED");
+                        check(store.get("file",saved.identity(),Data.class)
+                            .filter(d->!d.deleted && d.id.equals(saved.id)).isPresent(),"FILE_CHANGED");
                         return saved;
                     }
                     Data old=byName(b,name);
@@ -389,10 +441,13 @@ final class Datasets {
                         writable(b,old);
                     }
                     var meta=new Meta(old==null?id():old.identity(),"inputs/"+name,0,seed==null?"upload":"generated",b.actor(),"r--r-----");
-                    var d=new Data(id(),b.storage(),name,kind,0,sha,size,rows,seed,seed==null?"upload":"seed-v1",expected,Instant.now(),false,meta);
+                    var d=new Data(id(),b.storage(),name,kind,0,sha,size,rows,seed,seed==null?"upload":"seed-v1",null,Instant.now(),false,meta);
                     return change(b,"publish",old,d,tmp,request);
                 }
-            }finally{Files.deleteIfExists(tmp);}
+            }finally{
+                Files.deleteIfExists(tmp);
+                store.finishStage(local);
+            }
         } catch(java.nio.charset.CharacterCodingException invalid){throw new WorkError("INVALID_INPUT");}
         catch(java.nio.file.FileSystemException ex){throw new WorkError("LOCAL_STAGING_FAILED");}
         catch(IOException|NoSuchAlgorithmException ex){throw new WorkError("PUBLISH_FAILED");}
@@ -405,7 +460,7 @@ final class Datasets {
         writable(b,d);
         var name=name(edit.name);
         check(byName(b,name)==null,"FILE_EXISTS");
-        var meta=new Meta(d.identity(),"inputs/"+name,d.modified(),d.meta.source,d.meta.owner,d.meta.permission);
+        var meta=new Meta(d.identity(),"inputs/"+name,d.modified(),d.meta.source,d.meta.owner,d.meta.permission,d.meta.inode);
         var updated=new Data(id(),d.scope,name,d.kind,0,d.sha,d.size,d.rows,d.seed,d.generator,d.expected,Instant.now(),false,meta);
         return change(b,"rename",d,updated,null,id());
     }
@@ -436,11 +491,15 @@ final class Datasets {
         byte[] bytes=Base64.getDecoder().decode(call(b,"get",token(d.path())));
         String text=new String(bytes,UTF_8);
         check(!text.isBlank()&&!text.contains("\0")&&Arrays.equals(bytes,text.getBytes(UTF_8)),"INVALID_INPUT");
+        String template=edit.template==null?Samples.FORMATS.entrySet().stream()
+            .filter(e->e.getValue().equals(edit.kind)).findFirst().orElseThrow().getKey():edit.template;
+        check(edit.kind.equals(Samples.FORMATS.get(template)),"BAD_FORMAT");
+        Samples.verified(template,text);
         var actual=stat(b,d.path());
-        check(actual!=null && sha(bytes).equals(actual[0]) && d.modified()==Long.parseLong(actual[1]),"FILE_CHANGED");
-        var meta=new Meta(old==null?id():old.identity(),d.path(),d.modified(),"registered",d.meta.owner,d.meta.permission);
+        check(actual!=null && d.inode().equals(actual[3]) && sha(bytes).equals(actual[0]) && d.modified()==Long.parseLong(actual[1]),"FILE_CHANGED");
+        var meta=new Meta(old==null?id():old.identity(),d.path(),d.modified(),"registered",d.meta.owner,d.meta.permission,Long.parseLong(actual[3]));
         var data=new Data(id(),b.storage(),d.name,edit.kind,0,actual[0],bytes.length,(int)text.lines().count(),null,"external",
-            Samples.expected(edit.kind,text),Instant.now(),false,meta);
+            null,Instant.now(),false,meta);
         store.save("file",meta.fileId,data);
         return data;
     }

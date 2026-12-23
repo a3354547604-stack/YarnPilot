@@ -7,6 +7,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.web.bind.annotation.*;
 import dev.yarnpilot.Experiments.Plan;
 import dev.yarnpilot.Tuning.*;
+import static dev.yarnpilot.Tuning.invalidInput;
+import static dev.yarnpilot.Tuning.invalidInputs;
 import static dev.yarnpilot.WorkError.check;
 
 @RestController
@@ -36,7 +38,7 @@ final class Optimizations {
         }
         boolean canLaunch(String run,Instant now){
             var trial=current();
-            return "RUNNING".equals(state) && trial!=null && trial.issue().isEmpty() && trial.ids().contains(run) &&
+            return "RUNNING".equals(state) && !invalidInput(issue) && !invalidInputs(trials) && trial!=null && trial.issue().isEmpty() && trial.ids().contains(run) &&
                 now.isBefore(started.plusSeconds(draft.rules.totalSeconds())) &&
                 now.isBefore(trial.started().plusSeconds(draft.rules.timeoutSeconds()));
         }
@@ -96,8 +98,27 @@ final class Optimizations {
             new Progress(id,run.state(),run.apps().stream().map(Jobs.App::id).toList());
     }
 
+    // Re-read terminal evidence too: older builds could mask a bad input with a timeout.
+    private String invalidReason(Search s){
+        String issue=invalidInput(s.issue)?s.issue:"";
+        for(var t:s.trials){
+            if(invalidInput(t.issue()) && !"INPUT_CHANGED".equals(issue))issue=t.issue();
+            for(String id:t.ids()){
+                var cause=Jobs.inputIssue(jobs.find(id));
+                if("INPUT_CHANGED".equals(cause))return cause;
+                if(!cause.isEmpty() && issue.isEmpty())issue=cause;
+            }
+        }
+        return issue;
+    }
+    private boolean compromised(Search s){return !invalidReason(s).isEmpty();}
+
     private View view(Search s){
         var rows=s.trials.stream().map(t->t.ids().stream().map(this::progress).toList()).toList();
+        if(compromised(s)){
+            var invalid=s.change(s.ended==null?"STOPPING":"FAILED",invalidReason(s),s.ended);
+            return new View(invalid,List.of(),null,rows);
+        }
         var results=s.draft.replay==null?Tuning.table(s.draft.rules,s.trials):List.<Candidate>of();
         var verdict="FINISHED".equals(s.state) && s.draft.replay==null ?
             Tuning.verdict(s.draft.rules,s.trials) : null;
@@ -119,7 +140,10 @@ final class Optimizations {
     private void checkRevision(Draft d){
         var policy=policy(d.experiment);
         check(d.revision==policy.versions.size(),"POLICY_CHANGED");
-        if(d.replay!=null) policy.version(d.replay);
+        if(d.replay!=null) {
+            var source=owned(policy.version(d.replay).search);
+            check(!compromised(source),"INPUT_CHANGED");
+        }
         else if(d.revision>0)check(d.rules.baseline()==policy.version(d.revision).limit,"POLICY_CHANGED");
     }
 
@@ -229,6 +253,7 @@ final class Optimizations {
                 copy.add(new Version(copy.size()+1,verdict.winner(),id,now,null));
             } else {
                 var old=policy.version(request.restore);
+                check(!compromised(owned(old.search)),"INPUT_CHANGED");
                 check(request.restore<request.revision && old.search.equals(id),"POLICY_CHANGED");
                 copy.add(new Version(copy.size()+1,old.limit,old.search,now,old.number));
             }
@@ -276,6 +301,15 @@ final class Optimizations {
         var rules=s.draft.rules;
         var deadline=s.started.plusSeconds(rules.totalSeconds());
         var trial=s.current();
+        if(compromised(s)){
+            if(trial==null){
+                persist(s.change("FAILED",invalidReason(s),now));
+                return false;
+            }
+            if(!invalidInput(s.issue))s=persist(s.change("STOPPING",invalidReason(s),null));
+            process(s,p,now);
+            return false;
+        }
         if("RUNNING".equals(s.state)){
             // RC1 could persist the last trial separately from its terminal search state.
             if(trial==null && !s.trials.isEmpty() && nextTrial(s)==null){
@@ -350,6 +384,7 @@ final class Optimizations {
         var rules=s.draft.rules;
         boolean timeout=!now.isBefore(t.started().plusSeconds(rules.timeoutSeconds()));
         String failure=t.issue();
+        boolean invalid=invalidInput(s.issue)||invalidInput(failure);
         var runs=new HashSet<String>();
         var apps=new HashSet<String>();
         for(var earlier:s.trials){
@@ -372,21 +407,23 @@ final class Optimizations {
                 if(run.ended()==null){live++;continue;}
             }
             var reason=ExperimentReport.verifyRun(p,i,id,run,runs,apps);
-            if("INPUT_CHANGED".equals(run.issue())||"INPUT_MISSING".equals(run.issue()))failure="INPUT_CHANGED";
+            if(Jobs.invalidInput(run)||invalidInput(reason))invalid=true;
             else if(failure.isEmpty()&&!reason.isEmpty())failure=reason;
             long end=run.ended().toEpochMilli();
             last=Math.max(last,end);
             if(p.spec().tasks().get(i).template().equals(p.spec().critical()))critical=end;
-            if(end<run.submitted().toEpochMilli())failure="INVALID_TIME";
+            if(end<run.submitted().toEpochMilli() && failure.isEmpty())failure="INVALID_TIME";
+        }
+        if(invalid){
+            String cause=invalidReason(s);
+            if(cause.isEmpty())cause="INPUT_CHANGED";
+            var blocked=s.round(t.finish(live==0?now:null,null,null,cause),true);
+            persist(blocked.change(live==0?"FAILED":"STOPPING",cause,live==0?now:null));
+            return;
         }
         if(stopping)failure=s.issue;
         else if(timeout && (live>0 || !pending.isEmpty() || last>t.started().plusSeconds(rules.timeoutSeconds()).toEpochMilli() ||
                  failure.equals("CANCELLED")))failure="ROUND_TIMEOUT";
-        if("INPUT_CHANGED".equals(failure) || "INPUT_MISSING".equals(failure)){
-            var invalid=s.round(t.finish(live==0?now:null,null,null,failure),true);
-            persist(invalid.change(live==0?"FAILED":"STOPPING","INPUT_CHANGED",live==0?now:null));
-            return;
-        }
         if(live>0 && !failure.isEmpty()){
             if(!failure.equals(t.issue()))persist(s.round(t.finish(null,null,null,failure),true));
             return;

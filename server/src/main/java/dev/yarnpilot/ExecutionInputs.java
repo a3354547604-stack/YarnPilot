@@ -7,8 +7,12 @@ import dev.yarnpilot.WorkSpace.Binding;
 
 /** Called under the file admission monitor. A durable reservation precedes every handoff. */
 final class ExecutionInputs {
-    record Pin(String owner,String kind,String key,String storage,List<Data> files,String state,Map<String,String> seals) {
-        Pin state(String next){return new Pin(owner,kind,key,storage,files,next,seals);}
+    record Result(String status, int attempts, String reason) {}
+    record Pin(String owner,String kind,String key,String storage,List<Data> files,String state,Map<String,String> seals,
+               Map<String,Result> cleanup) {
+        Pin state(String next){return new Pin(owner,kind,key,storage,files,next,seals,cleanup);}
+        Pin cleaning(){return new Pin(owner,kind,key,storage,files,"CLEANUP",seals,
+            cleanup==null?new LinkedHashMap<>():new LinkedHashMap<>(cleanup));}
         String copy(Data d){return ".temp/executions/"+key+"/"+d.id()+"/input";}
     }
 
@@ -38,9 +42,9 @@ final class ExecutionInputs {
         var earlier=store.get("execution_input",key,Pin.class);
         if(earlier.isPresent() && !earlier.get().state.equals("RELEASED")){
             check(finished(earlier.get()),"FILE_IN_USE");
-            release(earlier.get(),b);
+            check(!earlier.get().state.equals("CHECK") && release(earlier.get(),b),"OPERATION_RECOVERY_REQUIRED");
         }
-        var pin=new Pin(owner,kind,id(),b.storage(),records,"PREPARING",new HashMap<>());
+        var pin=new Pin(owner,kind,id(),b.storage(),records,"PREPARING",new HashMap<>(),null);
         save(pin);
         try{
             for(Data d:records){
@@ -83,22 +87,41 @@ final class ExecutionInputs {
         };
     }
 
-    private void release(Pin p,Binding b){
-        check(p.storage.equals(b.storage()),"SOURCE_CHANGED");
-        save(p.state("CLEANUP"));
-        for(Data d:p.files)
-            check("OK".equals(files.call(b,"release",token(p.copy(d))+" "+d.sha()+" "+
-                (p.seals==null?"-":p.seals.getOrDefault(d.id(),"unknown")))),"DELETE_FAILED");
-        if(p.files.stream().anyMatch(d->"orders".equals(d.kind()))){
-            for(var r:store.list("run",Jobs.Run.class)){
-                var plan=r.plan();
-                if((p.kind+"-"+p.owner).equals(plan.protection()) && "daily".equals(plan.draft().template()) &&
-                   r.ended()!=null && plan.binding().storage().equals(b.storage())){
-                    check("OK".equals(files.call(b,"hiveClean",token(".temp/executions/"+plan.id()+"-work")+" -")),"DELETE_FAILED");
-                }
+    private void collect(Pin p,Binding b,String path,String action,String args){
+        Result prior=p.cleanup.get(path);
+        if(prior!=null && !"RETRY".equals(prior.status))return;
+        int attempts=prior==null?1:prior.attempts+1;
+        Result result;
+        try{
+            check("OK".equals(files.call(b,action,token(path)+" "+args)),"DELETE_FAILED");
+            result=new Result("DONE",attempts,"");
+        }catch(WorkError ex){
+            String issue=ex.getMessage();
+            boolean review=Set.of("INPUT_CHANGED","BAD_ROOT","BAD_USER","SOURCE_CHANGED").contains(issue);
+            result=new Result(review||attempts>=3?"CHECK":"RETRY",attempts,issue);
+        }
+        p.cleanup.put(path,result);
+        save(p);
+    }
+
+    private boolean release(Pin original,Binding b){
+        check(original.storage.equals(b.storage()),"SOURCE_CHANGED");
+        Pin p=original.cleaning();
+        save(p);
+        for(Data d:p.files){
+            String seal=p.seals==null?"unknown":p.seals.getOrDefault(d.id(),"unknown");
+            collect(p,b,p.copy(d),"release",d.sha()+" "+seal);
+        }
+        for(var r:store.protectedRuns(p.kind+"-"+p.owner)){
+            var plan=r.plan();
+            if("daily".equals(plan.draft().template()) && r.ended()!=null && plan.binding().storage().equals(b.storage())){
+                collect(p,b,".temp/executions/"+plan.id()+"-work","hiveClean","-");
             }
         }
-        save(p.state("RELEASED"));
+        boolean retry=p.cleanup.values().stream().anyMatch(r->r.status.equals("RETRY"));
+        boolean review=p.cleanup.values().stream().anyMatch(r->r.status.equals("CHECK"));
+        save(p.state(retry?"CLEANUP":review?"CHECK":"RELEASED"));
+        return !retry && !review;
     }
 
     void sweep(){
@@ -110,8 +133,7 @@ final class ExecutionInputs {
                 space.verify(b);
                 release(p,b);
             }catch(WorkError unavailable){
-                // Don't keep retrying a changed or unknown file on every scheduler tick.
-                if(Set.of("INPUT_CHANGED","BAD_ROOT").contains(unavailable.getMessage()))save(p.state("CHECK"));
+                // Cluster or database unavailable. Keep the most recent durable per-object result.
             }
         }
     }
