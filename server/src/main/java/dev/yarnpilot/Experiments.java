@@ -55,13 +55,25 @@ final class Experiments {
     record Task(String template, String file, int version, String sha, int rows, String runId,
                 String state, String issue, Long submitted, Long ended, List<App> apps) {}
     record Round(int limit, Long start, Long end, Long elapsedMs, Long criticalMs, List<Task> tasks,
-                 ExperimentLoad load, Boolean onTime) {}
+                 ExperimentLoad load, Boolean onTime) {
+        @com.fasterxml.jackson.annotation.JsonProperty("launchOverlap")
+        Boolean launchOverlap(){
+            if(limit<2 || tasks.stream().anyMatch(t->t.ended==null || t.apps.isEmpty() ||
+                t.apps.stream().anyMatch(a->a.launched()==null || a.launched()<a.started() ||
+                    a.finished()<=a.launched())))return null;
+            for(int i=0;i<tasks.size();i++)for(int k=0;k<i;k++)
+                for(var a:tasks.get(i).apps)for(var b:tasks.get(k).apps)
+                    if(a.launched()<b.finished() && b.launched()<a.finished())return true;
+            return false;
+        }
+    }
     record Stats(Double elapsedMs,Double criticalMs) {}
     record View(String id, Spec spec, Instant created, Instant started, Instant ended, String state, String issue,
                 String mode, String actor, String cluster, String root, Instant checked, List<Round> rounds,
                 Double speedup, Double reduction, long used, Stats serialMedian, Stats parallelMedian,
-                String loadComparison,boolean optimizing) {}
+                String loadComparison,boolean optimizing,EnvironmentGuard.Book environment,boolean comparable) {}
 
+    final EnvironmentGuard guard;
     private final Jobs jobs;
     private final WorkSpace space;
     private final Datasets datasets;
@@ -70,6 +82,7 @@ final class Experiments {
     private final Map<String,Batch> batches=new ConcurrentHashMap<>();
 
     Experiments(Jobs jobs, WorkSpace space, Datasets datasets, WorkStore store) {
+        this.guard=space.environment("experiment");
         this.jobs=jobs;
         this.space=space;
         this.datasets=datasets;
@@ -169,6 +182,7 @@ final class Experiments {
     @PostMapping("/{id}/start")
     @ResponseStatus(HttpStatus.ACCEPTED)
     View start(@PathVariable String id) {
+        var requested=Instant.now();
         var plan=owned(id);
         if (batches.containsKey(id)) return view(plan);
         check(space.require().equals(plan.binding),"SOURCE_CHANGED");
@@ -187,6 +201,7 @@ final class Experiments {
                     sameClient(plan);
                     store.requireIdle();
                     var batch=new Batch(id,Instant.now(),null,"RUNNING","",Map.of());
+                    guard.begin(id,requested);
                     store.insert("experiment",id,batch,refs);
                     batches.put(id,batch);
                 }
@@ -219,6 +234,9 @@ final class Experiments {
         for (var batch:batches.values()) {
             if (batch.ended!=null) continue;
             Plan plan=plans.get(batch.id);
+            var last=guard.book(batch.id).last();
+            if(last!=null && last.open())guard.observe(batch.id,plan,
+                plan.slots.stream().map(slot->slot.id(last.index())).toList(),jobs);
             synchronized(this) {
                 if (batches.get(batch.id)!=batch) continue;
                 synchronized(jobs) {
@@ -226,7 +244,8 @@ final class Experiments {
                 }
             }
             // Neither stop nor job reconciliation may wait on a slow metrics endpoint.
-            var sample=ExperimentLoad.capture(space.rm,plan.binding);
+            var sample=guard.poll(batch.id,plan);
+            if(sample==null)continue;
             synchronized(this) {
                 if (batches.get(batch.id)!=batch) continue;
                 synchronized(jobs) { advance(plan,batch,sample); }
@@ -235,7 +254,7 @@ final class Experiments {
     }
 
     // True requests a fresh observation immediately before admitting the round.
-    private boolean advance(Plan plan, Batch batch, ExperimentLoad sample) {
+    private boolean advance(Plan plan, Batch batch, EnvironmentGuard.Sample sample) {
         boolean stopping=batch.state.equals("STOPPING");
         // Inspect every admitted round before finalizing. An earlier completed round must not
         // make a draining batch appear idle while a later sibling is still running.
@@ -276,7 +295,11 @@ final class Experiments {
                     failure="OUTPUT_MISMATCH";
                 }
             }
-            if (failure.isEmpty() && pending.isEmpty() && active==0) continue;
+            if (failure.isEmpty() && pending.isEmpty() && active==0) {
+                var evidence=guard.book(batch.id).rounds();
+                if(!stopping && evidence.size()>round && evidence.get(round).sealed()==null)return false;
+                continue;
+            }
             if (stopping) {
                 if (active==0) persist(batch.change("CANCELLED",batch.issue,true));
                 return false;
@@ -290,9 +313,19 @@ final class Experiments {
                 if (active==0) persist(batch.change("BUDGET_EXHAUSTED","BUDGET_EXHAUSTED",true));
                 return false;
             }
+            if(pending.size()!=plan.slots.size() && !guard.canContinue(batch.id,round)){
+                if(active==0)persist(batch.change("INCOMPLETE","ENV_UNKNOWN",true));
+                return false;
+            }
             if (pending.size()==plan.slots.size()) {
                 if (sample==null) return true;
-                persist(batch.measured(round,sample));
+                var load=guard.admit(batch.id,round,sample);
+                if(load==null)return false;
+                if(!load.reason().isEmpty()){
+                    persist(batch.change("INCOMPLETE",load.reason(),true));
+                    return false;
+                }
+                persist(batch.measured(round,load));
             }
             for (int index:pending) {
                 if (active>=limit || used>=plan.spec.budget) break;
@@ -374,6 +407,17 @@ final class Experiments {
                 .anyMatch(t->Jobs.invalidInput(jobs.find(t.runId))));
         boolean valid=batch!=null && !invalid && batch.state.equals("SUCCEEDED") &&
             rounds.stream().allMatch(r->r.elapsedMs!=null && r.elapsedMs>0);
+        var environment=batch==null?new EnvironmentGuard.Book(List.of()):guard.book(p.id);
+        valid=valid && environment.trusted(rounds.stream().map(Round::load).toList());
+        if(valid){
+            var ids=new HashSet<String>();
+            var apps=new HashSet<String>();
+            for(int i=0;i<rounds.size();i++)for(int k=0;k<p.slots.size();k++){
+                var id=p.slots.get(k).id(i);
+                if(rounds.get(i).load.at().isAfter(jobs.find(id).submitted()))valid=false;
+                if(!ExperimentReport.verifyRun(p,k,id,jobs.find(id),ids,apps).isEmpty())valid=false;
+            }
+        }
         Stats a=valid ? stats(rounds,0) : null;
         Stats b=valid ? stats(rounds,1) : null;
         var target=p.binding.target();
@@ -382,6 +426,6 @@ final class Experiments {
             invalid && !Tuning.invalidInput(batch.issue)?"INPUT_CHANGED":batch==null?"":batch.issue,target.mode(),p.binding.actor(),
             p.binding.cluster(),target.root(),p.binding.checked(),rounds,
             valid?a.elapsedMs/b.elapsedMs:null,valid?1.0-b.elapsedMs/a.elapsedMs:null,
-            used,a,b,ExperimentLoad.compare(rounds.stream().map(Round::load).toList()),optimizing);
+            used,a,b,ExperimentLoad.compare(rounds.stream().map(Round::load).toList()),optimizing,environment,valid);
     }
 }

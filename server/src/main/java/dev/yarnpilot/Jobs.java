@@ -275,6 +275,13 @@ final class Jobs {
                     record(r.update("CANCELLED",List.of(),"","",List.of()));
                     return;
                 }
+                // A recovered queue entry must not launch against a stale idle observation.
+                if(p.protection!=null && !p.protection.startsWith("run-") &&
+                        (r.submitted.isAfter(Instant.now()) || Instant.now().isAfter(r.submitted.plusMillis(
+                            EnvironmentGuard.Policy.configured().intervalMs()*3)))){
+                    record(r.update("FAILED",List.of(),"","ENV_GAP",List.of()));
+                    return;
+                }
                 // Persist the handoff before calling the client. Never retry a lost receipt.
                 record(r.measured(r.history().with("dispatch",Instant.now().toEpochMilli()-r.submitted.toEpochMilli()))
                     .update("SUBMITTING",r.apps,r.log,"",List.of()));

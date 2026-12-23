@@ -1,3 +1,4 @@
+import { EnvironmentStatus, envReason, type Environment } from "./Environment";
 import { GlassSelect } from "./GlassSelect";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -90,6 +91,7 @@ type Search = {
   trials: Trial[];
 };
 type Result = {
+  environment?: Environment;
   search: Search;
   candidates: (Measurement & { count: number })[];
   verdict: {
@@ -115,12 +117,21 @@ type Page = {
 
 const sec = (n: number | null) =>
   n == null ? "—" : (n / 1000).toFixed(2) + " s";
-const gain = (n: number | null) =>
-  n == null ? "—" : (n > 0 ? "+" : "") + (n * 100).toFixed(1) + "%";
+const gain = (n: number | null, threshold: number) => {
+  if (n == null) return "—";
+  const percent = n * 100;
+  // Don't round a near miss up to the required gain (or hide a narrow pass).
+  const near = Math.abs(percent - threshold) < 0.05;
+  const shown = percent.toFixed(near ? 4 : 1);
+  if (Number(shown) === threshold && percent !== threshold)
+    return (percent < threshold ? "< " : "> ") + threshold + "%";
+  return (n > 0 ? "+" : "") + shown + "%";
+};
 const key = () => crypto.randomUUID().replaceAll("-", "");
 const path = "/optimizations";
 const count = (r: Rules) => r.candidates.length * r.repeats + 2;
 function label(code: string) {
+  if (envReason(code)) return envReason(code);
   const copy: Record<string, [string, string]> = {
     READY: ["待确认", "Ready"],
     RUNNING: ["运行中", "Running"],
@@ -149,7 +160,7 @@ function label(code: string) {
       "Starting loads differ. No recommendation.",
     ],
     NO_GAIN: [
-      "提速未稳定达到要求，保留基线",
+      "搜索和复测的降幅须都超过门槛，本次保留基线",
       "Gain did not consistently exceed the threshold.",
     ],
     RETEST_FAILED: [
@@ -403,8 +414,8 @@ function Form({
         </div>
         <p>
           {l(
-            "基线是用于比较的并发数。每轮从首次提交起计时，包含输入检查、集群等待和结果核验。系统交替测试各个并发数，按耗时中位数排序，差距小于或等于门槛时选较低并发，最后分别复测基线和候选方案。",
-            "Time from first submission includes input checks, cluster waits and verification. Rotate limits and rank by median. Prefer lower concurrency within the threshold, then retest baseline and candidate.",
+            "基线是用于比较的并发数。每轮从首次提交起计时，包含输入检查、集群等待和结果核验。等待环境稳定只计入总预算。系统交替测试各个并发数，按耗时中位数排序，差距小于或等于门槛时选较低并发，最后分别复测基线和候选方案。",
+            "Time from first submission includes input checks, cluster waits and verification. Stability checks count only towards the total budget. Rotate limits and rank by median. Prefer lower concurrency within the threshold, then retest baseline and candidate.",
           )}
         </p>
         {r.candidates.length < 2 && (
@@ -464,6 +475,11 @@ function exportResult(x: Result) {
     replay,
     state: x.search.state,
     issue: x.search.issue,
+    environment: x.environment?.rounds.map(s => ({
+      stable: s.streak, required: s.policy.samples, issue: s.interference || s.reason,
+      waitMs: s.admitted ? Date.parse(s.admitted) - Date.parse(s.since) : null,
+      runtimeChecks: s.checks,
+    })) ?? null,
     candidates: x.candidates.map(
       ({ limit, count, elapsedMs, criticalMs, issue }) => ({
         limit,
@@ -578,8 +594,8 @@ function Results({ x, exp }: { x: Result; exp: Experiment }) {
             )}
             {v.gain !== null && (
               <p>
-                {l("耗时中位数降幅", "Median gain")} {gain(v.gain)} ·{" "}
-                {l("复测耗时降幅", "Retest gain")} {gain(v.retestGain)}
+                {l("耗时中位数降幅", "Median gain")} {gain(v.gain, r.thresholdPercent)} ·{" "}
+                {l("复测耗时降幅", "Retest gain")} {gain(v.retestGain, r.thresholdPercent)}
               </p>
             )}
           </div>
@@ -751,7 +767,7 @@ export function Optimizer({
     !binding ||
     exp.checked !== binding.checked ||
     exp.cluster !== binding.cluster;
-  const eligible = exp.state === "SUCCEEDED" && !different;
+  const eligible = exp.state === "SUCCEEDED" && exp.comparable !== false && !different;
   const endpoint = path + "?experiment=" + exp.id;
   const confirmation = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -960,7 +976,9 @@ export function Optimizer({
           )}
         </p>
       ) : (
-        !eligible && <p role="alert">{problem(Error("NEED_VERIFIED"))}</p>
+        !eligible && <p role="alert">{exp.comparable === false && exp.ended ?
+          l("本次实验未通过可比性检查。请查看性能分析，按原计划重新实验。", "This experiment is not comparable. Check the analysis and run a new pair.") :
+          problem(Error("NEED_VERIFIED"))}</p>
       )}
       {offline && (
         <p role="alert">
@@ -1096,6 +1114,7 @@ export function Optimizer({
       ) : null}
       {s && r && current && (
         <>
+          <EnvironmentStatus environment={current.environment} started={s.started} ended={s.ended} optimization />
           <div className="optimizer-summary">
             <div className="optimizer-line">
               <b>

@@ -1,5 +1,7 @@
 # YarnPilot · Docker 离线安装
 
+> 开发分支 alpha.14 的实验和优化要求管理服务容器可直接读取 ResourceManager 及目标队列的实时指标。默认按独立集群检查，持续繁忙或缺少指标时不提交新轮。参见[服务配置](../server/README.md)。下述稳定发行包仍以其附带说明为准。
+
 从 [Releases](https://github.com/a3354547604-stack/YarnPilot/releases) 下载带有 `docker-linux-amd64.zip` 后缀的离线包和同名 `.sha256`。本包面向 x86-64 Linux 容器。Windows x64 可使用 Docker Desktop 的 Linux 容器。需要 Docker Engine 和支持 `up --wait` 的 Compose v2 或更新版。启动时无需访问镜像仓库，也不用安装 Java、Node.js 或 Maven。
 
 在下载目录核对 SHA-256 后解压到独立目录。Linux 可执行 `sha256sum -c 文件名.zip.sha256`，Windows PowerShell 可执行 `Get-FileHash 文件名.zip`，对照校验文件首列。请将文件名替换为实际下载名称。

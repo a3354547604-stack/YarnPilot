@@ -1,3 +1,5 @@
+import { OverlapNote } from "./Experiments";
+import { EnvironmentStatus, envReason } from "./Environment";
 import { ChoiceTrack } from "./ChoiceTrack";
 import { ExperimentArchiveLink } from "./HBasePanel";
 import { useState, useEffect } from "react";
@@ -74,6 +76,8 @@ export type Report = {
   missingMetrics: string[];
   validation: {
     comparable: boolean;
+    grade?: string;
+    complete?: boolean;
     verified: number;
     planned: number;
     reasons: string[];
@@ -94,6 +98,7 @@ const seconds = (ms: number) =>
 const time = (x: Time) => (x.value == null ? "—" : seconds(x.value));
 const name = (job: Job) => t(templates[job.template].label);
 function issue(key: string) {
+  if (envReason(key)) return envReason(key);
   const messages: Record<string, [string, string]> = {
     NOT_SUBMITTED: ["未提交", "Not submitted"],
     RUN_MISMATCH: ["运行关联异常", "Run mismatch"],
@@ -586,6 +591,8 @@ export function ExperimentAnalysis({
           {l(" 组", repeats === 1 ? " pair" : " pairs")} · {loadStatus(item)}
         </small>
       </ReportTools>
+      <EnvironmentStatus {...item} comparable={comparable} />
+      <OverlapNote item={item} />
       {comparable && repeats > 1 && (
         <ChoiceTrack
           className="analysis-switch"
@@ -632,7 +639,9 @@ export function ExperimentAnalysis({
       ) : (
         <section className="an-unavailable">
           <h3>
-            {l("证据不足，暂不比较", "Insufficient evidence for comparison")}
+            {data.validation.grade === "OBSERVATION" ? l("仅供观察", "Observation only") :
+              data.validation.grade === "INVALID" ? l("实验无效", "Invalid experiment") :
+              l("证据不足，暂不比较", "Insufficient evidence for comparison")}
           </h3>
           <p>{reasons.map(issue).join(" · ")}</p>
           <small>

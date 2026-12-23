@@ -49,7 +49,7 @@ class JobsTest {
         var tree=json.createObjectNode();
         var records=tree.putObject("apps").putArray("app");
         for (int i=0;i<count;i++) {
-            records.addObject().put("id","application_1234_000"+i).put("user","pilot")
+            records.addObject().put("id","application_1234_"+(Integer.toUnsignedLong(id.hashCode())*10+i)).put("user","pilot")
                 .put("name","yp-"+id).put("applicationTags","yp-"+id).put("state","FINISHED").put("finalStatus","SUCCEEDED");
         }
         when(rm.read(url,"apps?applicationTags=yp-"+id)).thenReturn(tree);
@@ -173,7 +173,7 @@ class JobsTest {
         var pending=restored.confirm(id);
         assertEquals("UNKNOWN",pending.state());
         assertEquals("SSH_FAILED",pending.issue());
-        assertEquals("application_1234_0000",pending.apps().getFirst().id());
+        assertEquals("application_1234_"+(Integer.toUnsignedLong(id.hashCode())*10),pending.apps().getFirst().id());
         assertNull(pending.ended());
         response(id,2,"apple\t1");
         restored.reconcile(id);
@@ -305,6 +305,7 @@ class JobsTest {
         experimentService=spy(experimentService);
         var view=mock(Experiments.View.class);
         when(view.state()).thenReturn("SUCCEEDED");
+        when(view.comparable()).thenReturn(true);
         doReturn(view).when(experimentService).detail(token);
         reports=mock(ExperimentReport.class);
         var verified=mock(ExperimentReport.Report.class);
@@ -426,6 +427,23 @@ class JobsTest {
         assertEquals(0,jobs.list().size(),"No nodes now");
         assertEquals("INCOMPLETE",optimizer.detail(searchId).search().state());
     }
+    private List<String> verifiedRuns(int round, Instant at) {
+        var plan=experimentService.owned(token);
+        var ids=List.of(Datasets.id(),Datasets.id(),Datasets.id());
+        for(int k=0;k<ids.size();k++){
+            var slot=plan.slots().get(k);
+            var template=plan.spec().tasks().get(k).template();
+            var draft=new Jobs.Draft("test",template,slot.data().id(),plan.spec().queue());
+            var review=new Jobs.Review(ids.get(k),draft,slot.data(),binding,"out",slot.expected(),null);
+            var apps=new ArrayList<Jobs.App>();
+            for(int n=0;n<("daily".equals(template)?2:1);n++)
+                apps.add(new Jobs.App("application_1234_"+round+k+n,"FINISHED","SUCCEEDED",0,0,100));
+            store.save("run",ids.get(k),new Jobs.Run(review,"SUCCEEDED",false,at,
+                at.plusMillis(50),apps,"","",slot.expected().lines()));
+        }
+        return ids;
+    }
+
     @Test void completedTrialsSurviveRestartPastTimeout(){
         verifiedExperiment();
         var trials=new ArrayList<Tuning.Trial>();
@@ -435,7 +453,7 @@ class JobsTest {
             var step=Tuning.next(rules,trials);
             var start=begin.plusSeconds(10*i);
             var load=new ExperimentLoad(start,0L,0L,0L,0L,2L,"");
-            trials.add(new Tuning.Trial(step.phase(),step.limit(),List.of(),load,start,start.plusSeconds(2),
+            trials.add(new Tuning.Trial(step.phase(),step.limit(),verifiedRuns(i,start),load,start,start.plusSeconds(2),
                 step.limit()==1?100L:50L,50L,""));
         }
         store.save("optimization",searchId,new Optimizations.Search(searchId,draft(6),begin,begin,null,"RUNNING","",trials));
@@ -590,7 +608,7 @@ class JobsTest {
         var load=new ExperimentLoad(Instant.EPOCH,0L,0L,0L,0L,2L,"");
         for(int i=0;i<6;i++){
             var step=Tuning.next(rules,trials);
-            trials.add(new Tuning.Trial(step.phase(),step.limit(),List.of(),load,Instant.EPOCH,Instant.now(),
+            trials.add(new Tuning.Trial(step.phase(),step.limit(),verifiedRuns(i,Instant.EPOCH),load,Instant.EPOCH,Instant.now(),
                 step.limit()==1?100L:50L,50L,""));
         }
         store.save("optimization",searchId,new Optimizations.Search(searchId,draft(6),Instant.EPOCH,
@@ -609,10 +627,10 @@ class JobsTest {
         var replay=Datasets.id();
         optimizer.save(replay,checked,new Optimizations.Draft(token,rules,3,2));
         optimizer.tick();
-        assertTrue(jobs.list().isEmpty());
+        assertEquals(18,jobs.list().size());
         optimizer.start(replay);
         optimizer.tick();
-        assertEquals(2,jobs.list().size());
+        assertEquals(20,jobs.list().size());
         optimizer.stop(replay);
         assertNull(optimizer.detail(replay).verdict());
     }
@@ -636,6 +654,23 @@ class JobsTest {
             tasks.add(new Experiments.Choice(template,id));
         }
         when(client.execute(eq(target),anyString(),eq(60))).thenReturn("OK");
+        // Exercise dispatch independently of the scheduled sampler (covered by EnvironmentGuardTest).
+        var guard=mock(EnvironmentGuard.class);
+        var book=mock(EnvironmentGuard.Book.class);
+        var sealed=mock(EnvironmentGuard.Stage.class);
+        when(sealed.sealed()).thenReturn(Instant.EPOCH);
+        when(book.last()).thenReturn(sealed);
+        when(book.rounds()).thenReturn(Collections.nCopies(10,sealed));
+        when(book.problem()).thenReturn("");
+        when(book.trusted(anyList())).thenAnswer(call->"MATCHED".equals(ExperimentLoad.compare(call.getArgument(0))));
+        when(guard.book(anyString())).thenReturn(book);
+        when(guard.canContinue(anyString(),anyInt())).thenReturn(true);
+        when(guard.poll(anyString(),any())).thenAnswer(call->{
+            var x=ExperimentLoad.capture(rm,binding);
+            return new EnvironmentGuard.Sample(x,null,null,null,null,null,null,null,null,x.reason());
+        });
+        when(guard.admit(anyString(),anyInt(),any())).thenAnswer(call->((EnvironmentGuard.Sample)call.getArgument(2)).load());
+        doReturn(guard).when(space).environment(anyString());
         experimentService=new Experiments(jobs,space,datasets,store);
         return new Experiments.Spec("course","default",List.copyOf(tasks),"daily",2);
     }
@@ -832,9 +867,8 @@ class JobsTest {
         assertEquals("VARIED",result.loadComparison());
         assertEquals(0L,result.rounds().get(0).load().running());
         assertEquals(1L,result.rounds().get(2).load().running());
-        assertEquals((result.rounds().get(0).elapsedMs()+result.rounds().get(2).elapsedMs())/2.0,
-            result.serialMedian().elapsedMs());
-        assertEquals(result.serialMedian().elapsedMs()/result.parallelMedian().elapsedMs(),result.speedup());
+        assertNull(result.serialMedian());
+        assertNull(result.speedup());
         verify(rm,times(4)).read(url,"metrics");
     }
 
@@ -879,10 +913,10 @@ class JobsTest {
         experimentService.save(token,checked,spec);
         experimentService.start(token);
         experimentService.tick();
-        var sample=experimentService.detail(token).rounds().getFirst().load();
+        var sample=ExperimentLoad.capture(rm,binding);
         assertEquals("DENIED",sample.reason());
         assertNull(sample.running());
-        assertEquals(1,jobs.list().size());
+        assertEquals(0,jobs.list().size());
         var partial=ExperimentLoad.parse(json.readTree("{\"appsRunning\":0,\"appsPending\":-1}"),Instant.now());
         assertEquals("PARTIAL",partial.reason());
         assertEquals(0L,partial.running());

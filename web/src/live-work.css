@@ -698,3 +698,26 @@ dialog.add-input {
   white-space: nowrap;
 }
 .live-work .run-timing p { margin: 8px 0 14px; line-height: 1.6; }
+
+.env-status {
+  margin: 14px 0;
+  padding: 14px 18px;
+  background: color-mix(in srgb,currentColor 6%,transparent);
+  border-radius: 20px;
+  font-size: 14px;
+  line-height: 1.7;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.env-status .row { flex-wrap: wrap; gap: 4px 12px; }
+.env-status .row > strong { font-size: 16px; line-height: 1.45; text-wrap: balance; }
+.env-status .row > small { font-size: 13px; }
+.env-status .env-round { font-size: 13px; }
+.env-status progress { width: 100%; height: 6px; accent-color: #008d8a; }
+.env-status details { margin: 8px 0 0; }
+.env-round { padding-block: 10px; }
+.env-round + .env-round { border-top: 1px solid color-mix(in srgb,currentColor 10%,transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  .env-status details[open] .env-round { animation: env-entry .22s ease-out both; }
+  @keyframes env-entry { from { opacity: 0; transform: translateY(-4px); } }
+}

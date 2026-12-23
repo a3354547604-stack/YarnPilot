@@ -29,11 +29,15 @@ final class ExperimentReport {
                        Resources resources) {}
     record Conditions(String cluster,String queue,String critical,int limit,int repeats,int budget,
                       Integer deadlineSeconds,String loadComparison) {}
-    record Validation(boolean comparable,int verified,int planned,List<String> reasons) {}
+    record Validation(boolean comparable,int verified,int planned,List<String> reasons,String grade,boolean complete) {
+        Validation(boolean comparable,int verified,int planned,List<String> reasons){
+            this(comparable,verified,planned,reasons,comparable?"COMPARABLE":"INCOMPLETE",verified==planned);
+        }
+    }
     record Summary(Pair total,Pair critical,Double speedup,Double reduction) {}
     record Report(String experiment,String state,String source,String formula,Conditions conditions,
                   Validation validation,Summary summary,List<RoundResult> rounds,List<Job> perJob,
-                  Set<String> missingMetrics,List<Evidence> evidenceRefs) {}
+                  Set<String> missingMetrics,List<Evidence> evidenceRefs,EnvironmentGuard.Book environment) {}
 
     private final Experiments experiments;
     private final Jobs jobs;
@@ -100,7 +104,16 @@ final class ExperimentReport {
         }
         int planned=spec.tasks().size()*2*spec.repeats();
         if(verified!=planned)reasons.add("INCOMPLETE");
-        boolean valid=reasons.isEmpty();
+        boolean complete=verified==planned && reasons.isEmpty();
+        boolean invalid=reasons.stream().anyMatch(s->Tuning.invalidInput(s) ||
+            Set.of("OUTPUT_MISMATCH","COUNTER_MISMATCH","APP_MISMATCH","RUN_MISMATCH").contains(s));
+        var environment=view.environment();
+        if(!environment.problem().isEmpty())reasons.add(environment.problem());
+        if(view.started()!=null && environment.rounds().isEmpty())reasons.add("ENV_LEGACY");
+        if("VARIED".equals(view.loadComparison()))reasons.add("LOAD_CHANGED");
+        if(!view.comparable() && reasons.isEmpty())reasons.add("ENV_UNKNOWN");
+        boolean valid=complete && reasons.isEmpty() && view.comparable();
+        String grade=invalid?"INVALID":!complete?"INCOMPLETE":valid?"COMPARABLE":"OBSERVATION";
         var jobsSummary=new ArrayList<Job>();
         for(int j=0;j<all.size();j++){
             var slot=plan.slots().get(j);
@@ -115,7 +128,7 @@ final class ExperimentReport {
         var summary=new Summary(total,critical,valid?total.serial.value/total.parallel.value:null,
             valid?1.0-total.parallel.value/total.serial.value:null);
         return new Report(id,view.state(),"history","v1",conditions,
-            new Validation(valid,verified,planned,List.copyOf(reasons)),summary,rounds,jobsSummary,missing,evidence);
+            new Validation(valid,verified,planned,List.copyOf(reasons),grade,complete),summary,rounds,jobsSummary,missing,evidence,environment);
     }
 
     private static String verify(Plan p,int j,int i,Jobs.Run run,Set<String> runs,Set<String> apps){

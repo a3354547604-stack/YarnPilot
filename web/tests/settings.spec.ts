@@ -925,6 +925,8 @@ test("实验回放与分析按轮查询，资源缺口不插值，证据不全�
     root: "/test",
     speedup: 1,
     reduction: 0,
+    comparable: true,
+    loadComparison: "MATCHED",
     rounds: starts.map((start, i) => ({
       limit: i + 1,
       start,

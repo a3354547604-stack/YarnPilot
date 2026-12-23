@@ -27,7 +27,7 @@ function fixture(id = "a", parallel = 9100) {
     started: new Date(start).toISOString(),
     ended: new Date(start + 30000).toISOString(),
     state: "SUCCEEDED",
-    loadComparison: "VARIED",
+    loadComparison: "MATCHED",
   };
   const duration = pair(11300, parallel),
     sha = "e".repeat(64);
@@ -250,4 +250,16 @@ test("离线 HTML 禁止外部资源并提供打印样式", () => {
   assert.match(page, /default-src &#39;none&#39;/);
   assert.match(page, /@media print/);
   assert.doesNotMatch(page, /https?:|<script|<iframe|<form|<link|<object/);
+});
+
+test("条件变化或历史缺失环境证据不导出加速比", () => {
+  for (const load of ["VARIED","UNKNOWN"]) {
+    const x = fixture();
+    x.item.loadComparison = load;
+    const bundle = prepare(x);
+    assert.equal(bundle.current.validation.comparable,false);
+    assert.equal(bundle.current.summary.speedup,null);
+    assert.doesNotMatch(html(bundle,"zh"), /缩短 2.200 s/);
+    assert.match(csv(bundle), /false/);
+  }
 });

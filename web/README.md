@@ -1,4 +1,6 @@
-# YarnPilot Web · v0.5.1-alpha.13
+# YarnPilot Web · v0.5.1-alpha.14
+
+实验起点和运行检查均来自服务端。真实浏览器回归需设置 `YARNPILOT_LAB` 为隔离实例本机地址，`YARNPILOT_ENV_ACCEPTED` 为默认采样的三组可比较实验 ID，`YARNPILOT_ENV_OBSERVED` 为单组外部提交干扰实验 ID。临界值用例再设置 `YARNPILOT_ENV_NEAR_MISS` 为该三组实验下复测降幅略低于 5% 的优化 ID。运行 `npx playwright test environment.spec.ts --workers=1`，仅读取记录并检查 HTML、CSV、JSON 下载。
 
 保存连接后提供完整导航。没有作业客户端时可浏览模板、运行历史、实验和优化结果，配置入口跟随需要执行的任务。客户端检查、确认启用、编辑和停用分开处理。运行 `npx playwright test access.spec.ts` 验证入口坐标、状态切换、操作请求与配置后返回。
 

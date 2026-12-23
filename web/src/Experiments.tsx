@@ -1,3 +1,4 @@
+import { EnvironmentStatus, envReason, type Environment } from "./Environment";
 import { GlassSelect } from "./GlassSelect";
 import { useEffect, useState, useRef } from "react";
 import {
@@ -74,6 +75,7 @@ type Task = {
   }[];
 };
 export type Round = {
+  launchOverlap?: boolean | null;
   limit: number;
   start: number | null;
   end: number | null;
@@ -108,6 +110,8 @@ export type Experiment = {
   checked: string;
   rounds: Round[];
   used: number;
+  environment?: Environment;
+  comparable?: boolean;
   loadComparison: "UNKNOWN" | "PENDING" | "MATCHED" | "VARIED";
   serialMedian: Median | null;
   parallelMedian: Median | null;
@@ -457,6 +461,19 @@ function PlanEditor({
   );
 }
 
+export function OverlapNote({ item }: { item: Experiment }) {
+  const parallel = item.rounds.filter(r => r.limit > 1 && r.end);
+  if (!parallel.length || !item.environment) return null;
+  const measured = parallel.filter(r => r.launchOverlap != null);
+  const overlap = measured.filter(r => r.launchOverlap).length;
+  return <p className="an-note">
+    {l("比较的是从提交到完成的用时，并发提交不保证同时计算。", "Timings cover submission through completion. Concurrent submission does not guarantee parallel computation.")}
+    {measured.length > 0
+      ? l(`可核对的 ${measured.length} 轮并发中，${overlap} 轮有不同作业的 YARN 应用在启动后时段重叠。`,
+          ` In ${overlap} of ${measured.length} measured parallel rounds, applications of different jobs overlapped after launch.`)
+      : l("缺少应用启动时间，无法核对重叠。", "Launch times are unavailable.")}
+  </p>;
+}
 function Overview({ item }: { item: Experiment }) {
   const multi = item.spec.repeats > 1;
   const a = multi ? item.serialMedian : item.rounds[0],
@@ -481,7 +498,7 @@ function Overview({ item }: { item: Experiment }) {
       l("加速比", "Speedup"),
       item.speedup === null ? "—" : item.speedup.toFixed(2) + "×",
       gain === null
-        ? l("需全部成功且输出一致", "Requires matching outputs")
+        ? l("需通过输出和环境检查", "Requires output and environment checks")
         : (gain >= 0
             ? l("耗时减少 ", "Time saved ")
             : l("耗时增加 ", "Time added ")) +
@@ -839,6 +856,7 @@ function Report({
               </>
             )}
           </p>
+          <p>{l("每轮开始前自动等待集群空闲并连续检查资源。共享集群持续繁忙时会停止，不会中断其他作业。", "Each round waits for stable idle resources. A busy cluster times out without interrupting other jobs.")}</p>
           <Allowance spec={item.spec} />
           {binding && (!sameClient || blocked) && (
             <p role="alert">
@@ -850,6 +868,8 @@ function Report({
         </div>
       ) : (
         <>
+          <EnvironmentStatus {...item} />
+          {item.ended && <OverlapNote item={item} />}
           {item.ended ? (
             <Overview item={item} />
           ) : (
@@ -895,7 +915,7 @@ function Report({
                 "实验未完整通过，已停止追加提交。",
                 "Comparison incomplete. No further submissions.",
               )}{" "}
-              {item.issue}
+              {envReason(item.issue) || item.issue}
             </p>
           )}
           {item.state === "STOPPING" && (

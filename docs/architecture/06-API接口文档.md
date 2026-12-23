@@ -1,5 +1,20 @@
 # 06 API 接口文档
 
+## v0.5.1-alpha.14 · 实验和优化响应增量
+
+沿用 `/api/v1/work` 的实验详情、报告及优化详情。无新提交参数。`environment.requested` 为本次请求时刻，历史可空。`environment.rounds[]` 按零基索引记录检查状态。等待中批次尚未结束，当前检查的 `admitted` 为空，不应当成已提交作业。
+
+| 字段 | 语义 |
+|---|---|
+| index、policy、streak、window | 轮序、samples / intervalMs / timeoutMs、连续有效数及对应读数 |
+| since、last、admitted、releaseMs | 开始检查、最新起点检查、放行时刻和等到空闲的毫秒数。前三项为 ISO 时间，放行前用 last−since 展示已等待。 |
+| first、current、observation | 首读、起点检查最新值、运行中保留的异常或最后读数。含 load、base、submitted（集群累计提交数）、containers、队列及可用资源。缺测值为 null。 |
+| reason、checked、checks、interference、sealed | 等待原因、运行检查时刻及次数、首次干扰原因、收尾时刻 |
+
+实验详情新增 `comparable`，轮次 `launchOverlap` 为空表示不适用或无法确认。报告 `validation.complete` 表示计划执行证据完整，`grade` 取 COMPARABLE、OBSERVATION、INCOMPLETE、INVALID。须使用 `validation.comparable` 控制比较，不能只看 SUCCEEDED 或 MATCHED。不可比时保留逐轮观测，汇总加速比为空。优化缺少证据时不返回可采用的胜者。
+
+ENV_TIMEOUT 为放行超时，区别于 ROUND_TIMEOUT 和 TOTAL_TIMEOUT。ENV_MISMATCH 表示基准不同，ENV_GAP 表示过程检查缺口，ENV_ACTIVITY 表示提交计数不符，ENV_UNKNOWN 表示无法确认，ENV_LEGACY 表示历史未采集，LOAD_CHANGED 表示已有起点值不同。判据见[决策 006](../decisions/006-实验环境与结论可信度.md)。
+
 ## v0.5.1-alpha.13 · 作业耗时
 
 `GET /api/v1/work/runs/{id}/timing` 返回 `{run,input,scope,cleanupState}`，未找到或非当前连接返回 RUN_MISSING。run 包含 elapsedMs、yarnMs、outsideMs、launchWaitMs 和可选 trace。trace.stages 的键为 dispatch、pre、engine、submit、read、post、verify、Map、Reduce，单位毫秒。trace.events 含 at、state、issue。input 为[副本计时](05-数据库设计.md)或 null，scope 为 run、experiment、optimization 或 null，清理异步完成后可重新查询。

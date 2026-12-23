@@ -1,4 +1,8 @@
-# YarnPilot 本机服务 · v0.5.1-alpha.13
+# YarnPilot 本机服务 · v0.5.1-alpha.14
+
+## 独立集群实验的服务参数
+
+通常保留默认值。需要调整时，在 `java -jar` 的 `-jar` 前传入 JVM 系统属性，例如 `-Dyarnpilot.environment.timeout-ms=90000`。`yarnpilot.environment.samples` 默认 3，范围 3–10。`yarnpilot.environment.interval-ms` 默认 2000，范围 500–10000。`yarnpilot.environment.timeout-ms` 默认 60000，最小为样本数乘间隔，最大 600000。非法范围会拒绝初始化。避免在运行中更换策略。请确保能读取同一 RM 的 info、scheduler 和 metrics，检查队列名称能否唯一定位。参见[策略和限制](../docs/decisions/006-实验环境与结论可信度.md)。
 
 保存客户端时支持校验页面所见的连接、集群编号和当前绑定版本，避免长时间检查覆盖另一页的停用或重配。停用后保留按连接隔离的本机历史查询和导出。原有 SQLite 表无需迁移。详见[客户端接口](../docs/architecture/06-API接口文档.md)。
 
@@ -59,7 +63,7 @@ java -jar server/target/yarnpilot.jar
 维护者需要 Python 3.11 以上、Docker BuildKit、Compose 和已经核准的原生 ZIP 及同名 `.sha256`。从仓库根目录执行以下命令，按实际发布版本替换文件名。
 
 ```sh
-python3 deploy/package-image.py server/target/YarnPilot-0.5.1-alpha.13.zip
+python3 deploy/package-image.py server/target/YarnPilot-0.5.1-alpha.14.zip
 ```
 
 脚本核对 ZIP 摘要、JAR 和页面版本，只向 Docker 发送必要的镜像配置、原版 JAR 和第三方声明。运行镜像在随机项目、回环端口和临时卷中通过健康检查后才生成离线包。发布使用独立的 `YarnPilot-版本-docker-linux-架构.zip` 和同名 `.sha256`。如需从其他受信源取得基础镜像，可设置 `BASE_REGISTRY`。已有同名离线包时请先归档。只发布经过真实测试的架构，上传后重新核对 GitHub 附件的 SHA-256。

@@ -82,6 +82,7 @@ final class ResourceManager {
             request = (HttpURLConnection) endpoint.openConnection(Proxy.NO_PROXY);
             request.setInstanceFollowRedirects(false);
             request.setUseCaches(false);
+            request.setRequestProperty("Cache-Control","no-cache, no-store");
             request.setConnectTimeout(1800);
             request.setReadTimeout(2200);
             request.setRequestProperty("Accept", "application/json");

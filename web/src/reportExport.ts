@@ -5,6 +5,7 @@ import type { Template } from "./templates";
 export type RecordSource = { item: Experiment; data: Report };
 const codes = new Set(
   (
+    "ENV_LEGACY ENV_UNKNOWN ENV_GAP ENV_TIMEOUT ENV_MISMATCH ENV_ACTIVITY LOAD_CHANGED OBSERVATION COMPARABLE INVALID INPUT_UNVERIFIED INPUT_MISSING " +
     "MATCHED VARIED UNKNOWN PENDING LEGACY LOAD NO_SAMPLES TRUNCATED GAPS CLUSTER QUEUE " +
     "WAITING RUNNING FINISHED KILLED SUCCEEDED FAILED CANCELLED CANCELING STOPPING QUEUED SUBMITTING BUDGET_EXHAUSTED " +
     "NOT_SUBMITTED RUN_MISMATCH INPUT_CHANGED MISSING_APP APP_MISMATCH OUTPUT_MISMATCH INVALID_TIME NOT_STARTED INCOMPLETE NOT_COMPARABLE " +
@@ -70,6 +71,7 @@ function project({ item, data }: RecordSource, cluster: string, queue: string) {
   )
     throw Error("MISSING_EVIDENCE");
   const valid =
+    item.loadComparison === "MATCHED" && item.comparable !== false &&
     v.comparable === true && v.verified === v.planned && v.reasons.length === 0;
   const pair = (p: Report["summary"]["total"]) => ({
     serialMs: valid ? number(p.serial.value) : null,
@@ -78,11 +80,13 @@ function project({ item, data }: RecordSource, cluster: string, queue: string) {
   });
   const rounds = data.rounds.map((r, i) => {
     if (i !== r.index) throw Error("ROUND_ORDER");
+    const check = item.environment?.rounds[i];
     const load = item.rounds[i].load,
       res = r.resources;
     return {
       round: roundLabel(i),
       limit: i % 2 ? number(spec.limit) : 1,
+      launchOverlap: typeof item.rounds[i].launchOverlap === "boolean" ? item.rounds[i].launchOverlap : null,
       startMs: timestamp(item.rounds[i].start),
       endMs: timestamp(item.rounds[i].end),
       totalMs: number(r.total.value),
@@ -99,6 +103,13 @@ function project({ item, data }: RecordSource, cluster: string, queue: string) {
         nodes: number(load?.activeNodes),
         reason: code(load?.reason ?? "NOT_STARTED"),
       },
+      environment: check ? {
+        policy: "DEDICATED",
+        waitMs: check.admitted ? number(Date.parse(check.admitted) - Date.parse(check.since)) : null,
+        untilIdleMs: number(check.releaseMs), stable: number(check.streak),
+        required: number(check.policy.samples), runtimeChecks: number(check.checks),
+        issue: code(check.interference || check.reason),
+      } : null,
       periodMs: number(res.periodMs),
       points: number(res.points),
       gaps: number(res.gaps),
@@ -188,6 +199,7 @@ function project({ item, data }: RecordSource, cluster: string, queue: string) {
     },
     validation: {
       comparable: valid,
+      grade: code(valid ? "COMPARABLE" : v.grade === "INVALID" ? "INVALID" : v.complete ? "OBSERVATION" : "INCOMPLETE"),
       verified: number(v.verified),
       planned: number(v.planned),
       reasons: v.reasons.map(code),
@@ -223,6 +235,8 @@ function compare(
 ) {
   const changes: Condition[] = [];
   if (
+    JSON.stringify(source.item.environment?.rounds[0]?.current.base) !==
+      JSON.stringify(other.item.environment?.rounds[0]?.current.base) ||
     source.item.mode !== other.item.mode ||
     source.item.actor !== other.item.actor ||
     source.item.root !== other.item.root
@@ -334,6 +348,14 @@ export function csv(bundle: Bundle) {
           source: "history",
           experiment_state: r.state,
           comparable: r.validation.comparable,
+          grade: r.validation.grade,
+          launch_overlap: round.launchOverlap ?? "",
+          policy: round.environment?.policy ?? "",
+          environment_wait_ms: round.environment?.waitMs ?? null,
+          until_idle_ms: round.environment?.untilIdleMs ?? null,
+          stable_samples: round.environment?.stable ?? null,
+          required_samples: round.environment?.required ?? null,
+          environment_issue: round.environment?.issue ?? "",
           issues: r.validation.reasons.join("|"),
           cluster: c.cluster,
           queue: c.queue,

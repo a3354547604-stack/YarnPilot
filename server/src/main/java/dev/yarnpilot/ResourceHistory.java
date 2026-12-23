@@ -114,7 +114,7 @@ final class ResourceHistory {
             count(q,"numActiveApplications"),count(q,"numPendingApplications"));
     }
 
-    private static void collect(JsonNode node,String name,String parent,List<JsonNode> matches,int depth) {
+    static void collect(JsonNode node,String name,String parent,List<JsonNode> matches,int depth) {
         if (depth>32) throw new ResourceManager.Failure(ResourceManager.Status.INVALID_RESPONSE,200);
         String local=node.path("queueName").asText(depth==0?"root":"");
         String path=node.path("queuePath").asText(parent.isEmpty()?local:parent+"."+local);

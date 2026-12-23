@@ -72,10 +72,31 @@ class ExperimentReportTest {
         }
         var spec=new Spec("test","default",choices,"daily",2,2,8,10);
         store.save("plan",id,new Plan(id,spec,binding,slots,now));
-        store.save("experiment",id,new Batch(id,now,state.equals("RUNNING")?null:now.plusSeconds(200),state,"",null));
+        var loads=new HashMap<Integer,ExperimentLoad>();
+        var stages=new ArrayList<EnvironmentGuard.Stage>();
+        if(!fault.equals("LEGACY"))for(int i=0;i<4;i++){
+            var at=now.plusSeconds(60L*i);
+            var window=new ArrayList<EnvironmentGuard.Sample>();
+            for(int k=-2;k<=0;k++)window.add(EnvironmentGuardTest.idle(at.plusSeconds(k*2)));
+            loads.put(i,window.getLast().load());
+            stages.add(EnvironmentGuardTest.sealed(i,window));
+        }
+        store.save("environment/experiment",id,new EnvironmentGuard.Book(stages));
+        store.save("experiment",id,new Batch(id,now,state.equals("RUNNING")?null:now.plusSeconds(200),state,"",loads));
         var jobs=new Jobs(space,datasets,store);
+        when(space.environment("experiment")).thenReturn(new EnvironmentGuard(store,rm,"experiment"));
         var service=new Experiments(jobs,space,datasets,store);
         return new ExperimentReport(service,jobs,new ResourceHistory(service,store,rm));
+    }
+
+    @Test void legacyWithoutProofRetainsTimingsButNeverRecommends() {
+        var r=fixture("SUCCEEDED","LEGACY").report(id);
+        assertFalse(r.validation().comparable());
+        assertTrue(r.validation().complete());
+        assertEquals("OBSERVATION",r.validation().grade());
+        assertTrue(r.validation().reasons().contains("ENV_LEGACY"));
+        assertNull(r.summary().speedup());
+        assertNotNull(r.rounds().getFirst().total().value());
     }
 
     @Test void verifiedHistoryRebuildsIndependentMediansWithoutReadingTheCluster() throws Exception {
@@ -93,7 +114,7 @@ class ExperimentReportTest {
         assertEquals(2000,daily.delivery().savedMs());
         assertFalse(r.rounds().getFirst().onTime());
         assertTrue(r.rounds().getLast().onTime());
-        assertTrue(r.missingMetrics().containsAll(List.of("LOAD","NO_SAMPLES")));
+        assertTrue(r.missingMetrics().containsAll(List.of("NO_SAMPLES")));
         assertNull(r.rounds().getFirst().resources().cluster().memoryMB());
         assertEquals(8,r.evidenceRefs().stream().map(ExperimentReport.Evidence::ref).distinct().count());
         assertEquals(12,r.evidenceRefs().stream().mapToInt(e->e.applications().size()).sum());

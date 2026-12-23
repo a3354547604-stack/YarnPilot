@@ -28,6 +28,8 @@ final class WorkSpace {
         this.rm = rm;
     }
 
+    EnvironmentGuard environment(String kind) {return new EnvironmentGuard(store,rm,kind);}
+
     Settings.Profile profile() {
         var p = settings.current().connection();
         check(p != null, "PROFILE_REQUIRED");

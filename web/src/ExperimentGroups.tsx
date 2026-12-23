@@ -279,8 +279,8 @@ export function LoadTable({ item }: { item: Experiment }) {
       </div>
       <small>
         {l(
-          "每轮首次提交前从 ResourceManager 读取一次集群指标。这些读数不代表整个运行过程的负载。",
-          "One cluster sample before each round. Matching starts do not guarantee equal load throughout.",
+          "这里列出每轮首次提交前的读数。起点相同仍可能出现运行中的负载波动。",
+          "Last reading before each round. Matching starts do not guarantee equal load throughout.",
         )}
       </small>
     </details>

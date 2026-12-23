@@ -265,6 +265,8 @@ function detail(r: SafeReport, l: Translator, reference: boolean) {
  <p>${l("集群", "Cluster")} ${c.cluster}　/　${l("队列", "Queue")} ${c.queue}　·　A ×1　B ×${c.limit}　·　${c.repeats} ${l("组", c.repeats === 1 ? "pair" : "pairs")}　·　${l("提交上限", "Budget")} ${c.budget}　·　${l("时限", "Deadline")} ${c.deadlineSeconds == null ? "—" : c.deadlineSeconds + " s"}</p>
  </header>
  ${summary(r, l)}
+ ${table([l("轮次","Round"),l("独立集群 · 等待","Dedicated · Wait"),l("连续稳定 / 要求","Stable / Required"),l("运行中检查","Runtime checks"),l("启动后重叠","Post-launch overlap"),l("环境异常","Environment issue")],
+ r.rounds.map(x=>[x.round,sec(x.environment?.waitMs ?? null),x.environment ? `${x.environment.stable} / ${x.environment.required}` : "—",x.environment?.runtimeChecks ?? "—",x.launchOverlap == null ? "—" : x.launchOverlap ? l("是","Yes") : l("否","No"),x.environment?.issue || "—"]))}
  <p class="note">${load}${l("结果只描述这次实验，不能据此确定最优并发数。", "These results describe this experiment only and do not determine an optimal concurrency level.")}</p>
  ${evidence(r, l)}
  </article>`;

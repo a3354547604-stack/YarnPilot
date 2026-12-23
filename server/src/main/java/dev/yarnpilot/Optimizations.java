@@ -44,10 +44,11 @@ final class Optimizations {
         }
     }
     record Progress(String id,String state,List<String> apps) {}
-    record View(Search search,List<Candidate> candidates,Verdict verdict,List<List<Progress>> runs) {}
+    record View(Search search,List<Candidate> candidates,Verdict verdict,List<List<Progress>> runs,EnvironmentGuard.Book environment) {}
     record History(List<View> items,List<Version> versions,String activeExperiment) {}
     record Change(int revision,Integer restore) {}
 
+    final EnvironmentGuard guard;
     private final WorkStore store;
     private final WorkSpace space;
     private final Jobs jobs;
@@ -58,6 +59,7 @@ final class Optimizations {
     private volatile Search active;
 
     Optimizations(WorkStore store,WorkSpace space,Jobs jobs,Datasets data,Experiments experiments,ExperimentReport reports) {
+        this.guard=space.environment("optimization");
         this.store=store;
         this.space=space;
         this.jobs=jobs;
@@ -117,12 +119,32 @@ final class Optimizations {
         var rows=s.trials.stream().map(t->t.ids().stream().map(this::progress).toList()).toList();
         if(compromised(s)){
             var invalid=s.change(s.ended==null?"STOPPING":"FAILED",invalidReason(s),s.ended);
-            return new View(invalid,List.of(),null,rows);
+            return new View(invalid,List.of(),null,rows,guard.book(s.id));
+        }
+        var evidence=guard.book(s.id);
+        if(!s.trials.isEmpty() && (!evidence.trusted(s.trials.stream().map(Trial::load).toList()) ||
+            !experiments.detail(s.draft.experiment).comparable())){
+            return new View(s,List.of(),null,rows,evidence);
+        }
+        if(s.ended!=null && s.state.equals("FINISHED") && !evidence.rounds().isEmpty()){
+            var plan=experiments.owned(s.draft.experiment);
+            var runs=new HashSet<String>();
+            var apps=new HashSet<String>();
+            for(var trial:s.trials){
+                if(!trial.issue().isEmpty() && !"DEADLINE".equals(trial.issue()))continue;
+                if(trial.ids().size()!=plan.slots().size())return new View(s,List.of(),null,rows,evidence);
+                for(int i=0;i<trial.ids().size();i++){
+                    String id=trial.ids().get(i);
+                    var r=jobs.find(id);
+                    if(!ExperimentReport.verifyRun(plan,i,id,r,runs,apps).isEmpty() ||
+                        trial.load().at().isAfter(r.submitted()))return new View(s,List.of(),null,rows,evidence);
+                }
+            }
         }
         var results=s.draft.replay==null?Tuning.table(s.draft.rules,s.trials):List.<Candidate>of();
         var verdict="FINISHED".equals(s.state) && s.draft.replay==null ?
             Tuning.verdict(s.draft.rules,s.trials) : null;
-        return new View(s,results,verdict,rows);
+        return new View(s,results,verdict,rows,evidence);
     }
 
     @GetMapping
@@ -143,6 +165,7 @@ final class Optimizations {
         if(d.replay!=null) {
             var source=owned(policy.version(d.replay).search);
             check(!compromised(source),"INPUT_CHANGED");
+            check(view(source).verdict!=null && view(source).verdict.winner()!=null,"NOT_RECOMMENDED");
         }
         else if(d.revision>0)check(d.rules.baseline()==policy.version(d.revision).limit,"POLICY_CHANGED");
     }
@@ -176,6 +199,7 @@ final class Optimizations {
 
     @PostMapping("/{id}/start")
     View start(@PathVariable String id){
+        var requested=Instant.now();
         var s=owned(id);
         if(s.started!=null)return view(s);
         var p=experiments.owned(s.draft.experiment);
@@ -184,6 +208,7 @@ final class Optimizations {
         for(var slot:p.slots()){
             check("OK".equals(data.operation(p.binding(),"validate",slot.data(),Datasets.id(),null)),"INPUT_CHANGED");
         }
+        check(reports.report(p.id()).validation().comparable(),"NEED_VERIFIED");
         synchronized(this){
             s=owned(id);
             if(s.started!=null)return view(s);
@@ -197,6 +222,7 @@ final class Optimizations {
                     synchronized(store){
                         current(p);
                         store.requireWorkspaceIdle(p.binding().profile());
+                        guard.begin(id,requested);
                         return view(persist(new Search(id,s.draft,s.created,Instant.now(),null,"RUNNING","",List.of())));
                     }
                 }
@@ -254,6 +280,7 @@ final class Optimizations {
             } else {
                 var old=policy.version(request.restore);
                 check(!compromised(owned(old.search)),"INPUT_CHANGED");
+                check(view(s).verdict!=null && view(s).verdict.winner()!=null,"NOT_RECOMMENDED");
                 check(request.restore<request.revision && old.search.equals(id),"POLICY_CHANGED");
                 copy.add(new Version(copy.size()+1,old.limit,old.search,now,old.number));
             }
@@ -268,11 +295,13 @@ final class Optimizations {
         var s=active;
         if(s==null)return;
         var p=experiments.owned(s.draft.experiment);
+        if(s.current()!=null)guard.observe(s.id,p,s.current().ids(),jobs);
         synchronized(this){
             if(s!=active)return;
             synchronized(jobs){if(!advance(s,p,null,Instant.now()))return;}
         }
-        var load=ExperimentLoad.capture(space.rm,p.binding());
+        var load=guard.poll(s.id,p);
+        if(load==null)return;
         synchronized(this){
             if(s!=active)return;
             synchronized(jobs){advance(s,p,load,Instant.now());}
@@ -297,7 +326,7 @@ final class Optimizations {
     }
 
     // Ask for an observation only when a round can start. Stop wins over a slow response.
-    private boolean advance(Search s,Plan p,ExperimentLoad load,Instant now){
+    private boolean advance(Search s,Plan p,EnvironmentGuard.Sample sample,Instant now){
         var rules=s.draft.rules;
         var deadline=s.started.plusSeconds(rules.totalSeconds());
         var trial=s.current();
@@ -311,6 +340,17 @@ final class Optimizations {
             return false;
         }
         if("RUNNING".equals(s.state)){
+            var book=guard.book(s.id);
+            String issue=book.problem();
+            if(issue.isEmpty() && !experiments.detail(p.id()).comparable())issue="ENV_UNKNOWN";
+            if(issue.isEmpty() && trial==null && !s.trials.isEmpty() &&
+                (book.rounds().size()<s.trials.size() || book.rounds().get(s.trials.size()-1).sealed()==null))
+                issue="ENV_UNKNOWN";
+            if(!issue.isEmpty()){
+                if(trial==null)persist(s.change("INCOMPLETE",issue,now));
+                else process(persist(s.change("STOPPING",issue,null)),p,now);
+                return false;
+            }
             // RC1 could persist the last trial separately from its terminal search state.
             if(trial==null && !s.trials.isEmpty() && nextTrial(s)==null){
                 var last=s.trials.getLast();
@@ -339,9 +379,11 @@ final class Optimizations {
             if("RUNNING".equals(s.state) && trial.issue().isEmpty() &&
                     now.isBefore(trial.started().plusSeconds(rules.timeoutSeconds())) &&
                     trial.ids().stream().noneMatch(id->jobs.find(id)!=null)){
-                if(load==null)return true;
+                if(sample==null)return true;
+                var load=guard.admit(s.id,s.trials.size()-1,sample);
+                if(load==null)return false;
                 String issue=missingLoad(load);
-                var sampled=new Trial(trial.phase(),trial.limit(),trial.ids(),load,trial.started(),
+                var sampled=new Trial(trial.phase(),trial.limit(),trial.ids(),load,now,
                         issue.isEmpty()?null:now,null,null,issue);
                 s=s.round(sampled,true);
                 if(!issue.isEmpty()){
@@ -361,15 +403,14 @@ final class Optimizations {
             persist(s.change("BUDGET_EXHAUSTED","BUDGET_EXHAUSTED",now));
             return false;
         }
-        if(load==null)return true;
+        if(sample==null)return true;
+        var load=guard.admit(s.id,s.trials.size(),sample);
+        if(load==null)return false;
         String issue=missingLoad(load);
         if(!issue.isEmpty()){
             persist(s.change("INCOMPLETE",issue,now));
             return false;
         }
-        // Allow RM accounting to settle after a container exits. Preserve drift after the grace period.
-        if(!s.trials.isEmpty() && now.isBefore(s.trials.getLast().ended().plusSeconds(10)) &&
-             !"MATCHED".equals(ExperimentLoad.compare(List.of(s.trials.getFirst().load(),load))))return false;
         var next=nextTrial(s);
         var ids=p.slots().stream().map(slot->Datasets.id()).toList();
         var t=new Trial(next.phase(),next.limit(),ids,load,now,null,null,null,"");
@@ -428,6 +469,9 @@ final class Optimizations {
             if(!failure.equals(t.issue()))persist(s.round(t.finish(null,null,null,failure),true));
             return;
         }
+        if(failure.isEmpty() && !pending.isEmpty() && !guard.canContinue(s.id,s.trials.size()-1)){
+            failure="ENV_UNKNOWN";
+        }
         if(failure.isEmpty() && !pending.isEmpty()){
             for(int i:pending){
                 if(live>=t.limit())break;
@@ -443,6 +487,11 @@ final class Optimizations {
             return;
         }
         if(live>0)return;
+        if(failure.isEmpty()){
+            var proof=guard.book(s.id).last();
+            if(proof==null || proof.index()!=s.trials.size()-1)failure="ENV_UNKNOWN";
+            else if(proof.open())return;
+        }
         Long elapsed=null,delivery=null;
         if(failure.isEmpty()){
             if(last<=first || critical<=first)failure="INVALID_TIME";
@@ -453,7 +502,8 @@ final class Optimizations {
             }
         }
         var done=s.round(t.finish(now,elapsed,delivery,failure),true);
-        if(stopping)done=done.change(s.issue,s.issue,now);
+        if(stopping)done=done.change(s.issue.startsWith("ENV_")?"INCOMPLETE":s.issue,s.issue,now);
+        else if(failure.startsWith("ENV_"))done=done.change("INCOMPLETE",failure,now);
         else if(nextTrial(done)==null)done=completed(done);
         persist(done);
     }
