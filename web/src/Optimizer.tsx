@@ -1179,8 +1179,7 @@ export function Optimizer({
                 </p>
                 {exp.rounds[0].tasks.map((task) => (
                   <p key={task.template}>
-                    {t(templates[task.template].label)}　{task.file} · v
-                    {task.version} · <code>{task.sha.slice(0, 12)}</code>
+                    {t(templates[task.template].label)}　{task.file} · <code>{task.sha.slice(0, 12)}</code>
                   </p>
                 ))}
                 {stale && <p>{problem(Error("POLICY_CHANGED"))}</p>}

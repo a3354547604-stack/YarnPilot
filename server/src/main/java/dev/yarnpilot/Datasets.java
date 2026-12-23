@@ -28,6 +28,9 @@ final class Datasets {
         }
         String path(){return meta==null?"inputs/"+id+"/data":meta.path;}
         long modified(){return meta==null?0:meta.modified;}
+        Data summary(){
+            return new Data(id,scope,name,kind,version,sha,size,rows,seed,generator,null,created,deleted,meta);
+        }
         String identity(){return meta==null?id:meta.fileId;}
         Data marked(Meta info,boolean removed) {
             return new Data(id,scope,name,kind,version,sha,size,rows,seed,generator,expected,created,removed,info);
@@ -38,7 +41,7 @@ final class Datasets {
     }
     record Upload(String name,String kind,String content){}
     record Preview(String text,boolean truncated,String path,String sha,int blocks,int replication,
-                   Integer available,String permission,long modified,String owner,long size){}
+                   Integer available,String permission,long modified,String owner,long size,boolean busy,String runId,String runName){}
     record Entry(String name,boolean folder,long bytes,String permission,long modified,String owner){}
     record Edit(String name,String kind){}
     record Operation(String id,String action,Data before,Data after,String status) {
@@ -71,9 +74,11 @@ final class Datasets {
     String call(Binding b,String op,String args){
         return space.client.execute(b.target(),script(b,op,args),55);
     }
-    static String output(String template,String id,Instant at){
-        String stamp=java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(java.time.ZoneOffset.UTC).format(at);
-        return "outputs/"+template+"-"+stamp+"-"+id.substring(0,Math.min(12,id.length()));
+    static String output(String group,String template,String id,Instant at){
+        check(Set.of("jobs","experiments","optimizations").contains(group),"BAD_ROOT");
+        String stamp=java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd/HHmmss",Locale.ROOT)
+            .withZone(java.time.ZoneOffset.UTC).format(at);
+        return "outputs/"+group+"/"+stamp+"-"+template+"-"+id.substring(0,Math.min(12,id.length()));
     }
     String operation(Binding b,String action,Data data,String argument,byte[] ignored){
         check("validate".equals(action),"BAD_OPERATION");
@@ -131,7 +136,11 @@ final class Datasets {
                 if(dir!=null && dir.folder){older.add(d);entries.remove(d.id);}
             }else{
                 var entry=entries.remove(d.name);
-                if(entry==null || entry.folder)continue;
+                if(entry==null)continue;
+                if(entry.folder){
+                    if(includeExternal)result.add(external(b,entry,null,"inputs"));
+                    continue;
+                }
                 if(entry.bytes==d.size && entry.modified==d.modified())result.add(d);
                 else if(includeExternal)result.add(external(b,entry,d,"inputs"));
             }
@@ -151,7 +160,7 @@ final class Datasets {
     @GetMapping("/files")
     List<Data> files(@RequestParam(defaultValue="inputs") String path,@RequestParam(defaultValue="0") int offset,@RequestParam(defaultValue="200") int limit){
         check(offset>=0 && limit>0 && limit<=500,"BAD_SIZE");
-        return folder(space.require(),path).stream().skip(offset).limit(limit).toList();
+        return folder(space.require(),path).stream().skip(offset).limit(limit).map(Data::summary).toList();
     }
     @GetMapping("/files/conflict")
     Map<String,Object> conflict(@RequestParam String name){
@@ -189,10 +198,10 @@ final class Datasets {
     String executionScript(Jobs.Review plan){
         check(plan.protection()!=null,"INPUT_CHANGED");
         var pin=inputs.require(plan.protection(),plan.binding(),plan.data());
-        var audits=pin.files().stream().map(d->ExecutionInputs.args(pin,d)).toList();
+        var audits=pin.files().stream().map(d->ExecutionInputs.audit(pin,d)).toList();
         var output=plan.output().substring(plan.binding().target().root().length()+1);
-        check(output.matches("outputs/[a-z0-9-]+"),"BAD_ROOT");
-        return "copy="+pin.copy(plan.data())+"\nchecks='"+String.join(" ",audits)+"'\noutput="+output+"\n";
+        check(output.matches("outputs/(?:(jobs|experiments|optimizations)/[0-9]{4}-[0-9]{2}-[0-9]{2}/)?[a-z0-9-]+"),"BAD_ROOT");
+        return "checkMode="+(pin.seals()==null?"auditAll":"auditCopies")+"\ncopy="+pin.copy(plan.data())+"\nchecks='"+String.join(" ",audits)+"'\noutput="+output+"\n";
     }
 
     record InputStatus(String state,String currentId,String name,Long size,String path){}
@@ -230,7 +239,7 @@ final class Datasets {
     synchronized void sweep(){inputs.sweep();}
 
     void available(Binding b,String path){
-        for(Operation op:store.list("file_operation",Operation.class)){
+        for(Operation op:store.pending("file_operation",Operation.class)){
             if(!op.after.scope.equals(b.storage()) || !Set.of("PENDING","CHECK").contains(op.status))continue;
             check(!op.after.path().equals(path)&&(op.before==null||!op.before.path().equals(path)),"OPERATION_RECOVERY_REQUIRED");
         }
@@ -246,7 +255,7 @@ final class Datasets {
     // Crash after HDFS publication but before SQLite commit. Never repeat a destructive request.
     @Scheduled(fixedDelay=30000,initialDelay=3000)
     synchronized void recover(){
-        var pending=store.list("file_operation",Operation.class).stream().filter(op->op.status.equals("PENDING")).toList();
+        var pending=store.pending("file_operation",Operation.class).stream().filter(op->op.status.equals("PENDING")).toList();
         if(pending.isEmpty())return;
         var b=space.require();
         for(var op:pending)if(op.after.scope.equals(b.storage()))reconcile(b,op);
@@ -320,12 +329,15 @@ final class Datasets {
                 @RequestParam(required=false) String replace,@RequestHeader("Idempotency-Key") String key,InputStream bytes){
         return spool(name,kind,bytes,null,checked,replace,key);
     }
+    Path stagingFile() throws IOException {
+        return Files.createTempFile("yp-upload-",".part");
+    }
     private Data spool(String name,String kind,InputStream bytes,Long seed,String checked,String replace,String key){
         name(name);
         check(kind!=null && Samples.FORMATS.containsValue(kind),"BAD_FORMAT");
         writeTarget(checked);
         try{
-            Path tmp=Files.createTempFile("yp-upload-",".part");
+            Path tmp=stagingFile();
             try{
                 var hash=MessageDigest.getInstance("SHA-256");
                 long size=0;
@@ -334,7 +346,8 @@ final class Datasets {
                     for(int n;(n=bytes.read(buffer))!=-1;){
                         size+=n;
                         check(size<=UPLOAD_MAX,"TOO_LARGE");
-                        out.write(buffer,0,n);
+                        try {out.write(buffer,0,n);}
+                        catch(IOException failure){throw new WorkError("LOCAL_STAGING_FAILED");}
                     }
                 }
                 check(size>0,"INVALID_INPUT");
@@ -362,7 +375,15 @@ final class Datasets {
                         return saved;
                     }
                     Data old=byName(b,name);
-                    if(replace==null)check(old==null,"FILE_EXISTS");
+                    if(replace==null){
+                        if(old!=null){
+                            check(stat(b,old.path())==null,"FILE_EXISTS");
+                            check(!inputs.busy(b,old),"FILE_IN_USE");
+                            available(b,old.path());
+                            store.save("file",old.identity(),old.marked(old.meta,true));
+                            old=null;
+                        }
+                    }
                     else{
                         check(old!=null && old.id.equals(replace),"FILE_CHANGED");
                         writable(b,old);
@@ -373,6 +394,7 @@ final class Datasets {
                 }
             }finally{Files.deleteIfExists(tmp);}
         } catch(java.nio.charset.CharacterCodingException invalid){throw new WorkError("INVALID_INPUT");}
+        catch(java.nio.file.FileSystemException ex){throw new WorkError("LOCAL_STAGING_FAILED");}
         catch(IOException|NoSuchAlgorithmException ex){throw new WorkError("PUBLISH_FAILED");}
     }
 
@@ -405,6 +427,7 @@ final class Datasets {
         var b=writeTarget(checked);
         var d=resolve(b,id);
         check(d.meta!=null && edit.kind!=null && Samples.FORMATS.containsValue(edit.kind),"BAD_FORMAT");
+        check(Set.of("external","changed").contains(d.meta.source),"FILE_CHANGED");
         name(d.name);
         available(b,d.path());
         var old=byName(b,d.name);
@@ -448,8 +471,12 @@ final class Datasets {
         String text=String.join("\n",prefix.lines().limit(100).toList());
         long modified=Long.parseLong(meta[4]),size=Long.parseLong(meta[6]);
         check(size==d.size && (d.modified()==0 || modified==d.modified()),"FILE_CHANGED");
+        String parent=d.path().substring(0,d.path().lastIndexOf('/'));
+        var source=(parent.startsWith("outputs/")||parent.startsWith("runs/")) ?
+            store.outputOwner(b.target().root()+"/"+parent,b.storage()).map(Jobs.Run::plan).orElse(null) : null;
         return new Preview(text,size>limit||prefix.lines().limit(101).count()>100,b.target().root()+"/"+d.path(),d.sha,
-            Integer.parseInt(meta[0]),Integer.parseInt(meta[1]),available<0?null:available,meta[3],modified,decode(meta[5]),size);
+            Integer.parseInt(meta[0]),Integer.parseInt(meta[1]),available<0?null:available,meta[3],modified,decode(meta[5]),size,inputs.busy(b,d),
+            source==null?null:source.id(),source==null?null:source.draft().name());
     }
     @GetMapping({"/data/{id}/file","/files/{id}/download"})
     void download(@PathVariable String id,@RequestParam(defaultValue="inputs") String dir,HttpServletResponse response)throws IOException{
@@ -458,6 +485,6 @@ final class Datasets {
         response.setContentType("application/octet-stream");
         response.setHeader("Content-Disposition",ContentDisposition.attachment().filename(d.name,UTF_8).build().toString());
         response.setContentLengthLong(d.size);
-        space.client.transfer(b.target(),script(b,"download",token(d.path())),600,null,response.getOutputStream());
+        space.client.transfer(b.target(),script(b,"download",token(d.path())+" "+(d.sha.isEmpty()?"-":d.sha)+" "+d.modified()+" "+d.size),600,null,response.getOutputStream());
     }
 }

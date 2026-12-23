@@ -284,7 +284,7 @@ final class Experiments {
                 String name=plan.spec.name+" · "+group+(serial?"A":"B")+(index+1)+" · "+template;
                 var draft=new Draft(name,template,slot.data.id(),plan.spec.queue);
                 var review=new Review(id,draft,slot.data,plan.binding,
-                    plan.binding.target().root()+"/"+Datasets.output(template,id,batch.started),slot.expected,null,"experiment-"+plan.id);
+                    plan.binding.target().root()+"/"+Datasets.output("experiments",template,id,batch.started),slot.expected,null,"experiment-"+plan.id);
                 jobs.enqueue(review);
                 active++;
                 used++;

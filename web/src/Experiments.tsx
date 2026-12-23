@@ -118,7 +118,7 @@ const label = (key: Template) => t(templates[key].label);
 const duration = (ms: number | null) =>
   ms === null || ms < 0 ? "—" : (ms / 1000).toFixed(1) + l(" 秒", " s");
 function source(template: Template, files: InputFile[]) {
-  return files.filter((x) => x.kind === templates[template].input);
+  return files.filter((x) => x.kind === templates[template].input && !(x.size>2097152));
 }
 function preset(files: InputFile[], binding: Binding): Spec {
   const tasks = templateIds.map((template) => {
@@ -309,26 +309,17 @@ function PlanEditor({
                         <GlassSelect
                           required
                           aria-label={
-                            label(template) + l("输入版本", " input version")
+                            label(template) + l("输入文件", " input file")
                           }
                           value={present ? input : ""}
                           onChange={(value) => useInput(template, value)}
                           placeholder={l(
-                            "请选择有效版本",
-                            "Select an available version",
+                            "请选择可用文件",
+                            "Select an available file",
                           )}
                           options={options.map((f) => ({
                             value: f.id,
-                            label:
-                              f.name +
-                              " · v" +
-                              f.version +
-                              " · " +
-                              f.rows +
-                              " " +
-                              l("行", "rows") +
-                              " · " +
-                              f.sha.slice(0, 8),
+                            label: f.name+(f.version>0?l(" · 旧版 "," · legacy ")+f.version:"")+" · "+f.rows+" "+l("行","rows"),
                           }))}
                         />
                       ) : (
@@ -666,14 +657,14 @@ function Evidence({ item }: { item: Experiment }) {
     <details className="exp-details">
       <summary>
         {l(
-          "输入版本、摘要与 YARN 应用时间",
+          "输入文件、摘要与 YARN 应用时间",
           "Inputs, checksums and YARN timestamps",
         )}
       </summary>
       {item.rounds[0].tasks.map((task, i) => (
         <div key={task.template}>
           <b>
-            {label(task.template)} · {task.file} v{task.version} · {task.rows}{" "}
+            {label(task.template)} · {task.file} · {task.rows}{" "}
             {l("行", "rows")}
           </b>
           <small>SHA-256　{task.sha}</small>
@@ -824,7 +815,7 @@ function Report({
                 {task.template === item.spec.critical ? "★" : ""}
               </b>
               <span>
-                {templates[task.template].engine} · {task.file} v{task.version}{" "}
+                {templates[task.template].engine} · {task.file}{" "}
                 · {task.rows} {l("行", "rows")}
               </span>
             </div>
@@ -1237,7 +1228,7 @@ export function Experiments({
       {busy && (
         <p role="status">
           {readingInputs
-            ? l("正在读取 HDFS 输入版本…", "Reading HDFS input versions…")
+            ? l("正在读取 HDFS 输入文件…", "Reading HDFS input files…")
             : l("正在更新实验状态…", "Updating experiment…")}
         </p>
       )}

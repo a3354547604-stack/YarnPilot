@@ -12,13 +12,13 @@ test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({
   expect(["127.0.0.1", "localhost"]).toContain(url.hostname);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  const side = page.locator(".live-work section").last();
+  const side = page.locator(".fh-detail,.live-work section").last();
   const button = (name: RegExp) => page.getByRole("button", { name });
   await page.goto(url.origin + "/#data");
   await expect(button(/刷新文件|Refresh files/)).toBeEnabled({
     timeout: 30000,
   });
-  const add = button(/添加输入文件|Add an input file/);
+  const add = button(/上传文件|Upload$/);
   if (await add.isVisible()) await add.click();
   const name = "web-" + Date.now() + ".txt";
   const sample = Buffer.from("blue blue\ngreen\n");
@@ -31,52 +31,25 @@ test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({
   await expect(side.locator("pre")).toHaveText("blue blue\ngreen", {
     timeout: 15000,
   });
-  await expect(side.locator(".input-expected")).toContainText(
-    /预期结果|Expected output/,
-  );
-  await expect(side.locator(".input-expected")).toContainText(
-    /单词总数 3|Total words 3/,
-  );
   const metadata = side.locator(".file-meta");
-  const digest = metadata.locator(".run-source code");
-  await expect(digest).toBeHidden();
+  await expect(side.locator(".fh-location code")).toContainText(
+    "/inputs/" + name,
+  );
   await metadata.locator("summary").click();
-  await expect(digest).toHaveText(sha);
-  await expect(metadata.locator(".run-identifier code")).toContainText(
-    "/inputs/",
+  await expect(metadata).toContainText(sha);
+  const listing = await page.request.get(
+    url.origin + "/api/v1/work/data/browse?path=inputs",
   );
-  await button(/在 HDFS 中定位|Locate in HDFS/).click();
-  const located = page.locator(".directory .dir-entry[aria-current=true]");
-  await expect(located.locator("b")).toHaveText(name + " · v1", {
-    timeout: 15000,
-  });
-  await expect(located.locator("code")).toHaveText(
-    (await metadata.locator(".run-identifier code").innerText())
-      .split("/")
-      .at(-2)!,
-  );
-  await button(/关闭目录|Close directory/).click();
-  await button(/浏览目录|^Browse$/).click();
-  await page
-    .locator(".dir-entry")
-    .filter({ hasText: "inputs" })
-    .click({ timeout: 15000 });
-  await expect(page.getByLabel(/当前目录|Current directory/)).toHaveText(
-    "/inputs",
-    {
-      timeout: 15000,
-    },
-  );
-  await expect(page.locator(".directory .dir-entry").first()).toBeVisible({
-    timeout: 15000,
-  });
-  await button(/关闭目录|Close directory/).click();
-  await expect(button(/浏览目录|^Browse$/)).toBeFocused();
+  expect(
+    (await listing.json()).some(
+      (e: { name: string; folder: boolean }) => !e.folder && e.name === name,
+    ),
+  ).toBe(true);
   const downloading = page.waitForEvent("download");
-  await page.getByRole("link", { name: /下载原文件|Download/ }).click();
+  await page.getByRole("link", { name: /下载|Download/ }).click();
   const input = await downloading;
   expect(await readFile(await input.path())).toEqual(sample);
-  await side.locator(".run-with button").first().click();
+  await button(/用于作业|Use for job/).click();
   await expect(page.locator("#job-input-version")).toContainText(name, {
     timeout: 18000,
   });

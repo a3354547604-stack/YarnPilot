@@ -585,15 +585,18 @@ test("数据页默认只上传本地文件，展开实验输入后须主动提�
   page,
 }) => {
   const posts: { path: string; body: Record<string, unknown> }[] = [];
-  await page.route("**/api/v1/work/data**", (route) => {
+  await page.route(/\/api\/v1\/work\/files/, (route) => {
     const req = route.request();
     if (req.method() === "GET") return route.fulfill({ json: [] });
-    posts.push({ path: new URL(req.url()).pathname, body: req.postDataJSON() });
+    const url=new URL(req.url());
+    posts.push({path:url.pathname,body:url.pathname.endsWith("/upload")?
+      {...Object.fromEntries(url.searchParams),content:req.postDataBuffer()?.toString("utf8")}:req.postDataJSON()});
     return route.fulfill({ status: 409, json: { code: "SOURCE_CHANGED" } });
   });
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto(entry + "?source=mock#data");
   await expect(page).toHaveURL(entry + "#data");
+  await page.getByRole("button",{name:"上传文件",exact:true}).click();
   const upload = page.getByRole("button", { name: "上传至 HDFS" });
   await expect(upload).toBeDisabled();
   await expect(page.locator("main")).not.toContainText(/样例|演练/);
@@ -610,7 +613,7 @@ test("数据页默认只上传本地文件，展开实验输入后须主动提�
   await generate.click();
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0]).toEqual({
-    path: "/api/v1/work/data/generate",
+    path: "/api/v1/work/files/generate-as",
     body: { kind: "search", rows: 5, seed: 12 },
   });
   await page.getByText("生成实验输入", { exact: true }).click();
@@ -630,11 +633,11 @@ test("数据页默认只上传本地文件，展开实验输入后须主动提�
   await upload.click();
   await expect.poll(() => posts.length).toBe(2);
   expect(posts[1]).toEqual({
-    path: "/api/v1/work/data",
+    path: "/api/v1/work/files/upload",
     body: {
       kind: "words",
       name: "input.txt",
-      content: input.toString("base64"),
+      content: input.toString("utf8"),
     },
   });
 });
@@ -660,16 +663,16 @@ test("旧监控深链接与资源页面导航", async ({ page }) => {
 test("山湖异步预览独立伸缩时玻璃底板跟随面板", async ({ page }) => {
   await chooseWorkspace(page, "山湖");
   await page.getByRole("button", { name: "数据管理", exact: true }).click();
-  const panels = page.locator(".studio-grid > [data-glass]");
-  await expect(panels).toHaveCount(2);
+  const panels=page.locator(".file-hub[data-glass]");
+  await expect(panels).toHaveCount(1);
   test.skip(
     !(await page
       .locator("html")
       .evaluate((el) => el.classList.contains("gpu"))),
     "当前浏览器未启用 WebGL 2",
   );
-  // The left column keeps the grid height constant when the preview changes.
-  await panels.first().evaluate((el) => (el.style.height = "650px"));
+  // Keep the workspace fixed while the unified file panel resizes.
+  await page.locator("#workspace").evaluate(el=>{el.style.minHeight="1200px"});
   const preview = panels.last();
   await preview.evaluate((el) => {
     el.style.cssText = "height:110px;overflow:hidden";
@@ -695,7 +698,7 @@ test("山湖异步预览独立伸缩时玻璃底板跟随面板", async ({ page 
     gl.uniform4f = function (location, x, y, width, height) {
       draw.call(this, location, x, y, width, height);
       const rect = document
-        .querySelector(".studio-grid > [data-glass]:last-child")!
+        .querySelector(".file-hub[data-glass]")!
         .getBoundingClientRect();
       if (
         rect.x === x &&

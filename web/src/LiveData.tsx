@@ -1,12 +1,19 @@
 import { templates, templateIds, type Template } from "./templates";
 import { t } from "./locale";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   FolderOpen,
-  ChevronRight,
+  Ellipsis,
+  HardDrive,
+  Activity,
+  FileSpreadsheet,
+  Upload,
+  Pencil,
+  Search,
+  ArrowDown,
+  ChevronLeft,
   ArrowUp,
   X,
-  Plus,
   Download,
   Trash2,
   RefreshCw,
@@ -27,13 +34,19 @@ import {
 import "./live-work.css";
 import {
   AddInput,
-  InputWriter,
+  jobLimit,
+  sizeLabel,
+  validFilename,
   formatLabel,
-  countLabel,
-  inputSource,
   type InputFile,
 } from "./InputWriter";
 type Preview = {
+  runId?: string;
+  runName?: string;
+  busy?: boolean;
+  owner?: string;
+  modified?: number;
+  size?: number;
   blocks: number;
   replication: number;
   available: number | null;
@@ -76,779 +89,920 @@ export function useBinding(profile?: string) {
     setBinding: setSaved,
   };
 }
-type Entry = {
-  name: string;
-  folder: boolean;
-  bytes: number;
-  permission: string;
-  modified: number;
-};
-function Explorer({
-  binding,
-  files,
-  locate,
-  close,
-}: {
-  binding: Binding;
-  files: InputFile[];
-  locate?: InputFile;
-  close: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [path, setPath] = useState(locate ? "inputs" : "");
-  const [list, show] = useState<Entry[]>([]);
-  const [busy, setBusy] = useState(true);
-  const [error, fail] = useState("");
-  const request = useRef(0);
-  // Match only actual direct children of inputs. Other paths can have identical names.
-  const byId = useMemo(() => new Map(files.map((f) => [f.id, f])), [files]);
-  const target = path === "inputs" ? locate : undefined;
-  const match =
-    target && list.find((entry) => entry.folder && entry.name === target.id);
-  const entries = match
-    ? [match, ...list.filter((entry) => entry !== match)]
-    : list;
-  async function visit(next: string) {
-    const id = ++request.current;
-    setPath(next);
-    setBusy(true);
-    fail("");
-    try {
-      const entries = await api<Entry[]>(
-        "/data/browse?path=" + encodeURIComponent(next),
-      );
-      if (request.current === id) show(entries);
-    } catch (e) {
-      if (request.current === id) fail(problem(e));
-    } finally {
-      if (request.current === id) setBusy(false);
-    }
-  }
-  useLayoutEffect(() => {
-    const el = dialog.current!;
-    el.showModal();
-    void visit(path);
-    return () => {
-      request.current++;
-      el.close();
-    };
-  }, []);
-  return (
-    <dialog
-      className="studio live-work directory"
-      ref={dialog}
-      aria-labelledby="directory-title"
-      onCancel={(e) => {
-        e.preventDefault();
-        close();
-      }}
-      onClick={(e) => {
-        if (e.target !== e.currentTarget) return;
-        const r = e.currentTarget.getBoundingClientRect();
-        if (
-          e.clientX < r.left ||
-          e.clientX > r.right ||
-          e.clientY < r.top ||
-          e.clientY > r.bottom
-        )
-          close();
-      }}
-    >
-      <div className="row">
-        <h2 id="directory-title">
-          <FolderOpen size={20} />
-          {l("HDFS 工作区", "HDFS workspace")}
-        </h2>
-        <button
-          type="button"
-          className="directory-close"
-          aria-label={l("关闭目录", "Close directory")}
-          onClick={close}
-        >
-          <X size={17} />
-        </button>
-      </div>
-      <div className="directory-root">
-        <small>
-          {l("执行用户", "User")} · {binding.actor}
-        </small>
-        <code aria-label={l("工作区根地址", "Workspace root")}>
-          {binding.fs}
-          {binding.target.root}
-        </code>
-      </div>
-      <div className="directory-path">
-        {path && (
-          <button
-            className="soft"
-            onClick={() => visit(path.split("/").slice(0, -1).join("/"))}
-          >
-            <ArrowUp size={15} />
-            {l("上级", "Up")}
-          </button>
-        )}
-        <code aria-label={l("当前目录", "Current directory")}>/{path}</code>
-        {!path && <span>{l("根目录", "Root")}</span>}
-        <button
-          aria-label={l("刷新目录", "Refresh directory")}
-          className="soft"
-          disabled={busy}
-          onClick={() => visit(path)}
-        >
-          <RefreshCw size={15} className={busy ? "busy-icon" : undefined} />
-        </button>
-      </div>
-      <div className="directory-body" aria-busy={busy} key={path}>
-        {busy ? (
-          <p role="status" className="input-progress">
-            {l("正在读取目录…", "Reading directory…")}
-          </p>
-        ) : error ? (
-          <div className="input-retry">
-            <p role="alert">{error}</p>
-            <button className="more" onClick={() => visit(path)}>
-              {l("重新读取目录", "Retry directory")}
-            </button>
-          </div>
-        ) : (
-          <>
-            {target && !match ? (
-              <p role="status">
-                {target.name} · v{target.version}{" "}
-                {l(
-                  "对应的目录已找不到，请关闭窗口并刷新文件列表。",
-                  "was not found. Close this window and refresh the file list.",
-                )}
-              </p>
-            ) : (
-              !list.length && (
-                <p role="status">{l("此目录为空", "Empty directory")}</p>
-              )
-            )}
-            {entries.map((entry) => {
-              const file =
-                path === "inputs" && entry.folder
-                  ? byId.get(entry.name)
-                  : undefined;
-              const modified = new Date(entry.modified).toLocaleDateString();
-              return (
-                <button
-                  className="dir-entry"
-                  key={entry.name}
-                  aria-current={entry === match ? "true" : undefined}
-                  title={file ? entry.permission + " · " + modified : undefined}
-                  disabled={!entry.folder}
-                  onClick={() =>
-                    visit(path ? path + "/" + entry.name : entry.name)
-                  }
-                >
-                  <span className="studio-icon">
-                    {entry.folder ? (
-                      <FolderOpen size={18} />
-                    ) : (
-                      <FileText size={18} />
-                    )}
-                  </span>
-                  <span>
-                    <b>
-                      {file ? file.name + " · v" + file.version : entry.name}
-                    </b>
-                    <small>
-                      <code>
-                        {file ? (
-                          <>
-                            {entry.name.slice(0, 16)}
-                            <wbr />
-                            {entry.name.slice(16)}
-                          </>
-                        ) : (
-                          entry.permission
-                        )}
-                      </code>{" "}
-                      ·{" "}
-                      {file
-                        ? file.rows.toLocaleString() + l(" 行", " rows")
-                        : modified}
-                      {!entry.folder &&
-                        " · " + entry.bytes.toLocaleString() + " B"}
-                    </small>
-                  </span>
-                  {entry.folder && <ChevronRight size={16} />}
-                </button>
-              );
-            })}
-          </>
-        )}
-      </div>
-    </dialog>
-  );
+
+import "./files.css";
+type View = { id: string; preview?: Preview; error?: string };
+type Action = "more" | "rename" | "delete" | "templates" | "usage" | "legacy";
+function timeLabel(ms?: number) {
+  return ms
+    ? new Date(ms).toLocaleString(undefined, {
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      })
+    : "—";
 }
+function label(d: InputFile) {
+  switch (d.meta?.source) {
+    case "registered":
+    case "external":
+    case "readonly":
+      return l("只读", "Read-only");
+    case "changed":
+      return l("已变化 · 只读", "Changed · Read-only");
+    case "folder":
+      return l("文件夹", "Folder");
+    case undefined:
+      return l("旧版输入", "Legacy");
+    default:
+      return "";
+  }
+}
+const fileUrl = (id: string, op: string, path: string) =>
+  "/files/" + id + "/" + op + "?dir=" + encodeURIComponent(path);
 
 export function LiveData({
   binding,
   start,
   selection,
+  openRun,
 }: {
+  openRun: (id: string) => void;
   binding: Binding;
   start: (template: Template, id: string) => void;
   selection: {
+    path: string;
+    go: (dir: string) => void;
     query: string;
     setQuery: (query: string) => void;
     picked: string;
     pick: (id: string) => void;
   };
 }) {
+  const { path, go, query, setQuery, picked, pick } = selection;
+  const [order, sort] = useState<{
+    field: "name" | "size" | "modified";
+    dir: number;
+  }>({ field: "modified", dir: -1 });
   const [files, setFiles] = useState<InputFile[]>([]);
-  const [adding, setAdding] = useState(false);
-  const [browsing, setBrowsing] = useState<{ locate?: InputFile }>();
-  const { query, setQuery, picked, pick } = selection;
-  const mounted = useRef(true);
-  const [detail, show] = useState<{
-    id: string;
-    preview?: Preview;
-    error?: string;
-  }>();
-  const [attempt, retry] = useState(0);
-  const [error, fail] = useState("");
-  const [pending, setPending] = useState<"list" | "write" | "remove" | null>(
-    "list",
+  const [loading, setLoading] = useState(true);
+  const [failed, fail] = useState("");
+  const [notice, note] = useState("");
+  const [adding, add] = useState(false);
+  const [action, ask] = useState<Action>();
+  const [saving, setSaving] = useState(false);
+  const [name, rename] = useState("");
+  const [detail, show] = useState<View>();
+  const [retry, tick] = useState(0);
+  const [legacy, setLegacy] =
+    useState<{ name: string; status: string; from: string; to: string }[]>();
+  const [usage, setUsage] = useState<boolean>();
+  const [compact, expand] = useState(
+    () => !!picked && !matchMedia("(max-width:850px)").matches,
   );
-  const busy = !!pending;
-  const [loaded, setLoaded] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [removeError, setRemoveError] = useState<{
-    id: string;
-    message: string;
-    protected: boolean;
-  }>();
-  const removeButton = useRef<HTMLButtonElement>(null);
-  function cancelRemove() {
-    setConfirm("");
-    requestAnimationFrame(() =>
-      removeButton.current?.focus({ preventScroll: true }),
-    );
-  }
-  const visible = files.filter((d) =>
-    [d.name, formatLabel(d.kind), "v" + d.version, d.sha, d.id]
+  const request = useRef(0);
+  const menu = useRef<HTMLDivElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  const busy = loading || saving;
+  const folder = path === "legacy" ? "inputs" : path;
+  const listed = files.filter((d) =>
+    path === "legacy" ? !d.meta : path !== "inputs" || !!d.meta,
+  );
+  const visible = listed.filter((d) =>
+    [d.name, d.kind && formatLabel(d.kind), label(d)]
       .join(" ")
       .toLowerCase()
       .includes(query.toLowerCase().trim()),
   );
-  const current = loaded ? visible.find((d) => d.id === picked) : undefined;
-  function written(saved: InputFile) {
-    setQuery("");
-    setFiles((prev) => [saved, ...prev.filter((f) => f.id !== saved.id)]);
-    pick(saved.id);
-    setNotice(
-      saved.name + " · v" + saved.version + l(" 已写入 HDFS", " saved to HDFS"),
-    );
-    setAdding(false);
-    setConfirm("");
+  visible.sort((a, b) => {
+    const folders =
+      Number(b.meta?.source === "folder") - Number(a.meta?.source === "folder");
+    const diff =
+      order.field === "name"
+        ? a.name.localeCompare(b.name, undefined, { numeric: true })
+        : order.field === "size"
+          ? a.size - b.size
+          : (a.meta?.modified ?? 0) - (b.meta?.modified ?? 0);
+    return folders || order.dir * diff;
+  });
+  const current = visible.find((d) => d.id === picked);
+  const preview = detail?.id === picked ? detail.preview : undefined;
+  const listRef = useVisibleChoice(
+    JSON.stringify([picked, path, visible.length, order]),
+  );
+  const seq = useRef(0);
+  function reset() {
+    seq.current++;
+    ask(undefined);
+    setUsage(undefined);
+    setLegacy(undefined);
+    note("");
     fail("");
   }
-  const listRef = useVisibleChoice(
-    JSON.stringify([current?.id, query, visible.length]),
-  );
-  const removal = current?.id === removeError?.id ? removeError : undefined;
-  const preview = detail?.id === current?.id ? detail?.preview : undefined;
-  const previewError = detail?.id === current?.id ? detail?.error : undefined;
-  // Fetch only the final choice after rapid navigation. A late response must
-  // never attach the wrong contents or delete action to a different version.
-  useEffect(() => {
-    const id = current?.id;
-    if (!id || detail?.id === id) return;
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
-      try {
-        const preview = await api<Preview>("/data/" + id);
-        if (!cancelled) show({ id, preview });
-      } catch (e) {
-        if (!cancelled) show({ id, error: problem(e) });
+  function closeDetail() {
+    reset();
+    expand(false);
+    pick("");
+    listRef.current
+      ?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
+      ?.focus({ preventScroll: true });
+  }
+  function select(d: InputFile) {
+    reset();
+    if (d.meta?.source === "folder") return visit(d.meta.path);
+    pick(d.id);
+    expand(true);
+  }
+  function visit(dir: string) {
+    if (busy) return;
+    reset();
+    expand(false);
+    pick("");
+    setQuery("");
+    go(dir);
+    void load(dir, "");
+  }
+  async function load(dir: string, preferred: string) {
+    const task = ++request.current;
+    setLoading(true);
+    show(undefined);
+    reset();
+    try {
+      const all: InputFile[] = [];
+      for (;;) {
+        const next = await api<InputFile[]>(
+          "/files?path=" +
+            encodeURIComponent(dir === "legacy" ? "inputs" : dir) +
+            "&limit=200&offset=" +
+            all.length,
+        );
+        if (task !== request.current) return;
+        all.push(...next);
+        if (next.length < 200) break;
       }
-    }, 110);
+      setFiles(all);
+      const match = all.find((d) => d.id === preferred);
+      if (dir === "inputs" && match && !match.meta) go("legacy");
+      if (preferred && !match) {
+        pick("");
+        expand(false);
+        note(
+          l("选中的文件已变化，请重新选择。", "File changed. Select it again."),
+        );
+      }
+    } catch (err) {
+      if (task === request.current) {
+        setFiles([]);
+        fail(problem(err));
+      }
+    } finally {
+      if (task === request.current) setLoading(false);
+    }
+  }
+  useEffect(() => {
+    void load(path, picked);
+    return () => {
+      request.current++;
+      seq.current++;
+    };
+  }, []);
+  useEffect(() => {
+    if (!current || !compact || loading) return;
+    const id = current.id;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const result = await api<Preview>(fileUrl(id, "preview", folder));
+        if (!cancelled) show({ id, preview: result });
+      } catch (err) {
+        if (!cancelled) show({ id, error: problem(err) });
+      }
+    }, 90);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [current?.id, attempt]);
-  async function perform(
-    task: () => Promise<void>,
-    action: "list" | "write" | "remove" = "write",
-  ) {
-    setPending(action);
-    fail("");
-    setRemoveError(undefined);
-    setConfirm("");
-    setNotice("");
-    try {
-      await task();
-    } catch (e) {
-      if (action === "remove") {
-        setRemoveError({
-          id: confirm,
-          message: problem(e),
-          protected: e instanceof Error && e.message === "IN_USE",
-        });
-      } else {
-        if (action === "list") setLoaded(false);
-        fail(problem(e));
+  }, [current?.id, retry, loading, folder, compact]);
+  useEffect(() => {
+    function close(e: PointerEvent) {
+      if (
+        (action === "more" || action === "templates") &&
+        !(e.target as HTMLElement).closest(".fh-options")
+      )
+        ask(undefined);
+    }
+    function escape(e: KeyboardEvent) {
+      if (e.key === "Escape" && !saving && !adding) {
+        if (action) reset();
+        else if (compact) closeDetail();
       }
+    }
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [action, adding, saving, compact]);
+  function saved(d: InputFile) {
+    reset();
+    setQuery("");
+    add(false);
+    ask(undefined);
+    show(undefined);
+    setFiles((old) => [
+      d,
+      ...old.filter(
+        (f) => f.id !== d.id && (!f.meta || f.meta.path !== d.meta?.path),
+      ),
+    ]);
+    pick(d.id);
+    expand(true);
+    note(d.name + l(" 已保存", " saved"));
+    tick((v) => v + 1);
+  }
+  async function apply(
+    op: "delete" | "rename" | "register",
+    template?: Template,
+  ) {
+    if (!current || busy) return;
+    const id = current.id;
+    fail("");
+    setSaving(true);
+    try {
+      if (op === "delete") {
+        await api(
+          "/files/" + id + "?confirm=" + id,
+          "DELETE",
+          undefined,
+          binding,
+        );
+        reset();
+        const rest = files.filter((f) => f.id !== id);
+        setFiles(rest);
+        setQuery("");
+        pick("");
+        expand(false);
+        note(current.name + l(" 已删除", " removed"));
+      } else {
+        const data = await api<InputFile>(
+          "/files/" + id + "/" + op,
+          "POST",
+          op === "rename"
+            ? { name }
+            : { kind: template && templates[template].input },
+          binding,
+        );
+        if (template) {
+          pick(data.id);
+          ask(undefined);
+          setFiles((old) => old.map((d) => (d.id === id ? data : d)));
+          start(template, data.id);
+        } else saved(data);
+      }
+    } catch (e) {
+      fail(problem(e));
     } finally {
-      setPending(null);
+      setSaving(false);
     }
   }
-  async function refresh() {
-    const list = await api<InputFile[]>("/data");
-    if (!mounted.current) return;
-    show(undefined);
-    setLoaded(true);
-    setFiles(list);
-    if (picked && !list.some((x) => x.id === picked)) {
-      pick("");
-      setNotice(
-        l(
-          "已选版本已不可用，请选择其他版本。",
-          "The selected version is unavailable. Choose another one.",
-        ),
-      );
-    } else if (!picked) pick(list[0]?.id ?? "");
-    retry((n) => n + 1);
+  async function inspect(what: "usage" | "legacy") {
+    reset();
+    ask(what);
+    const n = seq.current;
+    try {
+      if (what === "usage") {
+        const result = await api<{ busy: boolean }>(
+          "/files/" + picked + "/usage",
+        );
+        if (n === seq.current) setUsage(result.busy);
+      } else {
+        const result = await api<NonNullable<typeof legacy>>(
+          "/files/migration-preview",
+        );
+        if (n === seq.current) setLegacy(result);
+      }
+    } catch (e) {
+      if (n === seq.current) fail(problem(e));
+    }
   }
-  useEffect(() => {
-    mounted.current = true;
-    void perform(refresh, "list");
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const source = current?.meta?.source;
+  const managed = source === "upload" || source === "generated";
+  const register = source === "external" || source === "changed";
+  const choices = templateIds.filter(
+    (id) => templates[id].input === current?.kind && !missingHive(binding, id),
+  );
+  const download = current
+    ? "/api/v1/work" + fileUrl(current.id, "download", folder)
+    : "";
+  const canRun =
+    path === "inputs" || path === "legacy"
+      ? current && current.size <= jobLimit && choices.length > 0
+      : false;
+  const safePath = preview?.path ?? current?.meta?.path;
+  const tabs = [
+    ["inputs", l("输入文件", "Inputs")],
+    ["outputs", l("作业输出", "Outputs")],
+    ["legacy", l("旧版输入", "Legacy")],
+    ["runs", l("旧版输出", "Past outputs")],
+  ];
   return (
-    <div className="studio-grid live-work">
-      <section className="panel studio" data-glass=".57">
-        <div className="row">
-          <h2>
-            {l("HDFS 输入文件", "HDFS input files")}{" "}
-            {loaded && (
-              <span className="studio-count">
-                {visible.length}
-                {query.trim() && " / " + files.length}
-              </span>
-            )}
-          </h2>
+    <section
+      className="panel studio live-work file-hub"
+      data-compact={compact && !!current}
+      data-glass=".57"
+    >
+      <header className="fh-toolbar">
+        <h2>
+          <HardDrive size={21} />
+          {l("HDFS 文件", "HDFS files")}
+        </h2>
+        <div className="fh-tools">
           <button
             className="soft"
-            disabled={busy}
-            onClick={() => perform(refresh, "list")}
             aria-label={l("刷新文件", "Refresh files")}
+            disabled={busy}
+            onClick={() => load(path, picked)}
           >
-            <RefreshCw
-              className={pending === "list" ? "busy-icon" : undefined}
-              size={15}
-            />
+            <RefreshCw className={loading ? "busy-icon" : ""} size={16} />
           </button>
-        </div>
-        <div className="input-actions">
-          <button
-            className="soft"
-            aria-haspopup="dialog"
-            title={l("浏览 HDFS 工作区", "Browse HDFS workspace")}
-            onClick={() => {
-              setConfirm("");
-              setBrowsing({});
-            }}
-          >
-            <FolderOpen size={16} />
-            {l("浏览目录", "Browse")}
-          </button>
-          {loaded && files.length > 0 && (
+          {path === "inputs" && (
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() => add(true)}
+            >
+              <Upload size={16} />
+              {l("上传文件", "Upload")}
+            </button>
+          )}
+          {path === "legacy" && (
             <button
               className="soft"
-              aria-haspopup="dialog"
               disabled={busy}
-              onClick={() => {
-                setConfirm("");
-                setAdding(true);
-              }}
+              onClick={() => inspect("legacy")}
             >
-              <Plus size={16} />
-              {l("添加输入文件", "Add an input file")}
+              {l("迁移预览", "Migration preview")}
             </button>
           )}
         </div>
-        {browsing && (
-          <Explorer
-            binding={binding}
-            files={files}
-            locate={browsing.locate}
-            close={() => setBrowsing(undefined)}
-          />
-        )}
-        {error && !loaded && (
-          <div className="input-retry">
-            <p role="alert">{error}</p>
-            <button className="soft" onClick={() => perform(refresh, "list")}>
-              <RefreshCw size={15} />
-              {l("重新读取输入", "Retry inputs")}
-            </button>
-          </div>
-        )}
-        {files.length > 0 && loaded && (
-          <div className="studio-controls vertical data-search">
-            <input
-              type="search"
-              aria-label={l("搜索输入版本", "Search inputs")}
-              placeholder={l(
-                "文件名、格式、版本、ID 或 SHA-256",
-                "File, format, version, ID or SHA-256",
-              )}
-              value={query}
-              disabled={pending === "remove"}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setConfirm("");
-              }}
-            />
-          </div>
-        )}
-        {loaded && !!files.length && !visible.length && (
+      </header>
+      <AddInput
+        binding={binding}
+        open={adding}
+        close={() => add(false)}
+        written={saved}
+      />
+      {failed && <p role="alert">{failed}</p>}
+      {notice && (
+        <div className="fh-feedback" role="status">
+          {notice}
+          <button
+            aria-label={l("关闭提示", "Dismiss")}
+            onClick={() => note("")}
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
+      {action === "legacy" && (
+        <div className="fh-confirm">
           <div className="row">
-            <small>{l("未找到匹配的输入", "No matching inputs")}</small>
-            <button
-              className="more"
-              onClick={() => {
-                setQuery("");
-                setConfirm("");
-              }}
-            >
-              {t("Clear filters")}
+            <b>{l("仅预览，不会修改文件", "Read-only migration preview")}</b>
+            <button className="soft" onClick={reset}>
+              {l("关闭", "Close")}
             </button>
           </div>
-        )}
-        <div
-          className="studio-list input-list"
-          ref={listRef}
-          onKeyDown={focusChoice}
-        >
-          {loaded &&
-            visible.map((d) => (
+          {!legacy && !failed && (
+            <LoaderCircle className="busy-icon" size={17} />
+          )}
+          {legacy?.map((f) => (
+            <p key={f.from}>
+              <b>{f.name}</b> ·{" "}
+              {(
+                {
+                  COPY: l("可复制", "Ready"),
+                  MISSING: l("缺失", "Missing"),
+                  CONFLICT: l("同名冲突", "Conflict"),
+                  CHANGED: l("已变化", "Changed"),
+                } as Record<string, string>
+              )[f.status] ?? l("需复核", "Review")}
+              <br />
+              <code>
+                {f.from} → {f.to}
+              </code>
+            </p>
+          ))}
+          {!legacy?.length && legacy && (
+            <small>{l("没有旧版输入。", "No legacy inputs.")}</small>
+          )}
+        </div>
+      )}
+      <div className="fh-grid">
+        <div className="fh-nav">
+          <div className="fh-switch">
+            {tabs.map(([value, title]) => (
               <button
-                key={d.id}
+                key={value}
+                aria-pressed={path.split("/")[0] === value}
                 disabled={busy}
-                aria-pressed={d.id === picked}
-                onClick={() => {
-                  setConfirm("");
-                  setNotice("");
-                  pick(d.id);
-                }}
+                onClick={() => visit(value)}
               >
-                <span className="studio-icon">
-                  <FileText size={18} />
-                </span>
-                <span>
-                  <b>{d.name}</b>
-                  <small>
-                    {d.seed == null
-                      ? l("上传", "Upload")
-                      : l("实验生成", "Generated")}{" "}
-                    · {formatLabel(d.kind)} · v{d.version} ·{" "}
-                    {d.rows.toLocaleString()} {l("行", "rows")}
-                  </small>
-                </span>
+                {title}
               </button>
             ))}
-        </div>
-        {loaded && !busy && !error && !files.length && (
-          <p>
-            {l(
-              "尚无输入。上传文件或生成实验输入后，即可配置作业。",
-              "Create your first input.",
-            )}
-          </p>
-        )}
-        {files.length ? (
-          <AddInput
-            binding={binding}
-            open={adding}
-            close={() => setAdding(false)}
-            written={written}
-          />
-        ) : (
-          loaded && (
-            <div className="upload-entry">
-              <h3>{l("添加输入文件", "Add an input file")}</h3>
-              <InputWriter
-                binding={binding}
-                busy={busy || !loaded}
-                perform={perform}
-                clearFeedback={() => {
-                  fail("");
-                  setNotice("");
-                }}
-                written={written}
-              />
-            </div>
-          )
-        )}
-        {notice && <p role="status">{notice}</p>}
-        {error && loaded && <p role="alert">{error}</p>}
-      </section>
-      <section className="panel studio" data-glass=".61">
-        <div className="row">
-          <h2>{loaded && current ? current.name : l("文件预览", "Preview")}</h2>
-          {loaded && current && preview && (
-            <a
-              className="soft"
-              href={"/api/v1/work/data/" + current.id + "/file"}
-              download
-            >
-              <Download size={15} />
-              {l("下载原文件", "Download")}
-            </a>
-          )}
-        </div>
-        {!loaded && busy && (
-          <p role="status" className="input-progress">
-            <LoaderCircle size={16} className="busy-icon" />
-            {l("正在读取 HDFS 输入版本…", "Reading HDFS input versions…")}
-          </p>
-        )}
-        {loaded && current && !preview && !previewError && (
-          <p role="status" className="input-progress">
-            <LoaderCircle size={16} className="busy-icon" />
-            {l("正在加载文件预览…", "Loading file preview…")}
-          </p>
-        )}
-        {loaded && previewError && (
-          <div className="input-retry">
-            <p role="alert">{previewError}</p>
-            <button
-              className="soft"
-              onClick={() => {
-                show(undefined);
-                retry((n) => n + 1);
-              }}
-            >
-              <RefreshCw size={15} />
-              {l("重新加载预览", "Retry preview")}
-            </button>
           </div>
-        )}
-        {loaded && preview && current ? (
-          <>
-            <p key={current.id} className="choice-summary">
-              {formatLabel(current.kind)} · v{current.version} ·{" "}
-              {current.rows.toLocaleString()} {l("行", "rows")} ·{" "}
-              {current.size?.toLocaleString() ?? "—"} B · {inputSource(current)}
-            </p>
-            <div className="input-location">
-              <span>{l("存储位置", "Location")}</span>
-              <code title={preview.path} aria-label={preview.path}>
-                {preview.path.endsWith("/inputs/" + current.id + "/data")
-                  ? "inputs / " +
-                    (current.id.length > 12
-                      ? current.id.slice(0, 8) + "…" + current.id.slice(-4)
-                      : current.id) +
-                    " / data"
-                  : preview.path}
-              </code>
+          <div className="fh-search">
+            {path.includes("/") && (
               <button
-                className="more"
-                aria-haspopup="dialog"
+                className="soft"
+                aria-label={l("上级", "Up")}
+                onClick={() => visit(path.slice(0, path.lastIndexOf("/")))}
                 disabled={busy}
-                onClick={() => {
-                  setConfirm("");
-                  setBrowsing({ locate: current });
-                }}
               >
-                {l("在 HDFS 中定位", "Locate in HDFS")} <FolderOpen size={16} />
+                <ArrowUp size={15} />
               </button>
-            </div>
-            <b className="input-preview-label">
-              {l("文件预览", "File preview")}
-            </b>
-            <div className="file-preview">
-              <pre tabIndex={0} aria-label={l("文件预览", "File preview")}>
-                {preview.text}
-              </pre>
-            </div>
-            {preview.truncated && (
-              <p>
-                {l(
-                  "仅显示前 100 行且不超过 16 KiB。",
-                  "First 100 lines, limited to 16 KiB.",
-                )}
-              </p>
             )}
-            {templateIds
-              .filter(
-                (id) =>
-                  templates[id].input === current.kind &&
-                  !missingHive(binding, id),
-              )
-              .map((id) => {
-                const value = current.expected?.[id];
-                const label = t(templates[id].label);
-                const action = l(
-                  "用此文件配置作业",
-                  "Set up job with this file",
-                );
-                return (
-                  <div className="run-with" key={id}>
-                    <div>
-                      <b>{label}</b>
-                      {value && (
-                        <small className="input-expected">
-                          {l("预期结果", "Expected output")} · {countLabel(id)}{" "}
-                          {value.units} · {l("跳过行数", "Rejected rows")}{" "}
-                          {value.invalid}
-                          {value.cents > 0
-                            ? " · ¥" + (value.cents / 100).toFixed(2)
-                            : ""}
-                        </small>
+            <label>
+              <Search size={16} />
+              <input
+                type="search"
+                value={query}
+                disabled={busy}
+                onChange={(e) => {
+                  reset();
+                  setQuery(e.target.value);
+                }}
+                placeholder={l("搜索文件", "Search files")}
+                aria-label={l("搜索文件", "Search files")}
+              />
+            </label>
+          </div>
+          <div className="fh-crumb">
+            <FolderOpen size={14} />
+            <span title={binding.target.root + "/" + folder}>{folder}</span>
+            <small>
+              {visible.length}
+              {query && " / " + listed.length}
+              {visible.some((d) => d.meta?.source !== "folder") && (
+                <span
+                  title={l(
+                    "仅统计列表中的文件，不含子目录和副本",
+                    "Listed files only, excluding subfolders and replicas",
+                  )}
+                >
+                  {" "}
+                  ·{" "}
+                  {sizeLabel(
+                    visible.reduce(
+                      (sum, d) =>
+                        sum + (d.meta?.source === "folder" ? 0 : d.size),
+                      0,
+                    ),
+                  )}
+                </span>
+              )}
+            </small>
+          </div>
+          {listed.length > 0 && (
+            <div
+              className="fh-sort"
+              role="group"
+              aria-label={l("排序", "Sort")}
+            >
+              {(["name", "size", "modified"] as const).map((field) => (
+                <button
+                  key={field}
+                  disabled={busy}
+                  aria-pressed={order.field === field}
+                  aria-label={
+                    {
+                      name: l("按名称排序", "Sort by name"),
+                      size: l("按大小排序", "Sort by size"),
+                      modified: l("按修改时间排序", "Sort by modified"),
+                    }[field]
+                  }
+                  onClick={() =>
+                    sort({
+                      field,
+                      dir:
+                        order.field === field
+                          ? -order.dir
+                          : field === "name"
+                            ? 1
+                            : -1,
+                    })
+                  }
+                >
+                  {
+                    {
+                      name: l("名称", "Name"),
+                      size: l("大小", "Size"),
+                      modified: l("修改时间", "Modified"),
+                    }[field]
+                  }
+                  {order.field === field &&
+                    (order.dir === 1 ? (
+                      <ArrowUp size={13} />
+                    ) : (
+                      <ArrowDown size={13} />
+                    ))}
+                </button>
+              ))}
+            </div>
+          )}
+          {loading ? (
+            <div className="fh-wait" role="status">
+              {l("正在读取目录…", "Reading directory…")}
+            </div>
+          ) : !visible.length ? (
+            <div className="fh-empty">
+              <FolderOpen size={27} />
+              {failed ? (
+                <button className="soft" onClick={() => load(path, picked)}>
+                  {l("重试", "Retry")}
+                </button>
+              ) : query ? (
+                <>
+                  <b>{l("未找到匹配文件", "No matching files")}</b>
+                  <button className="more" onClick={() => setQuery("")}>
+                    {t("Clear filters")}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <b>{l("目录为空", "Empty folder")}</b>
+                  {path === "inputs" && (
+                    <small>
+                      {l(
+                        "上传文件后即可预览内容或创建作业。",
+                        "Upload a file to preview it or start a job.",
                       )}
-                    </div>
-                    <button
-                      className="soft"
-                      aria-label={action + " · " + label}
-                      disabled={busy}
-                      onClick={() => start(id, current.id)}
-                    >
-                      {action} <ArrowRight size={15} />
-                    </button>
-                  </div>
+                    </small>
+                  )}
+                </>
+              )}
+            </div>
+          ) : (
+            <div
+              className="studio-list input-list"
+              key={path}
+              ref={listRef}
+              onKeyDown={focusChoice}
+            >
+              {visible.map((d) => {
+                const Icon =
+                  d.meta?.source === "folder"
+                    ? FolderOpen
+                    : d.name.endsWith(".csv")
+                      ? FileSpreadsheet
+                      : FileText;
+                return (
+                  <button
+                    key={d.id}
+                    aria-pressed={picked === d.id}
+                    disabled={busy}
+                    onClick={() => select(d)}
+                  >
+                    <span className="studio-icon">
+                      <Icon size={18} />
+                    </span>
+                    <span>
+                      <b title={d.name}>{d.name}</b>
+                      <small>
+                        {[label(d), d.kind && formatLabel(d.kind)]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </small>
+                    </span>
+                    <small className="fh-size">
+                      {d.meta?.source === "folder" ? "—" : sizeLabel(d.size)}
+                    </small>
+                    <small className="fh-time">
+                      {timeLabel(d.meta?.modified)}
+                    </small>
+                  </button>
                 );
               })}
-            <details className="file-meta">
-              <summary>
-                {l(
-                  "完整路径、校验值与副本",
-                  "Full path, checksum and replicas",
-                )}
-              </summary>
-              <div className="run-identifier">
-                <code>{preview.path}</code>
-                <CopyButton
-                  value={preview.path}
-                  label={l("复制 HDFS 路径", "Copy HDFS path")}
-                />
-              </div>
-              {current.seed != null && (
-                <p>
-                  {l("生成器版本", "Generator")} · {current.generator}
-                </p>
-              )}
-              <div className="run-source">
-                SHA-256 <code>{preview.sha}</code>
-                <CopyButton
-                  value={preview.sha}
-                  label={l("复制 SHA-256", "Copy SHA-256")}
-                />
-              </div>
-              <p>
-                {l("数据块", "Blocks")} {preview.blocks} ·{" "}
-                {l("最少可用副本 / 目标", "Min. replicas / target")}{" "}
-                {preview.available ?? l("无块信息", "Unavailable")} /{" "}
-                {preview.replication} · <code>{preview.permission}</code>
-              </p>
-            </details>
-            {removal && <p role="alert">{removal.message}</p>}
-            {!removal?.protected && confirm !== current.id && (
-              <div className="footer">
-                <button
-                  className="more remove"
-                  ref={removeButton}
-                  disabled={busy}
-                  onClick={() => {
-                    setRemoveError(undefined);
-                    setConfirm(current.id);
-                  }}
-                >
-                  <Trash2 size={15} />
-                  {pending === "remove"
-                    ? l("正在删除…", "Deleting…")
-                    : l("删除版本", "Delete version")}
-                </button>
-              </div>
-            )}
-            {confirm === current.id && (
-              <div
-                className="notice choice-summary"
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") cancelRemove();
-                }}
+            </div>
+          )}
+        </div>
+        <div className="fh-slot">
+          {current && compact && (
+            <div className="fh-detail" key={current.id}>
+              <button
+                className="soft fh-back"
+                ref={back}
+                disabled={saving}
+                onClick={closeDetail}
               >
-                <b>
-                  {current.name} · v{current.version}
-                </b>
-                <p>
-                  {l(
-                    "永久删除此版本？已关联作业的输入无法删除。",
-                    "Delete this version? Referenced versions are protected.",
+                <ChevronLeft size={16} />
+                {l("文件列表", "Files")}
+              </button>
+              <div className="fh-title">
+                <h2>{current.name}</h2>
+                <div className="fh-tools">
+                  {preview && managed && (
+                    <div ref={menu} className="fh-options">
+                      <button
+                        className="soft"
+                        aria-label={l("文件操作", "File actions")}
+                        aria-expanded={action === "more"}
+                        onClick={() =>
+                          ask(action === "more" ? undefined : "more")
+                        }
+                      >
+                        <Ellipsis size={18} />
+                      </button>
+                      {action === "more" && (
+                        <div className="fh-menu">
+                          <button
+                            disabled={preview.busy}
+                            onClick={() => {
+                              rename(current.name);
+                              ask("rename");
+                            }}
+                          >
+                            <Pencil size={15} />
+                            {l("重命名", "Rename")}
+                          </button>
+                          <button onClick={() => inspect("usage")}>
+                            <Activity size={15} />
+                            {l("查看使用情况", "Usage")}
+                          </button>
+                          <button
+                            className="danger"
+                            disabled={preview.busy}
+                            onClick={() => ask("delete")}
+                          >
+                            <Trash2 size={15} />
+                            {l("删除文件", "Delete file")}
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   )}
-                </p>
-                <div className="file-actions">
-                  <button className="soft" autoFocus onClick={cancelRemove}>
-                    {l("取消", "Cancel")}
-                  </button>
                   <button
-                    className="soft remove"
-                    disabled={busy}
-                    onClick={() =>
-                      perform(async () => {
-                        await api(
-                          "/data/" + confirm + "?confirm=" + confirm,
-                          "DELETE",
-                          undefined,
-                          binding,
-                        );
-                        if (!mounted.current) return;
-                        const remaining = files.filter((f) => f.id !== confirm);
-                        setFiles(remaining);
-                        if (!remaining.length) setQuery("");
-                        pick("");
-                        show(undefined);
-                        setNotice(
-                          current.name +
-                            " · v" +
-                            current.version +
-                            l(" 已删除", " deleted"),
-                        );
-                      }, "remove")
-                    }
+                    className="soft fh-close"
+                    aria-label={l("关闭详情", "Close details")}
+                    disabled={saving}
+                    onClick={closeDetail}
                   >
-                    {l("确认删除", "Confirm deletion")}
+                    <X size={16} />
                   </button>
                 </div>
               </div>
-            )}
-          </>
-        ) : (
-          !busy &&
-          (!loaded || !current) && (
-            <p>
-              {!loaded && error
-                ? l(
-                    "读取失败，请重新读取输入。",
-                    "Could not load the preview. Retry inputs.",
-                  )
-                : !files.length
-                  ? l(
-                      "添加文件后可在这里预览内容。",
-                      "Add a file to preview its contents.",
-                    )
-                  : !visible.length
-                    ? l(
-                        "当前筛选没有匹配的文件。",
-                        "No files match the current filter.",
-                      )
-                    : l(
-                        "选择输入版本，预览内容或用它配置作业。",
-                        "Select an input to preview it or configure a job.",
+              <small className="fh-meta">
+                {[
+                  preview?.busy && l("使用中", "In use"),
+                  label(current),
+                  current.kind && formatLabel(current.kind),
+                  sizeLabel(current.size),
+                  current.rows > 0 &&
+                    current.rows.toLocaleString() + l(" 行", " rows"),
+                  (preview?.modified || current.meta?.modified) &&
+                    timeLabel(preview?.modified || current.meta?.modified),
+                ]
+                  .filter(Boolean)
+                  .join("  ·  ")}
+              </small>
+              {safePath && (
+                <div className="fh-location">
+                  <code>{safePath}</code>
+                  <CopyButton
+                    value={safePath}
+                    label={l("复制 HDFS 路径", "Copy HDFS path")}
+                  />
+                </div>
+              )}
+              {action === "rename" ||
+              action === "delete" ||
+              action === "usage" ? (
+                <div className="fh-confirm">
+                  {action === "rename" ? (
+                    <label>
+                      {l("新文件名", "New name")}
+                      <input
+                        autoFocus
+                        value={name}
+                        onChange={(e) => rename(e.target.value)}
+                      />
+                    </label>
+                  ) : action === "delete" ? (
+                    <b>
+                      {l("确定删除 ", "Delete ")}
+                      {current.name}
+                      {l(
+                        "？原文件无法恢复，已完成的作业记录会保留。",
+                        "? This is permanent. Past run records will remain.",
                       )}
-            </p>
-          )
-        )}
-      </section>
-    </div>
+                    </b>
+                  ) : (
+                    <b>
+                      {usage == null
+                        ? l("正在查询…", "Checking…")
+                        : usage
+                          ? l(
+                              "任务正在使用此文件，结束后可修改。",
+                              "File in use. Wait for completion.",
+                            )
+                          : l("当前没有任务使用此文件。", "No active tasks.")}
+                    </b>
+                  )}
+                  <div className="file-actions">
+                    <button className="soft" disabled={saving} onClick={reset}>
+                      {action === "usage"
+                        ? l("关闭", "Close")
+                        : l("取消", "Cancel")}
+                    </button>
+                    {action !== "usage" && (
+                      <button
+                        disabled={
+                          saving ||
+                          (action === "rename" &&
+                            (!validFilename(name) || name === current.name))
+                        }
+                        className={action === "delete" ? "danger" : "primary"}
+                        onClick={() => apply(action)}
+                      >
+                        {saving ? (
+                          <LoaderCircle className="busy-icon" size={16} />
+                        ) : action === "delete" ? (
+                          l("确认删除", "Confirm delete")
+                        ) : (
+                          l("保存名称", "Save name")
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : null}
+              {!preview ? (
+                detail?.id === picked && detail.error ? (
+                  <div className="input-retry">
+                    <p role="alert">{detail.error}</p>
+                    <button
+                      className="soft"
+                      onClick={() => {
+                        show(undefined);
+                        tick((n) => n + 1);
+                      }}
+                    >
+                      {l("重新加载预览", "Retry preview")}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="fh-wait" role="status">
+                    {l("正在加载文件预览…", "Loading file preview…")}
+                  </div>
+                )
+              ) : (
+                <>
+                  {preview.runId && (
+                    <button
+                      className="more fh-source"
+                      onClick={() => openRun(preview.runId!)}
+                    >
+                      {l("查看运行记录", "View run")} · {preview.runName}
+                      <ArrowRight size={15} />
+                    </button>
+                  )}
+                  <div className="file-preview">
+                    <div className="fh-title">
+                      <b>{l("内容预览", "Preview")}</b>
+                      {preview.truncated && (
+                        <small>{l("部分内容", "Partial")}</small>
+                      )}
+                    </div>
+                    <pre>{preview.text || l("空文件", "Empty file")}</pre>
+                  </div>
+                  <details className="file-meta">
+                    <summary>{l("详细信息", "Details")}</summary>
+                    <dl>
+                      {[
+                        [l("所有者", "Owner"), preview.owner],
+                        [l("权限", "Permissions"), preview.permission],
+                        [
+                          l("最后修改", "Modified"),
+                          preview.modified &&
+                            new Date(preview.modified).toLocaleString(),
+                        ],
+                        [l("数据块", "Blocks"), preview.blocks],
+                        [
+                          l("可用 / 目标副本", "Available / target replicas"),
+                          (preview.available ?? "—") +
+                            " / " +
+                            (preview.replication ?? "—"),
+                        ],
+                        [l("SHA-256", "SHA-256"), current.sha || "—"],
+                        ...(current.seed != null
+                          ? [[l("随机种子", "Seed"), current.seed]]
+                          : []),
+                      ].map(([key, val]) => (
+                        <div key={key}>
+                          <dt>{key}</dt>
+                          <dd>{val ?? "—"}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </details>
+                  {folder === "inputs" && current.size > jobLimit && (
+                    <p>
+                      {l(
+                        "当前模板只核验不超过 2 MiB 的输入。",
+                        "Verified templates accept inputs up to 2 MiB.",
+                      )}
+                    </p>
+                  )}
+                  <div className="fh-bottom">
+                    <a className="soft" href={download} download>
+                      <Download size={15} />
+                      {l("下载", "Download")}
+                    </a>
+                    {register &&
+                      current.size > 0 &&
+                      current.size <= jobLimit && (
+                        <div className="fh-options">
+                          <button
+                            className="soft"
+                            disabled={busy || preview.busy}
+                            aria-expanded={action === "templates"}
+                            onClick={() =>
+                              ask(
+                                action === "templates"
+                                  ? undefined
+                                  : "templates",
+                              )
+                            }
+                          >
+                            {saving ? (
+                              <LoaderCircle className="busy-icon" size={16} />
+                            ) : null}
+                            {l("用于作业", "Use for job")}
+                            <ArrowRight size={15} />
+                          </button>
+                          {action === "templates" && (
+                            <div className="fh-menu fh-above">
+                              {templateIds
+                                .filter((id) => !missingHive(binding, id))
+                                .map((id) => (
+                                  <button
+                                    disabled={busy}
+                                    key={id}
+                                    onClick={() => apply("register", id)}
+                                  >
+                                    {t(templates[id].label)}{" "}
+                                    <small>
+                                      {formatLabel(templates[id].input)}
+                                    </small>
+                                  </button>
+                                ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    {canRun && (
+                      <div className="fh-options">
+                        <button
+                          className="soft"
+                          disabled={busy}
+                          onClick={() =>
+                            choices.length === 1
+                              ? start(choices[0], current.id)
+                              : ask(
+                                  action === "templates"
+                                    ? undefined
+                                    : "templates",
+                                )
+                          }
+                        >
+                          {l("用于作业", "Use for job")}
+                          <ArrowRight size={15} />
+                        </button>
+                        {action === "templates" && (
+                          <div className="fh-menu fh-above">
+                            {choices.map((id) => (
+                              <button
+                                key={id}
+                                onClick={() => start(id, current.id)}
+                              >
+                                {t(templates[id].label)}{" "}
+                                <small>{templates[id].engine}</small>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }

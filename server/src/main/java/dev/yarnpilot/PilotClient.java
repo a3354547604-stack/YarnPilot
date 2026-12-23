@@ -116,7 +116,8 @@ final class PilotClient {
                 });
                 try {
                     check(child.waitFor(timeout,TimeUnit.SECONDS), "CLIENT_TIMEOUT");
-                    String message = err.get(3,TimeUnit.SECONDS);
+                    // WSL may prefix a UTF-16 diagnostic, leaving a NUL before the client's ASCII line.
+                    String message = err.get(3,TimeUnit.SECONDS).replace("\0","");
                     int code = child.exitValue();
                     if (code != 0) {
                         if (message.contains("Host key verification failed") || message.contains("HOST IDENTIFICATION HAS CHANGED"))

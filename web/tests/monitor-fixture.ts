@@ -124,6 +124,7 @@ export async function serveMonitor(page: Page, path: string, origin = entry) {
       req.method() === "GET" &&
       [
         "/api/v1/work/data",
+        "/api/v1/work/files",
         "/api/v1/work/runs",
         "/api/v1/work/experiments",
       ].includes(url)

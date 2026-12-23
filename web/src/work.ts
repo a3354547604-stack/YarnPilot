@@ -65,6 +65,35 @@ export async function api<T>(
 export function problem(error: unknown) {
   const code = error instanceof Error ? error.message : "";
   const hints: Record<string, [string, string]> = {
+    FILE_EXISTS: [
+      "同名文件已存在，请换一个名称。",
+      "Name already exists. Choose another.",
+    ],
+    FILE_BUSY: [
+      "文件仍在写入，请稍后重试。",
+      "File still being written. Try again later.",
+    ],
+    FILE_IN_USE: [
+      "该文件正在使用中，任务结束后可修改。",
+      "File in use. Wait until all tasks finish.",
+    ],
+    FILE_CHANGED: [
+      "文件已变化，请刷新后重新核对。",
+      "File changed. Refresh and review it.",
+    ],
+    EXTERNAL_FILE: [
+      "外部及旧版文件只读。",
+      "External and legacy files are read-only.",
+    ],
+    UNVERIFIED_INPUT: [
+      "该文件超出当前模板的核验范围。",
+      "File exceeds template verification limits.",
+    ],
+    UPLOAD_CANCELLED: ["上传已取消。", "Upload cancelled."],
+    OPERATION_RECOVERY_REQUIRED: [
+      "上一次文件操作尚待核实，暂时无法修改。",
+      "Previous operation awaiting reconciliation.",
+    ],
     RUN_ACTIVE: [
       "仍有作业运行中，请等待结束后再试。",
       "Wait for running jobs and retry.",
@@ -207,11 +236,23 @@ export function problem(error: unknown) {
     ],
     INPUT_MISSING: [
       "此输入已不存在，请刷新数据管理。",
-      "Refresh the input list and choose another version.",
+      "Refresh the input list and choose another file.",
+    ],
+    HDFS_QUOTA: [
+      "HDFS 目录配额不足。请检查空间和文件数配额。",
+      "Check HDFS space and namespace quotas.",
+    ],
+    HDFS_CAPACITY: [
+      "HDFS 写入失败，请检查可用空间和数据节点。",
+      "Check HDFS space and DataNode availability.",
+    ],
+    LOCAL_STAGING_FAILED: [
+      "无法暂存上传文件，请检查服务端临时目录的空间和权限。",
+      "Check local staging space and permissions.",
     ],
     TOO_LARGE: [
-      "请上传非空且不超过 2 MiB 的 UTF-8 文本。",
-      "Select a non-empty UTF-8 file up to 2 MiB.",
+      "超出处理上限。文件上传最多 64 MiB，模板核验最多 2 MiB。",
+      "Storage uploads allow 64 MiB. Verified jobs allow 2 MiB.",
     ],
     BAD_SIZE: [
       "请使用 1 到 40000 的行数及有效整数种子。",
@@ -251,7 +292,7 @@ export function problem(error: unknown) {
     ],
     NOT_READY: ["检查未通过，请先运行环境检查。", "Run client checks first."],
     INPUT_CHANGED: [
-      "输入校验未通过。请核对 HDFS 文件、读取权限和输入版本摘要，再检查执行端。",
+      "输入校验未通过。请核对 HDFS 文件、读取权限和输入文件摘要，再检查执行端。",
       "Check the HDFS file, read access, input digest and client after validation failure.",
     ],
     OUTPUT_EXISTS: [
@@ -259,8 +300,8 @@ export function problem(error: unknown) {
       "The output path already exists. Verify the original job and keep its output before creating a new run.",
     ],
     IN_USE: [
-      "此版本已有作业引用，无法删除。需要更新内容时，可上传同名文件创建新版本。",
-      "A job references this version. To update the contents, upload a new version with the same file name.",
+      "任务正在使用该文件，请稍后重试。",
+      "File in use. Try again later.",
     ],
     INVALID_TEXT: [
       "请选择包含有效内容的 UTF-8 文本文件，文件不能只有空白或包含空字符。",

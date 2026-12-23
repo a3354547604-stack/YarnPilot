@@ -67,7 +67,7 @@ final class Jobs {
         if ("daily".equals(draft.template)) check("yes".equals(b.info().get("hive")),"NO_HIVE");
         check(data.size()<=Datasets.MAX,"UNVERIFIED_INPUT");
         String id=Datasets.id();
-        String output=Datasets.output(draft.template,id,Instant.now());
+        String output=Datasets.output("jobs",draft.template,id,Instant.now());
         check("OK".equals(datasets.operation(b,"validate",data,output,null)),"INPUT_CHANGED");
         Expected expected= data.expected()==null ?
             Samples.expected(data.kind(),new String(datasets.read(b,data),UTF_8)).get(draft.template) :

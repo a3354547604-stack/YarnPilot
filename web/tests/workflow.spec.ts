@@ -26,13 +26,24 @@ async function setup(page: Page) {
     if (req.method() === "POST")
       writes.push(new URL(req.url()).pathname.split("/").at(-1)!);
   });
-  await page.route("**/api/v1/work/data**", (route) => {
+  const mapped = (d: (typeof files)[number]) => ({
+    ...d,
+    version: 0,
+    size: 16,
+    meta: {
+      source: "upload",
+      fileId: d.id,
+      path: "inputs/" + d.name,
+      modified: 1700000000000,
+    },
+  });
+  await page.route(/\/api\/v1\/work\/(data|files)/, (route) => {
     const req = route.request();
     const url = new URL(req.url());
     if (req.method() === "GET") {
       return route.fulfill({
-        json: url.pathname.endsWith("/data")
-          ? files
+        json: /\/(data|files)$/.test(url.pathname)
+          ? files.map(mapped)
           : {
               text: "blue blue",
               path: "/input",
@@ -42,7 +53,8 @@ async function setup(page: Page) {
       });
     }
     expect(req.headers()["x-yarnpilot-client"]).toBe("2026-01-01T00:00:00Z");
-    const { kind, name } = req.postDataJSON();
+    const kind = url.searchParams.get("kind") ?? req.postDataJSON().kind;
+    const name = url.searchParams.get("name");
     const saved = {
       id: "id" + files.length,
       name: name ?? kind,
@@ -52,7 +64,7 @@ async function setup(page: Page) {
       sha: "abc",
     };
     files.unshift(saved);
-    return route.fulfill({ json: saved });
+    return route.fulfill({ json: mapped(saved) });
   });
   return { files, writes };
 }
@@ -119,11 +131,12 @@ test("重新启用客户端后丢弃旧作业和实验草稿", async ({ page }) 
   expect(writes).toEqual([]);
 });
 
-test("拖入、换名和取消只作用于本地，非法文本不发送，确认上传才写入新版本", async ({
+test("拖入、换名和取消只作用于本地，非法文本不发送，确认上传才写入原名文件", async ({
   page,
 }) => {
   const { writes, files } = await setup(page);
   await page.goto(origin + "#data");
+  await button(page, "上传文件").click();
   const upload = button(page, "上传至 HDFS");
   const input = page.locator("input[type=file]");
   await expect(input).toBeEnabled();
@@ -169,7 +182,7 @@ test("拖入、换名和取消只作用于本地，非法文本不发送，确�
   await expect(page.locator(".input-list button")).toContainText("明细-2.txt");
   await expect(upload).toBeHidden();
   await expect(name).toHaveCount(0);
-  expect(writes).toEqual(["data"]);
+  expect(writes).toEqual(["upload"]);
   expect(files[0].name).toEqual("明细-2.txt");
 });
 
@@ -197,15 +210,15 @@ test("上传只写一次，保留各模板的作业名称、队列和指定版�
   await page.locator(".studio-list button").first().click();
   await expect(page.getByLabel("作业名称")).toHaveValue("我的统计");
   await button(page, "数据管理").click();
-  await button(page, "添加输入文件").click();
+  await button(page, "上传文件").click();
   await page.locator("input[type=file]").setInputFiles(file);
   await button(page, "上传至 HDFS").click();
   await expect(
-    page.getByRole("status").filter({ hasText: "已写入 HDFS" }),
-  ).toContainText("v2 已写入");
+    page.getByRole("status").filter({ hasText: "已保存" }),
+  ).toContainText("input.txt 已保存");
   await expect(button(page, "上传至 HDFS")).toBeHidden();
-  await expect(button(page, "添加输入文件")).toBeFocused();
-  await page.locator(".run-with button").click();
+  await expect(button(page, "上传文件")).toBeFocused();
+  await button(page, "用于作业").click();
   await expect(page.locator("#job-input-version")).toHaveAttribute(
     "value",
     "id1",
@@ -222,7 +235,7 @@ test("上传只写一次，保留各模板的作业名称、队列和指定版�
   await button(page, "作业中心").click();
   await expect(page.locator("main")).toContainText("原输入已不可用");
   await expect(button(page, "核对作业")).toBeDisabled();
-  expect(writes).toEqual(["data", "data"]);
+  expect(writes).toEqual(["upload", "upload"]);
 });
 
 test("实验在原位补输入，切页后恢复顺序、预算与绑定版本，失效版本不自动替换", async ({
@@ -285,7 +298,7 @@ test("实验在原位补输入，切页后恢复顺序、预算与绑定版本�
   await button(page, "确认放弃").click();
   await button(page, "新建实验").click();
   await expect(page.getByLabel("实验名称")).not.toHaveValue("对照一");
-  expect(writes).toEqual(["data", "generate"]);
+  expect(writes).toEqual(["upload", "generate-as"]);
 });
 
 test("HDFS 读取失败时不显示空目录，上传失败保留文件供用户决定是否重试", async ({
@@ -293,7 +306,7 @@ test("HDFS 读取失败时不显示空目录，上传失败保留文件供用户
 }) => {
   const { writes } = await setup(page);
   let failRead = true;
-  await page.route("**/work/data", (route) =>
+  await page.route("**/work/files**", (route) =>
     failRead || route.request().method() === "POST"
       ? route.fulfill({ status: 409, json: { code: "SOURCE_CHANGED" } })
       : route.fallback(),
@@ -304,8 +317,8 @@ test("HDFS 读取失败时不显示空目录，上传失败保留文件供用户
   );
   await expect(page.locator("main")).not.toContainText("尚无输入");
   failRead = false;
-  await button(page, "重新读取输入").click();
-  await expect(page.locator("main")).toContainText("尚无输入");
+  await button(page, "重试").click();
+  await expect(page.locator("main")).toContainText("目录为空");
   await button(page, "作业中心").click();
   await button(page, "添加输入").click();
   await page.locator(".add-input input[type=file]").setInputFiles(file);
@@ -316,64 +329,41 @@ test("HDFS 读取失败时不显示空目录，上传失败保留文件供用户
   await expect(button(page, "上传至 HDFS")).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(button(page, "核对作业")).toBeDisabled();
-  expect(writes).toEqual(["data"]);
+  expect(writes).toEqual(["upload"]);
 });
 
-test("工作区把路径、错误和空目录分开，回到上级后忽略子目录迟到的结果", async ({
+test("直接浏览工作区子目录，读取失败显示重试，空目录可以上行", async ({
   page,
 }) => {
-  const { writes } = await setup(page);
-  const calls: string[] = [];
-  let release!: () => void;
-  const delayed = new Promise<void>((done) => {
-    release = done;
-  });
-  const entry = {
-    name: "inputs",
-    folder: true,
-    permission: "rw-",
-    modified: 0,
-  };
-  await page.route("**/work/data/browse?*", async (route) => {
-    const path = new URL(route.request().url()).searchParams.get("path")!;
-    calls.push(path);
-    if (!path) return route.fulfill({ json: [entry] });
-    if (calls.length === 2)
-      return route.fulfill({ status: 503, json: { code: "UNREACHABLE" } });
-    if (calls.length === 3) return route.fulfill({ json: [] });
-    await delayed;
-    return route.fulfill({ json: [{ ...entry, name: "outdated" }] });
+  await setup(page);
+  let tries = 0;
+  await page.route("**/work/files?*", (route) => {
+    const path = new URL(route.request().url()).searchParams.get("path");
+    if (path === "outputs")
+      return route.fulfill({
+        json: [
+          {
+            id: "folder",
+            name: "my-output",
+            kind: "",
+            size: 0,
+            meta: { source: "folder", path: "outputs/my-output" },
+          },
+        ],
+      });
+    if (path === "outputs/my-output" && !tries++)
+      return route.fulfill({ status: 409, json: { code: "SOURCE_CHANGED" } });
+    return route.fulfill({ json: [] });
   });
   await page.goto(origin + "#data");
-  await button(page, "浏览目录").click();
-  const directory = page.locator(".directory");
-  const folder = directory.locator(".dir-entry");
-  const path = directory.getByLabel("当前目录");
-  await expect(directory.getByLabel("工作区根地址")).toHaveText(
-    "hdfs://test/work",
-  );
-  await folder.click();
-  await expect(path).toHaveText("/inputs");
-  await expect(directory.getByRole("alert")).toBeVisible();
-  await expect(directory).not.toContainText("目录为空");
-  await expect(folder).toHaveCount(0);
-  await button(page, "重新读取目录").click();
-  await expect(directory.getByRole("status")).toHaveText("此目录为空");
-  await expect(directory.getByText(/目录为空/)).toHaveCount(1);
+  await button(page, "作业输出").click();
+  await page.locator(".input-list button").click();
+  await expect(page.getByRole("alert")).toContainText("SOURCE_CHANGED");
+  await expect(page.getByText("目录为空")).not.toBeVisible();
+  await button(page, "重试").click();
+  await expect(page.getByText("目录为空")).toBeVisible();
   await button(page, "上级").click();
-  const late = page.waitForResponse((r) =>
-    r.url().endsWith("/browse?path=inputs"),
-  );
-  await folder.click();
-  await expect(path).toHaveText("/inputs");
-  await button(page, "上级").click();
-  await expect(folder).toContainText("inputs");
-  release();
-  await (await late).finished();
-  await expect(path).toHaveText("/");
-  await expect(folder).toContainText("inputs");
-  expect(calls).toEqual(["", "inputs", "inputs", "", "inputs", ""]);
-  expect(writes).toEqual([]);
+  await expect(page.locator(".input-list")).toContainText("my-output");
 });
 
 const binding = {
@@ -391,182 +381,113 @@ const input = {
   sha: "abc123",
 };
 
-test("目录与上传浮窗不撑高输入栏，关闭后保留文件、筛选、焦点和上传草稿", async ({
-  page,
-}) => {
-  const { files, writes } = await setup(page);
-  for (let n = 0; n < 7; n++)
-    files.push({ ...input, id: "file" + n, name: "counts-" + n + ".txt" });
-  const entries = Array.from({ length: 52 }, (_, i) => ({
-    name: "entry-" + i + "-".repeat(55),
-    permission: "rwxr-xr-x",
-    modified: 0,
-    folder: true,
-  }));
-  await page.route("**/work/data/browse?*", (route) =>
-    route.fulfill({ json: entries }),
-  );
+test("上传窗口不撑高文件列表，关闭保留焦点和上传草稿", async ({ page }) => {
+  const { files } = await setup(page);
+  files.push(input);
   await page.goto(origin + "#data");
-  const browse = button(page, "浏览目录"),
-    add = button(page, "添加输入文件");
-  const list = page.locator(".input-list"),
-    panel = page.locator(".studio-grid section").first();
-  const modal = page.getByRole("dialog", { name: "HDFS 工作区" });
-  const search = page.getByLabel("搜索输入版本");
-  await search.fill("counts-");
-  await list.locator("button").nth(1).click();
+  const list = page.locator(".input-list");
+  await list.locator("button").first().click();
   await expect(page.locator(".file-preview pre")).toBeVisible();
+  await page.getByLabel("搜索文件").fill("counts");
+  const before = await list.boundingBox();
+  const add = button(page, "上传文件");
   await add.click();
-  await page.locator("dialog.add-input input[type=file]").setInputFiles(file);
-  await page.getByLabel("HDFS 文件名").fill("未提交.txt");
+  await page.locator("input[type=file]").setInputFiles(file);
+  await page.getByLabel("HDFS 文件名").fill("新 文件.txt");
   await page.keyboard.press("Escape");
   await expect(add).toBeFocused();
-  for (const [width, height] of [
-    [1158, 894],
-    [375, 720],
-    [568, 320],
-  ]) {
-    await page.setViewportSize({ width, height });
-    await browse.scrollIntoViewIfNeeded();
-    const box = async () => [
-      await panel.boundingBox(),
-      await list.boundingBox(),
-      await page.locator(".file-preview").boundingBox(),
-    ];
-    const before = await box();
-    await browse.click();
-    await expect(modal.locator(".dir-entry")).toHaveCount(entries.length);
-    expect(await box()).toEqual(before);
-    const size = (await modal.boundingBox())!;
-    expect(size.height + size.y).toBeLessThanOrEqual(height);
-    expect(size.width + size.x).toBeLessThanOrEqual(width);
-    expect(
-      await modal.evaluate((el) => el.scrollWidth - el.clientWidth),
-    ).toBeLessThanOrEqual(1);
-    const body = modal.locator(".directory-body");
-    await body.evaluate((el) => (el.scrollTop = el.scrollHeight));
-    expect(await body.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-    await expect(
-      modal.getByRole("button", { name: "关闭目录" }),
-    ).toBeInViewport();
-    if (width === 375) await page.mouse.click(3, 3);
-    else await page.keyboard.press("Escape");
-    await expect(modal).toHaveCount(0);
-    await expect(browse).toBeFocused();
-    expect(await box()).toEqual(before);
-    await expect(search).toHaveValue("counts-");
-    await expect(list.locator("[aria-pressed=true]")).toContainText(
-      "counts-1.txt",
-    );
-  }
+  await expect(page.getByLabel("搜索文件")).toHaveValue("counts");
+  expect(await list.boundingBox()).toEqual(before);
   await add.click();
-  await expect(page.getByLabel("HDFS 文件名")).toHaveValue("未提交.txt");
-  await expect(button(page, "上传至 HDFS")).toBeEnabled();
+  await expect(page.getByLabel("HDFS 文件名")).toHaveValue("新 文件.txt");
+});
+test("旧版只读，冲突预览不写入，不混入当前输入", async ({ page }) => {
+  const { writes } = await setup(page);
+  await page.route("**/work/files?*", (r) => r.fulfill({ json: [input] }));
+  await page.route("**/work/files/migration-preview", (r) =>
+    r.fulfill({
+      json: [
+        {
+          name: input.name,
+          status: "CONFLICT",
+          from: "inputs/file/data",
+          to: "inputs/counts.txt",
+        },
+      ],
+    }),
+  );
+  await page.goto(origin + "#data");
+  await expect(page.getByText("目录为空")).toBeVisible();
+  await button(page, "旧版输入").click();
+  await page.locator(".input-list button").click();
+  await expect(page.locator(".file-preview pre")).toBeVisible();
+  await expect(button(page, "文件操作")).toHaveCount(0);
+  await button(page, "迁移预览").click();
+  await expect(page.locator(".fh-confirm")).toContainText("同名冲突");
   expect(writes).toEqual([]);
 });
-
-test("按版本定位 HDFS，过滤不影响同名文件映射，目录失效时不替用户选择", async ({
-  page,
-}) => {
-  const { files, writes } = await setup(page);
-  const earlier = "a".repeat(32),
-    chosen = "b".repeat(32),
-    unknown = "c".repeat(32);
-  const current = {
+test("重名冲突可以取消、另存或携带原选择标记覆盖", async ({ page }) => {
+  const { files } = await setup(page);
+  files.push(input);
+  await page.route("**/work/files/conflict?*", (r) =>
+    r.fulfill({ json: { file: input, managed: true, busy: false } }),
+  );
+  let overwritten = false;
+  await page.route("**/work/files/upload?*", (r) => {
+    const params = new URL(r.request().url()).searchParams;
+    if (params.get("replace") === input.id) {
+      overwritten = true;
+      return r.fallback();
+    }
+    return r.fulfill({ status: 409, json: { code: "FILE_EXISTS" } });
+  });
+  await page.goto(origin + "#data");
+  await button(page, "上传文件").click();
+  await page
+    .locator("input[type=file]")
+    .setInputFiles({ ...file, name: input.name });
+  await button(page, "上传至 HDFS").click();
+  await expect(page.getByLabel("另存为")).toHaveValue("counts-2.txt");
+  await button(page, "取消").click();
+  expect(overwritten).toBe(false);
+  await button(page, "上传至 HDFS").click();
+  await button(page, "覆盖文件").click();
+  await expect(page.locator(".fh-feedback")).toContainText("已保存");
+  expect(overwritten).toBe(true);
+});
+test("只读文件选择模板后自动关联，不开放删除", async ({ page }) => {
+  const { writes, files } = await setup(page);
+  files.push({ ...input, id: "registered" });
+  const data = {
     ...input,
-    id: chosen,
-    version: 4,
-    seed: 51,
-    expected: { wordcount: { units: 2, invalid: 0, cents: 0 } },
+    size: 14,
+    kind: "",
+    meta: { source: "external", path: "inputs/counts.txt" },
   };
-  files.push({ ...input, id: earlier }, current);
-  const entry = (name: string, folder = true) => ({
-    name,
-    folder,
-    permission: "rwxr-xr-x",
-    modified: 0,
-    bytes: 16,
-  });
-  let missing = false;
-  const paths: string[] = [];
-  await page.route("**/work/data/browse?*", (r) => {
-    const path = new URL(r.request().url()).searchParams.get("path")!;
-    paths.push(path);
-    const dirs: Record<string, ReturnType<typeof entry>[]> = {
-      "": [entry("inputs"), entry("runs")],
-      inputs: [entry(earlier), entry(unknown), entry(chosen, !missing)],
-      runs: [entry(chosen)],
-      ["inputs/" + chosen]: [entry("data", false)],
-    };
-    return r.fulfill({ json: dirs[path] });
-  });
-  await page.route("**/work/data/" + chosen, (r) =>
+  await page.route("**/work/files?*", (r) => r.fulfill({ json: [data] }));
+  await page.route("**/work/files/file/register", (r) =>
     r.fulfill({
       json: {
-        path: "/work/inputs/" + chosen + "/data",
-        sha: "abc123",
-        text: "blue blue",
+        ...data,
+        id: "registered",
+        kind: "words",
+        meta: { ...data.meta, source: "registered" },
       },
     }),
   );
   await page.goto(origin + "#data");
-  const search = page.getByLabel("搜索输入版本");
-  await search.fill(chosen);
-  const chosenButton = page.locator(".input-list button");
-  await expect(chosenButton).toHaveCount(1);
-  await expect(chosenButton).toContainText("实验生成");
-  await chosenButton.click();
-  await expect(page.locator(".input-location code")).toHaveText(
-    "inputs / bbbbbbbb…bbbb / data",
+  await page.locator(".input-list button").click();
+  await expect(button(page, "文件操作")).toHaveCount(0);
+  await button(page, "用于作业").click();
+  await page.locator(".fh-menu button").first().click();
+  await expect(page.locator("#job-input-version")).toHaveAttribute(
+    "value",
+    "registered",
   );
-  await expect(
-    page.locator(".file-preview + .run-with .input-expected"),
-  ).toContainText("单词总数 2");
-  const locate = button(page, "在 HDFS 中定位");
-  await locate.click();
-  const rows = page.locator(".directory .dir-entry");
-  const marked = page.locator(".directory [aria-current=true]");
-  await expect(rows.locator("b")).toHaveText([
-    "counts.txt · v4",
-    "counts.txt · v3",
-    unknown,
-  ]);
-  await expect(marked.locator("code")).toHaveText(chosen);
-  await expect(rows.first()).toHaveAttribute("aria-current", "true");
-  await marked.click();
-  await expect(rows.locator("b")).toHaveText(["data"]);
-  await expect(rows).toBeDisabled();
-  await expect(page.getByLabel("当前目录")).toHaveText("/inputs/" + chosen);
-  await button(page, "上级").click();
-  await expect(marked).toBeVisible();
-  missing = true;
-  await button(page, "刷新目录").click();
-  await expect(page.locator(".directory [role=status]")).toContainText(
-    "counts.txt · v4",
-  );
-  await expect(marked).toHaveCount(0);
-  await expect(rows.last().locator("b")).toHaveText(chosen);
-  await button(page, "上级").click();
-  await rows.filter({ hasText: "runs" }).click();
-  await expect(rows.locator("b")).toHaveText([chosen]);
-  await page.keyboard.press("Escape");
-  await expect(locate).toBeFocused();
-  await expect(search).toHaveValue(chosen);
-  await expect(chosenButton).toHaveAttribute("aria-pressed", "true");
-  expect(paths).toEqual([
-    "inputs",
-    "inputs/" + chosen,
-    "inputs",
-    "inputs",
-    "",
-    "runs",
-  ]);
-  expect(writes).toEqual([]);
+  expect(writes).toEqual(["register"]);
 });
 
-test("双模板预期结果各自对应配置入口，窄屏不溢出且不直接提交", async ({
-  page,
-}) => {
+test("双模板从文件选择配置入口，窄屏不溢出且不直接提交", async ({ page }) => {
   const { files, writes } = await setup(page);
   const order = {
     ...input,
@@ -590,20 +511,20 @@ test("双模板预期结果各自对应配置入口，窄屏不溢出且不直�
     }),
   );
   await page.goto(origin + "#data");
-  const actions = page.locator(".run-with");
-  await expect(actions).toHaveCount(2);
-  await expect(actions.first()).toContainText("¥12.34");
-  await expect(actions.last()).toContainText("跳过行数 1");
+  await page.locator(".input-list button").click();
+  await expect(button(page, "用于作业")).toBeVisible();
   for (const width of [1158, 820, 375, 320]) {
     await page.setViewportSize({ width, height: 800 });
+
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
-    expect((await actions.first().boundingBox())!.y).toBeGreaterThan(
-      (await page.locator(".file-preview").boundingBox())!.y,
-    );
   }
-  await actions.last().getByRole("button").click();
+  await button(page, "用于作业").click();
+  await page
+    .locator(".fh-menu button")
+    .filter({ hasText: "每日订单汇总" })
+    .click();
   await expect(page.locator(".studio-list [aria-pressed=true]")).toContainText(
     "Hive SQL",
   );
@@ -633,7 +554,7 @@ test("HDFS 加载慢或失败仍能填参数，重试不改用户选择，核对
     await route.fulfill({ status: 503, json: { code: "UNREACHABLE" } });
   });
   await page.goto(origin + "#jobs");
-  await expect(page.getByText("正在读取 HDFS 输入版本…")).toBeVisible();
+  await expect(page.getByText("正在读取 HDFS 输入文件…")).toBeVisible();
   await expect(page.locator(".studio-list button:disabled")).toHaveCount(0);
   await page.locator(".studio-list button").nth(2).click();
   const name = page.getByLabel("作业名称");
@@ -705,11 +626,11 @@ test("切换文件时迟到的预览不能覆盖当前版本，预览失败只�
   let finishFirst!: () => void;
   let reads = 0,
     attempts = 0;
-  await page.route("**/work/data", (r) => {
+  await page.route("**/work/files?*", (r) => {
     reads++;
     return r.fallback();
   });
-  await page.route("**/work/data/file", async (r) => {
+  await page.route("**/work/files/file/preview?*", async (r) => {
     await new Promise<void>((resolve) => {
       finishFirst = resolve;
     });
@@ -717,10 +638,10 @@ test("切换文件时迟到的预览不能覆盖当前版本，预览失败只�
       json: { text: "first-only", path: "/file", sha: "abc123" },
     });
   });
-  await page.route("**/work/data/other", (r) =>
+  await page.route("**/work/files/other/preview?*", (r) =>
     r.fulfill({ json: { text: "second-only", path: "/other", sha: "abc123" } }),
   );
-  await page.route("**/work/data/third", (r) =>
+  await page.route("**/work/files/third/preview?*", (r) =>
     ++attempts === 1
       ? r.fulfill({ status: 503, json: { code: "UNREACHABLE" } })
       : r.fulfill({
@@ -728,29 +649,30 @@ test("切换文件时迟到的预览不能覆盖当前版本，预览失败只�
         }),
   );
   await page.goto(origin + "#data");
+  await page.locator(".input-list button").first().click();
   await expect.poll(() => typeof finishFirst).toBe("function");
   const items = page.locator(".input-list button");
   await items.nth(1).click();
   const preview = page.locator(".file-preview pre");
   await expect(preview).toHaveText("second-only");
-  const late = page.waitForResponse("**/work/data/file");
+  const late = page.waitForResponse("**/work/files/file/preview?*");
   finishFirst();
   await late;
-  await expect(page.getByRole("link", { name: "下载原文件" })).toHaveAttribute(
+  await expect(page.getByRole("link", { name: "下载" })).toHaveAttribute(
     "href",
-    /\/other\/file$/,
+    /\/other\/download\?dir=inputs$/,
   );
   await expect(preview).toHaveText("second-only");
   await items.nth(2).click();
   await expect(button(page, "重新加载预览")).toBeVisible();
-  await expect(button(page, "删除版本")).toHaveCount(0);
-  await expect(page.locator(".run-with")).toHaveCount(0);
+  await expect(button(page, "文件操作")).toHaveCount(0);
+  await expect(button(page, "用于作业")).toHaveCount(0);
   await button(page, "重新加载预览").click();
   await expect(preview).toHaveText("third-only");
   expect(reads).toBe(1);
-  const search = page.getByLabel("搜索输入版本");
+  const search = page.getByLabel("搜索文件");
   await search.fill("third");
-  await page.locator(".run-with button").click();
+  await button(page, "用于作业").click();
   await expect(page.locator("#job-input-version")).toHaveAttribute(
     "value",
     "third",
@@ -783,8 +705,13 @@ test("输入列表异步恢复后，窄屏和宽屏都能直接看到之前选�
     await expect(list).toHaveCount(0);
     await page.setViewportSize({ width, height: 862 });
     await button(page, "数据管理").click();
+    if (width >= 850) await picked.click();
     await expect(picked).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator(".file-preview pre")).toBeVisible();
+    if (width < 850) {
+      await picked.click();
+      await expect(page.locator(".file-preview pre")).toBeVisible();
+      await button(page, "文件列表").click();
+    } else await expect(page.locator(".file-preview pre")).toBeVisible();
     await expect
       .poll(() =>
         picked.evaluate((el) => {
@@ -806,29 +733,24 @@ test("输入列表异步恢复后，窄屏和宽屏都能直接看到之前选�
   expect(writes).toEqual([]);
 });
 
-test("删除已被引用的版本时，提示留在对应文件旁并保留其他版本的操作", async ({
-  page,
-}) => {
+test("运行中删除被拦截，切换文件撤销确认", async ({ page }) => {
   const { files } = await setup(page);
-  files.push(input, { ...input, id: "free", version: 4 });
+  files.push(input, { ...input, name: "free.txt", id: "free" });
   let deletes = 0;
-  await page.route("**/work/data/file?confirm=file", (route) => {
-    expect(route.request().method()).toBe("DELETE");
+  await page.route("**/work/files/file?confirm=file", (r) => {
+    expect(r.request().method()).toBe("DELETE");
     deletes++;
-    return route.fulfill({ status: 409, json: { code: "IN_USE" } });
+    return r.fulfill({ status: 409, json: { code: "FILE_IN_USE" } });
   });
   await page.goto(origin + "#data");
-  const pane = page.locator(".live-work section").last();
-  await button(page, "删除版本").click();
+  await page.locator(".input-list button").first().click();
+  await button(page, "文件操作").click();
+  await button(page, "删除文件").click();
   await button(page, "确认删除").click();
-  await expect(pane.getByRole("alert")).toContainText("已有作业引用");
-  await expect(
-    page.locator(".live-work section").first().getByRole("alert"),
-  ).toHaveCount(0);
-  await expect(button(page, "删除版本")).toHaveCount(0);
+  await expect(page.getByRole("alert")).toContainText("使用中");
   await page.locator(".input-list button").last().click();
-  await expect(button(page, "删除版本")).toBeEnabled();
-  await expect(pane.getByRole("alert")).toHaveCount(0);
+  await expect(button(page, "确认删除")).toHaveCount(0);
+  await expect(button(page, "文件操作")).toBeVisible();
   expect(deletes).toBe(1);
 });
 
@@ -937,26 +859,15 @@ test("缺少 Hive 时在选模板前说明，搜索输入不会保留已隐藏�
   files.push({ ...input, kind: "orders", name: "sales.csv" });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(origin + "#data");
-  await expect(page.locator(".run-with button")).toHaveCount(1);
-  await expect(page.locator(".run-with")).toContainText("商品销售额统计");
-  await expect(page.locator("dialog.add-input")).toBeHidden();
-  await button(page, "添加输入文件").click();
-  await expect(button(page, "上传至 HDFS")).toBeVisible();
-  await button(page, "收起上传表单").click();
-  await expect(page.locator("dialog.add-input")).toBeHidden();
-  await button(page, "删除版本").click();
-  await expect(page.locator(".notice")).toContainText("sales.csv · v3");
-  const search = page.getByLabel("搜索输入版本");
-  await search.fill("不存在");
-  await expect(button(page, "确认删除")).toHaveCount(0);
-  await expect(button(page, "删除版本")).toHaveCount(0);
-  await search.fill("ABC123");
-  await expect(button(page, "确认删除")).toHaveCount(0);
-  await expect(button(page, "删除版本")).toBeVisible();
-  await button(page, "删除版本").click();
-  await expect(button(page, "取消")).toBeFocused();
+  await page.locator(".input-list button").click();
+  await expect(button(page, "用于作业")).toBeVisible();
+  await button(page, "文件操作").click();
+  await button(page, "删除文件").click();
+  await expect(page.locator(".fh-confirm")).toContainText("sales.csv");
   await page.keyboard.press("Escape");
-  await expect(button(page, "删除版本")).toBeFocused();
+  await expect(button(page, "确认删除")).toHaveCount(0);
+  await button(page, "文件列表").click();
+  await page.getByLabel("搜索文件").fill("不存在");
   await expect(button(page, "确认删除")).toHaveCount(0);
   await button(page, "作业中心").click();
   await page
@@ -1166,5 +1077,47 @@ test("从历史作业复用参数前确认覆盖，取消保留原草稿，替�
     "root.old",
   );
   await expect(button(page, "核对作业")).toBeEnabled();
+  expect(writes).toEqual([]);
+});
+
+test("文件页初始不读取预览，关闭详情保留滚动位置，排序不写入", async ({
+  page,
+}) => {
+  const { files, writes } = await setup(page);
+  files.push(
+    ...Array.from({ length: 32 }, (_, i) => ({
+      ...input,
+      id: "f" + i,
+      name: "file-" + (31 - i) + ".txt",
+    })),
+  );
+  let reads = 0;
+  await page.route("**/work/files/*/preview?*", (r) => {
+    reads++;
+    return r.fulfill({
+      json: { text: "blue", path: "/work/inputs/file", busy: true },
+    });
+  });
+  await page.goto(origin + "#data");
+  const list = page.locator(".input-list"),
+    rows = list.locator("button");
+  await expect(rows).toHaveCount(32);
+  await expect(page.locator(".fh-detail")).toHaveCount(0);
+  expect(reads).toBe(0);
+  await button(page, "按名称排序").click();
+  await expect(rows.first()).toContainText("file-0.txt");
+  await rows.nth(20).scrollIntoViewIfNeeded();
+  const scroll = await list.evaluate((n) => n.scrollTop);
+  expect(scroll).toBeGreaterThan(0);
+  await rows.nth(20).click();
+  await expect(page.locator(".fh-meta")).toContainText("使用中");
+  await button(page, "文件操作").click();
+  await expect(button(page, "删除文件")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await button(page, "关闭详情").click();
+  await expect(page.locator(".fh-detail")).toHaveCount(0);
+  expect(await list.evaluate((n) => n.scrollTop)).toBe(scroll);
+  await button(page, "按名称排序").click();
+  await expect(rows.first()).toContainText("file-31.txt");
   expect(writes).toEqual([]);
 });

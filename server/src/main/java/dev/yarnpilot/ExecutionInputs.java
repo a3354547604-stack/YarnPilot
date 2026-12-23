@@ -7,8 +7,8 @@ import dev.yarnpilot.WorkSpace.Binding;
 
 /** Called under the file admission monitor. A durable reservation precedes every handoff. */
 final class ExecutionInputs {
-    record Pin(String owner,String kind,String key,String storage,List<Data> files,String state) {
-        Pin state(String next){return new Pin(owner,kind,key,storage,files,next);}
+    record Pin(String owner,String kind,String key,String storage,List<Data> files,String state,Map<String,String> seals) {
+        Pin state(String next){return new Pin(owner,kind,key,storage,files,next,seals);}
         String copy(Data d){return ".temp/executions/"+key+"/"+d.id()+"/input";}
     }
 
@@ -22,7 +22,7 @@ final class ExecutionInputs {
     }
 
     boolean busy(Binding b,Data d){
-        return store.list("execution_input",Pin.class).stream().anyMatch(p->p.storage.equals(b.storage()) &&
+        return store.pending("execution_input",Pin.class).stream().anyMatch(p->p.storage.equals(b.storage()) &&
             !Set.of("RELEASED","CLEANUP").contains(p.state) && !finished(p) && p.files.stream().anyMatch(f->f.path().equals(d.path())));
     }
 
@@ -40,11 +40,15 @@ final class ExecutionInputs {
             check(finished(earlier.get()),"FILE_IN_USE");
             release(earlier.get(),b);
         }
-        var pin=new Pin(owner,kind,id(),b.storage(),records,"PREPARING");
+        var pin=new Pin(owner,kind,id(),b.storage(),records,"PREPARING",new HashMap<>());
         save(pin);
         try{
-            for(Data d:records)
-                check("OK".equals(files.call(b,"freeze",args(pin,d))),"INPUT_CHANGED");
+            for(Data d:records){
+                String seal=files.call(b,"freeze",args(pin,d));
+                check(seal.matches("[0-9]+:[0-9]+:[0-9]+"),"INPUT_CHANGED");
+                pin.seals.put(d.id(),seal);
+                save(pin);
+            }
             save(pin.state("READY"));
         }catch(RuntimeException failure){
             save(pin.state("CLEANUP"));
@@ -54,6 +58,13 @@ final class ExecutionInputs {
 
     static String args(Pin p,Data d){
         return token(d.path())+" "+d.sha()+" "+d.modified()+" "+token(p.copy(d));
+    }
+
+    static String audit(Pin p,Data d){
+        if(p.seals==null)return args(p,d); // already accepted by an earlier build
+        var seal=p.seals.get(d.id());
+        check(seal!=null && seal.matches("[0-9]+:[0-9]+:[0-9]+"),"INPUT_CHANGED");
+        return token(p.copy(d))+" "+d.sha()+" "+seal;
     }
 
     Pin require(String key,Binding b,Data d){
@@ -76,20 +87,31 @@ final class ExecutionInputs {
         check(p.storage.equals(b.storage()),"SOURCE_CHANGED");
         save(p.state("CLEANUP"));
         for(Data d:p.files)
-            check("OK".equals(files.call(b,"release",token(p.copy(d))+" "+d.sha())),"DELETE_FAILED");
+            check("OK".equals(files.call(b,"release",token(p.copy(d))+" "+d.sha()+" "+
+                (p.seals==null?"-":p.seals.getOrDefault(d.id(),"unknown")))),"DELETE_FAILED");
+        if(p.files.stream().anyMatch(d->"orders".equals(d.kind()))){
+            for(var r:store.list("run",Jobs.Run.class)){
+                var plan=r.plan();
+                if((p.kind+"-"+p.owner).equals(plan.protection()) && "daily".equals(plan.draft().template()) &&
+                   r.ended()!=null && plan.binding().storage().equals(b.storage())){
+                    check("OK".equals(files.call(b,"hiveClean",token(".temp/executions/"+plan.id()+"-work")+" -")),"DELETE_FAILED");
+                }
+            }
+        }
         save(p.state("RELEASED"));
     }
 
     void sweep(){
-        for(var p:store.list("execution_input",Pin.class)){
-            if("RELEASED".equals(p.state) || !finished(p))continue;
+        for(var p:store.pending("execution_input",Pin.class)){
+            if(Set.of("RELEASED","CHECK").contains(p.state) || !finished(p))continue;
             var b=space.client().orElse(null);
             if(b==null || !p.storage.equals(b.storage()))continue;
             try{
                 space.verify(b);
                 release(p,b);
             }catch(WorkError unavailable){
-                // No recursive fallback. Leave the record until this client can confirm cleanup.
+                // Don't keep retrying a changed or unknown file on every scheduler tick.
+                if(Set.of("INPUT_CHANGED","BAD_ROOT").contains(unavailable.getMessage()))save(p.state("CHECK"));
             }
         }
     }

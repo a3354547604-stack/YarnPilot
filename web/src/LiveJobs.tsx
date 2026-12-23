@@ -20,6 +20,8 @@ import { templates, templateIds, type Template } from "./templates";
 import {
   AddInput,
   countLabel,
+  jobLimit,
+  sizeLabel,
   formatHint,
   formatLabel,
   type InputFile,
@@ -93,12 +95,14 @@ export function useJobs(scope: string) {
   );
   const [filters, setFilters] = useState(allRuns);
   const [dataQuery, setDataQuery] = useState("");
+  const [path, go] = useState("inputs");
   const [picked, pick] = useState("");
   useEffect(() => {
     setDrafts({});
     setCurrent("wordcount");
     setFilters(allRuns);
     setDataQuery("");
+    go("inputs");
     pick("");
     select(new URLSearchParams(location.search).get("run") ?? "");
   }, [scope]);
@@ -133,7 +137,7 @@ export function useJobs(scope: string) {
     select,
     filters,
     setFilters,
-    data: { query: dataQuery, setQuery: setDataQuery, picked, pick },
+    data: { path, go, query: dataQuery, setQuery: setDataQuery, picked, pick },
     // Explicit destinations must take priority over a previous list filter.
     openRun(id: string) {
       setFilters(allRuns);
@@ -169,7 +173,14 @@ const locationName = (b: Binding) =>
     ? "SSH · " + b.actor + "@" + b.target.host + ":" + b.target.port
     : l("本地客户端", "Local client") + " · " + b.actor;
 function format(d: InputFile) {
-  return d.name + " · v" + d.version + " · " + d.rows + " " + l("行", "rows");
+  return (
+    d.name +
+    (d.version > 0 ? l(" · 旧版 ", " · legacy ") + d.version : "") +
+    " · " +
+    d.rows +
+    " " +
+    l("行", "rows")
+  );
 }
 function outputHint(template: Template) {
   switch (template) {
@@ -232,7 +243,9 @@ export function LiveSetup({
   const list = useVisibleChoice(draft.template + files.length);
   const item = templates[draft.template];
   const unavailable = !!binding && missingHive(binding, draft.template);
-  const compatible = files.filter((d) => d.kind === item.input);
+  const compatible = files.filter(
+    (d) => d.kind === item.input && !(d.size > jobLimit),
+  );
   const loaded = !loadingInputs && !inputError;
   const file =
     compatible.find((f) => f.id === draft.input) ??
@@ -414,7 +427,14 @@ export function LiveSetup({
                 [l("执行端", "Client"), locationName(review.binding)],
                 [l("集群 ID", "Cluster ID"), review.binding.cluster],
                 [t("Queue"), review.draft.queue],
-                [t("Input version"), format(review.data)],
+                [l("输入文件", "Input file"), format(review.data)],
+                [
+                  l("输入路径", "Input path"),
+                  review.binding.target.root +
+                    "/" +
+                    (review.data.meta?.path ??
+                      "inputs/" + review.data.id + "/data"),
+                ],
                 ["SHA-256", review.data.sha],
                 [l("输出目录", "Output"), review.output],
                 [
@@ -482,7 +502,7 @@ export function LiveSetup({
               >
                 <div className="row input-heading">
                   <span>
-                    {t("Input version")} · {formatLabel(item.input)}
+                    {l("输入文件", "Input file")} · {formatLabel(item.input)}
                     {loaded && compatible.length > 0 && (
                       <small className="version-total">
                         {" "}
@@ -503,10 +523,7 @@ export function LiveSetup({
                 {loadingInputs ? (
                   <div className="input-progress" role="status">
                     <LoaderCircle className="busy-icon" size={16} />
-                    {l(
-                      "正在读取 HDFS 输入版本…",
-                      "Reading HDFS input versions…",
-                    )}
+                    {l("正在读取 HDFS 输入文件…", "Reading HDFS input files…")}
                   </div>
                 ) : inputError ? (
                   <div className="input-retry">
@@ -519,11 +536,11 @@ export function LiveSetup({
                 ) : compatible.length ? (
                   <GlassSelect
                     id="job-input-version"
-                    aria-label={t("Input version")}
+                    aria-label={l("输入文件", "Input file")}
                     value={file?.id ?? ""}
                     disabled={busy}
                     onChange={(input) => edit({ input })}
-                    placeholder={l("选择兼容版本", "Choose an input")}
+                    placeholder={l("选择输入文件", "Choose an input")}
                     options={compatible.map((f) => ({
                       value: f.id,
                       label: format(f),
@@ -549,7 +566,7 @@ export function LiveSetup({
                   <p role="status">
                     {l(
                       "原输入已不可用，请重新选择或添加输入。",
-                      "The previous input is unavailable. Select or add a version.",
+                      "The previous input is unavailable. Select or add a file.",
                     )}
                   </p>
                 )
@@ -789,7 +806,7 @@ export function LiveRuns({
           r.origin?.optimization,
           r.plan.draft.queue,
           r.plan.data.name,
-          "v" + r.plan.data.version,
+          r.plan.data.sha,
           r.plan.id,
           r.plan.binding.target.mode,
           stateLabel(r.state),
@@ -1006,7 +1023,7 @@ export function LiveRuns({
                   </small>
                 ) : (
                   <small className="run-filename" title={format(r.plan.data)}>
-                    <span>{r.plan.data.name}</span> · v{r.plan.data.version}
+                    <span>{r.plan.data.name}</span>
                   </small>
                 )}
                 <small>
@@ -1140,8 +1157,38 @@ function RunDetails({
   }
   const { plan } = run;
   const oldCluster = !!cluster && plan.binding.cluster !== cluster;
+  type FileCheck = {
+    state: string;
+    currentId: string | null;
+    name?: string;
+    size?: number;
+    path?: string;
+  };
+  const [check, setCheck] = useState<{ run: string; result: FileCheck }>();
+  const status = check?.run === plan.id ? check.result : undefined;
+  useEffect(() => {
+    if (!run.ended || readOnly) return;
+    let active = true;
+    api<FileCheck>("/runs/" + plan.id + "/input-status")
+      .then((result) => {
+        if (active) setCheck({ run: plan.id, result });
+      })
+      .catch(() => {
+        if (active)
+          setCheck({
+            run: plan.id,
+            result: { state: "UNAVAILABLE", currentId: null },
+          });
+      });
+    return () => {
+      active = false;
+    };
+  }, [plan.id, run.ended, readOnly]);
   function copyDraft() {
-    work.setDraft(plan.draft);
+    work.setDraft({
+      ...plan.draft,
+      input: status?.currentId || plan.draft.input,
+    });
     go("jobs");
   }
   const template = templates[plan.draft.template];
@@ -1192,8 +1239,35 @@ function RunDetails({
         {l("提交于 ", "Submitted ")}
         {submittedRange(run)}
         <br />
-        {t("Input version")} · {format(plan.data)}
+        {l("输入文件", "Input file")} · {format(plan.data)}
       </p>
+      {status && status.state !== "SAME" && (
+        <p className="history-note" role="status">
+          {status.state === "MISSING"
+            ? l(
+                "原文件已删除或移走。历史记录已保留，重新运行前请选择输入。",
+                "Original file missing. History is preserved. Choose another input to rerun.",
+              )
+            : status.state === "CHANGED"
+              ? l(
+                  "输入内容已变化。请核对当前文件后再运行。",
+                  "Input changed. Review the current file before rerunning.",
+                )
+              : status.state === "RENAMED"
+                ? l("输入文件已重命名。", "File renamed.")
+                : l(
+                    "暂时无法核对当前文件，以下为运行时记录。",
+                    "Current input unavailable. Showing the recorded input.",
+                  )}
+          {status.name && (
+            <>
+              {" "}
+              {status.name} · {sizeLabel(plan.data.size)} →{" "}
+              {sizeLabel(status.size ?? 0)}
+            </>
+          )}
+        </p>
+      )}
       {run.origin && (
         <ParentLink origin={run.origin} active={!readOnly && !run.ended} />
       )}
@@ -1217,16 +1291,23 @@ function RunDetails({
             (confirmCopy ? (
               <>
                 <small>
-                  {l(
-                    "此模板已有不同的草稿。替换后仍需核对并确认提交。",
-                    "This template has a different draft. You will still need to review and confirm submission.",
-                  )}
+                  {status?.state === "CHANGED"
+                    ? l(
+                        "沿用原参数，重新核对当前文件后再提交。",
+                        "Review the current input with the recorded settings before submitting.",
+                      )
+                    : l(
+                        "此模板已有不同的草稿。替换后仍需核对并确认提交。",
+                        "This template has a different draft. You will still need to review and confirm submission.",
+                      )}
                 </small>
                 <button className="soft" autoFocus onClick={cancelAction}>
                   {l("保留原草稿", "Keep current draft")}
                 </button>
                 <button className="primary" onClick={copyDraft}>
-                  {l("替换草稿", "Replace draft")}
+                  {status?.state === "CHANGED"
+                    ? l("继续配置", "Continue")
+                    : l("替换草稿", "Replace draft")}
                 </button>
               </>
             ) : (
@@ -1234,7 +1315,14 @@ function RunDetails({
                 className="soft"
                 ref={actionButton}
                 onClick={() => {
-                  if (work.wouldReplace(plan.draft)) setConfirmCopy(true);
+                  if (
+                    work.wouldReplace({
+                      ...plan.draft,
+                      input: status?.currentId || plan.draft.input,
+                    }) ||
+                    status?.state === "CHANGED"
+                  )
+                    setConfirmCopy(true);
                   else copyDraft();
                 }}
               >
@@ -1325,7 +1413,24 @@ function RunDetails({
         {fields([
           [t("Job name"), plan.draft.name],
           ["Cluster ID", plan.binding.cluster],
-          [t("Input version"), format(plan.data)],
+          [l("输入文件", "Input file"), format(plan.data)],
+          [
+            l("原始路径", "Recorded path"),
+            plan.binding.target.root +
+              "/" +
+              (plan.data.meta?.path ?? "inputs/" + plan.data.id + "/data"),
+          ],
+          [l("文件大小", "Size"), sizeLabel(plan.data.size)],
+          [
+            l("运行环境", "Runtime"),
+            [
+              plan.binding.info?.hadoop,
+              plan.binding.info?.java,
+              plan.binding.actor,
+            ]
+              .filter(Boolean)
+              .join(" · ") || "—",
+          ],
           ["SHA-256", plan.data.sha],
           [l("输出目录", "Output"), plan.output],
         ])}

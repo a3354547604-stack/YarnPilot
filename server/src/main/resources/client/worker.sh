@@ -14,7 +14,7 @@ input=$root/$copy
 destination=$root/$output
 read -ra audit_args <<< "$checks"
 audit() {
-  hadoop jar "$checker" WorkspaceIO "$root" "$fs" "$actor" auditAll "${audit_args[@]}" || {
+  hadoop jar "$checker" WorkspaceIO "$root" "$fs" "$actor" "$checkMode" "${audit_args[@]}" || {
     echo YP_INPUT_UNVERIFIED >&2
     exit 4
   }

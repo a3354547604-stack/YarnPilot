@@ -16,6 +16,14 @@ export type InputFile = {
   name: string;
   sha: string;
   version: number;
+  meta?: {
+    fileId: string;
+    path: string;
+    modified: number;
+    source: string;
+    owner: string;
+    permission: string;
+  };
   size: number;
   rows: number;
   generator: string;
@@ -110,9 +118,31 @@ type WriterProps = {
   clearFeedback: () => void;
 };
 
-const maxBytes = 2 * 1024 * 1024;
-const validFilename = (name: string) =>
-  /^[\p{L}0-9_-][\p{L}0-9_. -]{0,79}$/u.test(name);
+export const jobLimit = 2 * 1024 * 1024;
+export function sizeLabel(n: number) {
+  if (!Number.isFinite(n)) return "—";
+  const scale = Math.max(
+    0,
+    Math.min(4, Math.floor(Math.log(Math.max(n, 1)) / Math.log(1024))),
+  );
+  return (
+    Number((n / 1024 ** scale).toFixed(1)).toLocaleString() +
+    " " +
+    ["B", "KiB", "MiB", "GiB", "TiB"][scale]
+  );
+}
+type Conflict = {
+  file: InputFile;
+  managed: boolean;
+  busy: boolean;
+  spec?: { kind: Dataset; rows: number; seed: number };
+  same?: boolean;
+};
+const maxBytes = 64 * 1024 * 1024;
+export const validFilename = (name: string) =>
+  name.trim() === name &&
+  new TextEncoder().encode(name).length <= 255 &&
+  /^[\p{L}0-9_-][\p{L}0-9_. -]{0,99}$/u.test(name);
 
 export function InputWriter({
   binding,
@@ -140,10 +170,16 @@ export function InputWriter({
   const [multiple, setMultiple] = useState(false);
   const [pending, setPending] = useState<"upload" | "generate">();
   const hintId = useId();
-  const validSize = !!file && file.size > 0 && file.size <= maxBytes;
+  const [conflict, setConflict] = useState<Conflict>();
+  const [nextName, rename] = useState("");
+  const [progress, setProgress] = useState<number>();
+  const sending = useRef<XMLHttpRequest | null>(null);
+  const limit = fixed ? jobLimit : maxBytes;
+  const validSize = !!file && file.size > 0 && file.size <= limit;
   const validName = validFilename(name);
   function chooseFile(files?: FileList | null) {
     if (busy) return;
+    setConflict(undefined);
     clearFeedback();
     const next = files?.length === 1 ? files[0] : undefined;
     setMultiple(!!files && files.length > 1);
@@ -164,251 +200,446 @@ export function InputWriter({
       if (mounted.current) setPending(undefined);
     }
   }
-  async function upload() {
-    if (!file || !validName || !validSize) return;
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    try {
-      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      if (!text.trim() || text.includes("\0")) throw Error();
-    } catch {
-      throw Error("INVALID_TEXT");
+  function transmit(blob: File, query: string, key: string) {
+    return new Promise<InputFile>((resolve, reject) => {
+      const req = new XMLHttpRequest();
+      sending.current = req;
+      req.open("POST", "/api/v1/work/files/upload?" + query);
+      req.setRequestHeader("Content-Type", "application/octet-stream");
+      req.setRequestHeader("X-YarnPilot", "1");
+      req.setRequestHeader("X-YarnPilot-Client", binding.checked);
+      req.setRequestHeader("Idempotency-Key", key);
+      req.responseType = "json";
+      req.timeout = 210000;
+      req.upload.onprogress = (e) => {
+        if (e.lengthComputable)
+          setProgress(Math.round((e.loaded / e.total) * 100));
+      };
+      req.onload = () =>
+        req.status === 200 && req.response?.id
+          ? resolve(req.response)
+          : reject(Error(req.response?.code ?? "REQUEST_FAILED"));
+      req.onerror = req.ontimeout = () => reject(Error("REQUEST_FAILED"));
+      req.onabort = () => reject(Error("UPLOAD_CANCELLED"));
+      setProgress(0);
+      req.send(blob);
+    }).finally(() => {
+      sending.current = null;
+      setProgress(undefined);
+    });
+  }
+  async function save(
+    target: string,
+    spec?: Conflict["spec"],
+    replace?: string,
+  ) {
+    if (!validFilename(target)) return;
+    if (!spec) {
+      if (!file || !validSize) return;
+      if (file.size <= jobLimit) {
+        try {
+          const text = new TextDecoder("utf-8", { fatal: true }).decode(
+            await file.arrayBuffer(),
+          );
+          if (!text.trim() || text.includes("\0")) throw Error();
+        } catch {
+          throw Error("INVALID_TEXT");
+        }
+      }
     }
     if (!mounted.current) return;
-    let content = "";
-    for (let i = 0; i < bytes.length; i += 8192)
-      content += String.fromCharCode(...bytes.subarray(i, i + 8192));
-    const saved = await api<InputFile>(
-      "/data",
-      "POST",
-      {
-        kind,
-        name,
-        content: btoa(content),
-      },
-      binding,
-    );
+    const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) =>
+      v.toString(16).padStart(2, "0"),
+    ).join("");
+    const params = new URLSearchParams({
+      name: target,
+      ...(replace ? { replace } : {}),
+    });
+    let result: InputFile;
+    try {
+      if (spec)
+        result = await api<InputFile>(
+          "/files/generate-as?" + params,
+          "POST",
+          spec,
+          binding,
+          key,
+        );
+      else {
+        params.set("kind", kind);
+        result = await transmit(file!, params.toString(), key);
+      }
+    } catch (e) {
+      if (!(e instanceof Error) || e.message !== "FILE_EXISTS") {
+        setConflict(undefined);
+        throw e;
+      }
+      const info = await api<Conflict>(
+        "/files/conflict?name=" + encodeURIComponent(target),
+      );
+      if (!info.file) throw Error("FILE_CHANGED");
+      let same = false;
+      if (
+        crypto.subtle &&
+        !spec &&
+        file &&
+        file.size <= jobLimit &&
+        info.managed &&
+        file.size === info.file.size &&
+        kind === info.file.kind
+      ) {
+        const digest = await crypto.subtle.digest(
+          "SHA-256",
+          await file.arrayBuffer(),
+        );
+        same =
+          Array.from(new Uint8Array(digest), (v) =>
+            v.toString(16).padStart(2, "0"),
+          ).join("") === info.file.sha;
+      }
+      setConflict({ ...info, spec, same });
+      rename(target.replace(/(\.[^.]+)?$/, "-2$1"));
+      return;
+    }
     if (!mounted.current) return;
+    setConflict(undefined);
     if (picker.current) picker.current.value = "";
     setFile(undefined);
     setName("");
-    await written(saved);
+    await written(result);
+  }
+  async function upload() {
+    await save(name);
   }
   async function generate(form: FormData) {
-    const saved = await api<InputFile>(
-      "/data/generate",
-      "POST",
-      {
-        kind: generatorKind,
-        rows: Number(form.get("rows")),
-        seed: Number(form.get("seed")),
-      },
-      binding,
-    );
-    if (mounted.current) await written(saved);
+    await save(generatorKind + (generatorKind === "orders" ? ".csv" : ".txt"), {
+      kind: generatorKind,
+      rows: Number(form.get("rows")),
+      seed: Number(form.get("seed")),
+    });
   }
-  return (
-    <fieldset className="input-writer" disabled={busy}>
-      <div className="studio-controls vertical">
-        {!fixed && (
-          <FilePicker
-            label={l("数据格式", "Format")}
-            kind={kind}
-            setKind={(kind) => {
-              clearFeedback();
-              setKind(kind);
-            }}
-          />
+  if (conflict) {
+    const { file: old, spec } = conflict;
+    const execute = (target: string, replace?: string) =>
+      write(spec ? "generate" : "upload", () => save(target, spec, replace));
+    return (
+      <div className="conflict studio-controls vertical">
+        <h3>{l("已存在同名文件", "A file with this name already exists")}</h3>
+        <b>{old.name}</b>
+        <small>
+          {l("现有文件", "Existing")} · {sizeLabel(old.size)} ·{" "}
+          {old.meta && new Date(old.meta.modified).toLocaleString()}
+        </small>
+        {!spec && file && (
+          <small>
+            {l("新文件", "New")} · {sizeLabel(file.size)} ·{" "}
+            {new Date(file.lastModified).toLocaleString()}
+          </small>
         )}
-        <small>{formatHint(kind)}</small>
-        <div className="local-file">
-          <label
-            className="file-drop"
-            data-dragging={dragging}
-            data-disabled={busy}
-            onDragOver={(e) => {
-              e.preventDefault();
-              if (!busy && e.dataTransfer.types.includes("Files")) {
-                e.dataTransfer.dropEffect = "copy";
-                setDragging(true);
-              }
-            }}
-            onDragLeave={(e) => {
-              if (
-                !(
-                  e.relatedTarget instanceof Node &&
-                  e.currentTarget.contains(e.relatedTarget)
-                )
+        <p role="status">
+          {conflict.same
+            ? l(
+                "内容一致，可以直接使用现有文件。",
+                "Same content. You can use the existing file.",
               )
-                setDragging(false);
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDragging(false);
-              if (e.dataTransfer.files.length) chooseFile(e.dataTransfer.files);
+            : conflict.busy
+              ? l(
+                  "文件正在使用中，请另存为。",
+                  "File in use. Save under another name.",
+                )
+              : !conflict.managed
+                ? l(
+                    "只读文件和目录不能覆盖，请另存为。",
+                    "Cannot replace external files or folders.",
+                  )
+                : l(
+                    "覆盖会替换原文件内容，已完成的作业记录将保留。",
+                    "Replacing the contents preserves previous run records.",
+                  )}
+        </p>
+        <label>
+          {l("另存为", "Save as")}
+          <input
+            value={nextName}
+            onChange={(e) => rename(e.target.value)}
+            disabled={busy}
+          />
+        </label>
+        <div className="file-actions">
+          <button
+            className="soft"
+            disabled={busy}
+            onClick={() => {
+              setConflict(undefined);
+              clearFeedback();
             }}
           >
-            {file ? <FileText size={20} /> : <FileUp size={20} />}
-            <span>
-              <b>
-                {dragging
-                  ? l("松开以选择文件", "Drop to select")
-                  : (file?.name ??
-                    l("选择文件或拖到这里", "Choose a file or drop it here"))}
-              </b>
-              <small>
-                {file
-                  ? file.size.toLocaleString() +
-                    l(" 字节 · 点击更换", " bytes · Choose another")
-                  : l("UTF-8 文本，最大 2 MiB", "UTF-8 text, up to 2 MiB")}
-              </small>
-            </span>
-            <input
-              ref={picker}
-              type="file"
-              aria-label={l("选择本地文件", "Choose a local file")}
-              disabled={busy}
-              onChange={(e) => chooseFile(e.target.files)}
-            />
-          </label>
-          {file && (
+            {l("取消", "Cancel")}
+          </button>
+          <button
+            className="soft"
+            disabled={busy || !validFilename(nextName) || nextName === old.name}
+            onClick={() => execute(nextName)}
+          >
+            {l("重命名保存", "Save as")}
+          </button>
+          {conflict.same ? (
             <button
-              className="soft"
-              type="button"
-              aria-label={l("取消选择文件", "Clear selected file")}
+              className="primary"
+              disabled={busy}
               onClick={() => {
-                chooseFile();
-                picker.current?.focus();
+                setConflict(undefined);
+                void written(old);
               }}
             >
-              <X size={16} />
+              {l("使用现有文件", "Use existing")}
+            </button>
+          ) : (
+            conflict.managed &&
+            !conflict.busy && (
+              <button
+                className="danger"
+                disabled={busy}
+                onClick={() => execute(old.name, old.id)}
+              >
+                {l("覆盖文件", "Replace file")}
+              </button>
+            )
+          )}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <>
+      {progress != null && (
+        <div className="file-actions" role="status">
+          <progress value={progress} max="100" />
+          {progress}%
+          {progress < 100 && (
+            <button
+              type="button"
+              className="soft"
+              onClick={() => sending.current?.abort()}
+            >
+              {l("取消上传", "Cancel upload")}
             </button>
           )}
         </div>
-        {multiple && (
-          <small role="alert">
-            {l(
-              "一次只能上传一个文件，请重新选择。",
-              "Choose just one file at a time.",
-            )}
-          </small>
-        )}
-        {file && !validSize && (
-          <small role="alert">
-            {l(
-              "请选择非空、大小不超过 2 MiB 的文件。",
-              "Choose a non-empty file up to 2 MiB.",
-            )}
-          </small>
-        )}
-        {file && validSize && (
-          <div className="upload-name choice-summary">
-            <label>
-              {l("HDFS 文件名", "HDFS file name")}
+      )}
+      <fieldset className="input-writer" disabled={busy}>
+        <div className="studio-controls vertical">
+          {!fixed && (
+            <FilePicker
+              label={l("数据格式", "Format")}
+              kind={kind}
+              setKind={(kind) => {
+                clearFeedback();
+                setKind(kind);
+              }}
+            />
+          )}
+          <small>{formatHint(kind)}</small>
+          <div className="local-file">
+            <label
+              className="file-drop"
+              data-dragging={dragging}
+              data-disabled={busy}
+              onDragOver={(e) => {
+                e.preventDefault();
+                if (!busy && e.dataTransfer.types.includes("Files")) {
+                  e.dataTransfer.dropEffect = "copy";
+                  setDragging(true);
+                }
+              }}
+              onDragLeave={(e) => {
+                if (
+                  !(
+                    e.relatedTarget instanceof Node &&
+                    e.currentTarget.contains(e.relatedTarget)
+                  )
+                )
+                  setDragging(false);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragging(false);
+                if (e.dataTransfer.files.length)
+                  chooseFile(e.dataTransfer.files);
+              }}
+            >
+              {file ? <FileText size={20} /> : <FileUp size={20} />}
+              <span>
+                <b>
+                  {dragging
+                    ? l("松开以选择文件", "Drop to select")
+                    : (file?.name ??
+                      l("选择文件或拖到这里", "Choose a file or drop it here"))}
+                </b>
+                <small>
+                  {file
+                    ? file.size.toLocaleString() +
+                      l(" 字节 · 点击更换", " bytes · Choose another")
+                    : l("UTF-8 文本，最大 ", "UTF-8 text, up to ") +
+                      sizeLabel(limit)}
+                </small>
+              </span>
               <input
-                value={name}
-                spellCheck={false}
-                autoComplete="off"
-                aria-invalid={!validName}
-                aria-describedby={hintId}
-                onChange={(e) => {
-                  clearFeedback();
-                  setName(e.target.value);
-                }}
+                ref={picker}
+                type="file"
+                aria-label={l("选择本地文件", "Choose a local file")}
+                disabled={busy}
+                onChange={(e) => chooseFile(e.target.files)}
               />
             </label>
-            <small id={hintId} role={validName ? undefined : "alert"}>
-              {validName
-                ? l(
-                    "同名文件会生成新版本，本地文件不受影响。",
-                    "A matching name creates a new version. Your local file stays unchanged.",
-                  )
-                : l(
-                    "限 1 至 80 个字符，可用文字、数字、下划线、短横线、点和空格。开头不能是点或空格。",
-                    "Use 1–80 letters, digits, underscores, hyphens, dots or spaces. Do not start with a dot or space.",
-                  )}
-            </small>
+            {file && (
+              <button
+                className="soft"
+                type="button"
+                aria-label={l("取消选择文件", "Clear selected file")}
+                onClick={() => {
+                  chooseFile();
+                  picker.current?.focus();
+                }}
+              >
+                <X size={16} />
+              </button>
+            )}
           </div>
-        )}
-      </div>
-      <button
-        type="button"
-        className="primary"
-        disabled={busy || !validName || !validSize}
-        onClick={() => write("upload", upload)}
-      >
-        {pending === "upload" ? (
-          <>
-            <LoaderCircle className="busy-icon" size={16} />
-            {l("正在写入 HDFS…", "Writing to HDFS…")}
-          </>
-        ) : (
-          <>
-            <Upload size={16} />
-            {l("上传至 HDFS", "Upload to HDFS")}
-          </>
-        )}
-      </button>
-      {fixed !== "words" && (
-        <details className="input-generator">
-          <summary>{l("生成实验输入", "Generate experiment input")}</summary>
-          <p>
-            {l(
-              "在当前 HDFS 工作区写入独立的输入版本，不会启动作业。",
-              "Create an input version in this HDFS workspace without starting a job.",
-            )}
-          </p>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              if (busy) return;
-              const data = new FormData(event.currentTarget);
-              void write("generate", () => generate(data));
-            }}
-          >
-            {!fixed && (
-              <div className="studio-controls vertical">
-                <FilePicker
-                  label={l("生成格式", "Input format")}
-                  kind={generatorKind}
-                  setKind={setGeneratorKind}
-                  kinds={inputKinds.filter((k) => k !== "words")}
-                />
-              </div>
-            )}
-            <div className="studio-controls">
+          {multiple && (
+            <small role="alert">
+              {l(
+                "一次只能上传一个文件，请重新选择。",
+                "Choose just one file at a time.",
+              )}
+            </small>
+          )}
+          {file && !validSize && (
+            <small role="alert">
+              {l(
+                "请选择非空文件，最大 " + sizeLabel(limit) + "。",
+                "Choose a non-empty file up to " + sizeLabel(limit) + ".",
+              )}
+            </small>
+          )}
+          {file && validSize && file.size > jobLimit && (
+            <small>
+              {l(
+                "超过 2 MiB 的文件仅支持存储、预览和下载。",
+                "Files above 2 MiB support storage, preview and download only.",
+              )}
+            </small>
+          )}
+          {file && validSize && (
+            <div className="upload-name choice-summary">
               <label>
-                {l("生成行数", "Rows")}
+                {l("HDFS 文件名", "HDFS file name")}
                 <input
-                  name="rows"
-                  type="number"
-                  defaultValue={120}
-                  min={1}
-                  max={40000}
-                  required
+                  value={name}
+                  spellCheck={false}
+                  autoComplete="off"
+                  aria-invalid={!validName}
+                  aria-describedby={hintId}
+                  onChange={(e) => {
+                    clearFeedback();
+                    setName(e.target.value);
+                  }}
                 />
               </label>
-              <label>
-                {l("随机种子", "Seed")}
-                <input
-                  name="seed"
-                  type="number"
-                  defaultValue={42}
-                  min={-2147483647}
-                  max={2147483647}
-                  required
-                />
-              </label>
+              <small id={hintId} role={validName ? undefined : "alert"}>
+                {validName
+                  ? l(
+                      "遇到同名文件时会请你确认。",
+                      "You will be asked before replacing an existing file.",
+                    )
+                  : l(
+                      "限 1 至 100 个字符，可用文字、数字、下划线、短横线、点和空格。开头不能是点或空格。",
+                      "Use 1–100 letters, digits, underscores, hyphens, dots or spaces. Do not start with a dot or space.",
+                    )}
+              </small>
             </div>
-            <button type="submit" className="soft" disabled={busy}>
-              {pending === "generate"
-                ? l("正在生成并写入…", "Generating…")
-                : l("生成并写入 HDFS", "Generate in HDFS")}
-            </button>
-          </form>
-        </details>
-      )}
-    </fieldset>
+          )}
+        </div>
+        <button
+          type="button"
+          className="primary"
+          disabled={busy || !validName || !validSize}
+          onClick={() => write("upload", upload)}
+        >
+          {pending === "upload" ? (
+            <>
+              <LoaderCircle className="busy-icon" size={16} />
+              {l("正在写入 HDFS…", "Writing to HDFS…")}
+            </>
+          ) : (
+            <>
+              <Upload size={16} />
+              {l("上传至 HDFS", "Upload to HDFS")}
+            </>
+          )}
+        </button>
+        {fixed !== "words" && (
+          <details className="input-generator">
+            <summary>{l("生成实验输入", "Generate experiment input")}</summary>
+            <p>
+              {l(
+                "在当前 HDFS 工作区写入输入文件，不会启动作业。",
+                "Create an input file in this HDFS workspace without starting a job.",
+              )}
+            </p>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                if (busy) return;
+                const data = new FormData(event.currentTarget);
+                void write("generate", () => generate(data));
+              }}
+            >
+              {!fixed && (
+                <div className="studio-controls vertical">
+                  <FilePicker
+                    label={l("生成格式", "Input format")}
+                    kind={generatorKind}
+                    setKind={setGeneratorKind}
+                    kinds={inputKinds.filter((k) => k !== "words")}
+                  />
+                </div>
+              )}
+              <div className="studio-controls">
+                <label>
+                  {l("生成行数", "Rows")}
+                  <input
+                    name="rows"
+                    type="number"
+                    defaultValue={120}
+                    min={1}
+                    max={40000}
+                    required
+                  />
+                </label>
+                <label>
+                  {l("随机种子", "Seed")}
+                  <input
+                    name="seed"
+                    type="number"
+                    defaultValue={42}
+                    min={-2147483647}
+                    max={2147483647}
+                    required
+                  />
+                </label>
+              </div>
+              <button type="submit" className="soft" disabled={busy}>
+                {pending === "generate"
+                  ? l("正在生成并写入…", "Generating…")
+                  : l("生成并写入 HDFS", "Generate in HDFS")}
+              </button>
+            </form>
+          </details>
+        )}
+      </fieldset>
+    </>
   );
 }
 
@@ -476,8 +707,8 @@ export function AddInput({
         {binding.actor} · {binding.target.root}
         <br />
         {l(
-          "写入后会选中新版本，作业仍需单独确认。",
-          "The new version will be selected. Running jobs requires a separate confirmation.",
+          "写入后会选中该文件，作业仍需单独确认。",
+          "The new file will be selected. Running jobs requires a separate confirmation.",
         )}
       </p>
       <InputWriter

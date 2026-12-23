@@ -198,6 +198,23 @@ final class Optimizations {
         var s=owned(id);
         String experiment=s.draft.experiment;
         var p=experiments.owned(experiment);
+        if(request.restore==null){
+            current(p);
+            var decision=view(s).verdict;
+            check(decision!=null && decision.winner()!=null,"NOT_RECOMMENDED");
+            synchronized(data){
+                for(var slot:p.slots()){
+                    check(slot.data().equals(data.get(p.binding(),slot.data().id())),"INPUT_CHANGED");
+                    check("OK".equals(data.operation(p.binding(),"validate",slot.data(),Datasets.id(),null)),"INPUT_CHANGED");
+                }
+                return applyPolicy(s,p,request);
+            }
+        }
+        return applyPolicy(s,p,request);
+    }
+
+    private Policy applyPolicy(Search s,Plan p,Change request){
+        String id=s.id,experiment=s.draft.experiment;
         synchronized(store){
             current(p);
             store.requireIdle();
@@ -383,7 +400,7 @@ final class Optimizations {
                 var name=p.spec().name()+" · "+s.trials.size()+" ×"+t.limit()+" · "+template;
                 var draft=new Jobs.Draft(name,template,slot.data().id(),p.spec().queue());
                 jobs.enqueue(new Jobs.Review(id,draft,slot.data(),p.binding(),
-                    p.binding().target().root()+"/"+Datasets.output(template,id,s.started()),slot.expected(),null,"optimization-"+s.id));
+                    p.binding().target().root()+"/"+Datasets.output("optimizations",template,id,s.started()),slot.expected(),null,"optimization-"+s.id));
                 live++;
             }
             return;

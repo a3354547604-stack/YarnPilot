@@ -10,8 +10,7 @@ public class WorkspaceIO {
     static final int MAX = 2 * 1024 * 1024;
     static void check(boolean ok, String code) {
         if (!ok) {
-            System.err.println("YP_ERROR " + code);
-            System.exit(2);
+            throw new IllegalStateException(code);
         }
     }
 
@@ -35,14 +34,30 @@ public class WorkspaceIO {
 
     public static void main(String[] args) throws Exception {
         YarnConfiguration conf = new YarnConfiguration();
-        verifyCluster(conf);
         String root = args[0], uri = args[1], actor = args[2], op = args[3];
         try (FileSystem fs = FileSystem.get(conf)) {
+            verifyCluster(conf);
             check(uri.equals(fs.getUri().toString()) && "hdfs".equals(fs.getScheme()), "SOURCE_CHANGED");
             check(UserGroupInformation.getCurrentUser().getShortUserName().equals(actor), "BAD_USER");
             Path base = new Path(root);
             check(fs.getFileStatus(base).isDirectory(), "BAD_ROOT");
             new WorkspaceIO(fs,base,conf).execute(op,args);
+        } catch(IllegalStateException ex) {
+            System.err.println("YP_ERROR " + ex.getMessage());
+            throw ex;
+        } catch(IOException ex) {
+            for(Throwable cause=ex;cause!=null;cause=cause.getCause()){
+                String reason=cause.toString();
+                if(reason.contains("QuotaExceeded") || reason.contains("quota") && reason.contains("exceeded")){
+                    System.err.println("YP_ERROR HDFS_QUOTA");
+                    break;
+                }
+                if(reason.contains("No space left") || reason.contains("could only be written to 0")){
+                    System.err.println("YP_ERROR HDFS_CAPACITY");
+                    break;
+                }
+            }
+            throw ex;
         }
     }
 
@@ -111,6 +126,19 @@ public class WorkspaceIO {
         long actual=verify(source,sha);
         check(mtime.equals("0") || actual==Long.parseLong(mtime),"INPUT_CHANGED");
     }
+    // File identity also catches replacement by an identically named file with identical bytes.
+    String seal(Path copy,String sha) throws Exception {
+        check(fs instanceof org.apache.hadoop.hdfs.DistributedFileSystem,"INPUT_CHANGED");
+        org.apache.hadoop.hdfs.DistributedFileSystem dfs=(org.apache.hadoop.hdfs.DistributedFileSystem)fs;
+        String key=copy.toUri().getPath();
+        long inode=dfs.getClient().getFileInfo(key).getFileId();
+        long modified=verify(copy,sha);
+        FileStatus parent=fs.getFileLinkStatus(copy.getParent());
+        check(parent.isDirectory() && fs.listStatus(copy.getParent()).length==1 &&
+            (file(copy).getPermission().toShort() & 0222)==0 &&
+            dfs.getClient().getFileInfo(key).getFileId()==inode,"INPUT_CHANGED");
+        return inode+":"+modified+":"+parent.getModificationTime();
+    }
     void list(Path dir) throws Exception {
         if(!fs.exists(dir))return;
         check(fs.getFileStatus(dir).isDirectory(),"BAD_ROOT");
@@ -147,6 +175,11 @@ public class WorkspaceIO {
         if(op.equals("download") || op.equals("get")){
             FileStatus st=file(p);
             if(op.equals("get"))check(st.getLen()<=MAX,"TOO_LARGE");
+            else {
+                check(st.getLen()==Long.parseLong(args[7]) &&
+                    (args[6].equals("0") || st.getModificationTime()==Long.parseLong(args[6])),"FILE_CHANGED");
+                if(!args[5].equals("-"))guard(p,args[5],args[6]);
+            }
             try(InputStream in=fs.open(p)){
                 OutputStream out=op.equals("get") ? Base64.getEncoder().wrap(System.out) : System.out;
                 org.apache.hadoop.io.IOUtils.copyBytes(in,out,65536,false);
@@ -160,6 +193,12 @@ public class WorkspaceIO {
             try(InputStream in=fs.open(p)){
                 System.out.println(hash(in,null)+" "+st.getModificationTime()+" "+st.getLen());
             }
+            return;
+        }
+        if(op.equals("auditCopies")){
+            check(args.length>=7 && (args.length-4)%3==0,"BAD_INPUT");
+            for(int i=4;i<args.length;i+=3)
+                check(seal(path(args[i]),args[i+1]).equals(args[i+2]),"INPUT_CHANGED");
             return;
         }
         if(op.equals("auditAll")){
@@ -182,8 +221,10 @@ public class WorkspaceIO {
             mkdir(stage.getParent());
             mkdir(p.getParent());
             check(!fs.exists(stage),"FILE_EXISTS");
+            boolean created=false;
             try {
                 try(OutputStream stream=fs.create(stage,false)) {
+                    created=true;
                     check(hash(System.in,stream).equals(sha),"INPUT_CHANGED");
                 }
                 verify(stage,sha);
@@ -193,7 +234,7 @@ public class WorkspaceIO {
                 else check(!fs.exists(p),"FILE_EXISTS");
                 context.rename(stage,p,replace ? Options.Rename.OVERWRITE : Options.Rename.NONE);
             } finally {
-                if(fs.exists(stage) && file(stage).isFile())fs.delete(stage,false);
+                if(created && fs.exists(stage) && file(stage).isFile())fs.delete(stage,false);
             }
             System.out.println(file(p).getModificationTime());
             return;
@@ -207,23 +248,59 @@ public class WorkspaceIO {
             check(fs.delete(p,false),"DELETE_FAILED");
         } else if(op.equals("freeze")){
             Path copy=path(args[7]);
+            guard(p,sha,args[6]);
             check(!fs.exists(copy.getParent()),"FILE_EXISTS");
             mkdir(copy.getParent());
-            file(p);
+            String read;
             try(InputStream from=fs.open(p);OutputStream out=fs.create(copy,false)){
-                check(hash(from,out).equals(sha),"INPUT_CHANGED");
+                read=hash(from,out);
             }
             fs.setPermission(copy,new FsPermission((short)0440));
-            verify(copy,sha);
+            if(!read.equals(sha)){
+                // This invocation owns the newly created copy. Check it again before removal.
+                verify(copy,read);
+                fs.delete(copy,false);
+                check(false,"INPUT_CHANGED");
+            }
+            String identity=seal(copy,sha);
             guard(p,sha,args[6]);
+            System.out.println(identity);
+            return;
+        } else if(op.equals("hiveClean")){
+            check(p.getName().matches("[0-9a-f]{32}-work") &&
+                p.getParent().equals(new Path(base,".temp/executions")),"BAD_ROOT");
+            if(fs.exists(p)){
+                for(FileStatus entry:fs.listStatus(p)){
+                    check(!entry.isSymlink() && entry.isDirectory(),"BAD_ROOT");
+                    Path sub=entry.getPath();
+                    if(sub.getName().equals("stage")){
+                        for(FileStatus out:fs.listStatus(sub)){
+                            check(out.isFile() && !out.isSymlink() && out.getPath().getName().matches("[0-9]+_[0-9]+|_SUCCESS"),"BAD_ROOT");
+                            fs.delete(out.getPath(),false);
+                        }
+                    } else if(sub.getName().equals("scratch")){
+                        Path personal=new Path(sub,args[2]);
+                        if(fs.exists(personal)){
+                            check(fs.getFileLinkStatus(personal).isDirectory(),"BAD_ROOT");
+                            fs.delete(personal,false);
+                        }
+                    } else check(false,"BAD_ROOT");
+                    fs.delete(sub,false);
+                }
+                check(fs.delete(p,false),"DELETE_FAILED");
+            }
         } else if(op.equals("release")){
             // Never recursively remove a directory or delete unrecognised contents.
             if(fs.exists(p)) {
-                verify(p,sha);
+                if(args[6].equals("-")) verify(p,sha);
+                else check(seal(p,sha).equals(args[6]),"INPUT_CHANGED");
                 check(fs.delete(p,false),"DELETE_FAILED");
             }
             Path parent=p.getParent();
-            if(fs.exists(parent))check(fs.delete(parent,false),"DELETE_FAILED");
+            if(fs.exists(parent)){
+                check(fs.listStatus(parent).length==0,"BAD_ROOT");
+                check(fs.delete(parent,false),"DELETE_FAILED");
+            }
             Path batch=parent.getParent();
             if(fs.exists(batch) && fs.listStatus(batch).length==0) fs.delete(batch,false);
         } else {check(false,"BAD_OPERATION");}

@@ -13,6 +13,7 @@ test("数据格式保留原值直到确认，键盘选择不会提交表单", as
       writes.push(req.url());
   });
   await page.goto(entry + "#data");
+  await page.getByRole("button",{name:"上传文件",exact:true}).click();
   const format = page.getByRole("combobox", { name: "数据格式" });
   const list = page.getByRole("listbox");
   await format.press("Space");
@@ -88,14 +89,16 @@ test("队列与状态互斥展开，支持前缀检索、恢复全部和点击�
 test("窗口下方空间不足时向上展开，窗口增高后跟随按钮", async ({ page }) => {
   await page.setViewportSize({ width: 1150, height: 830 });
   await page.goto(entry + "#data");
+  await page.getByRole("button",{name:"上传文件",exact:true}).click();
   const format = page.getByRole("combobox", { name: "数据格式" });
   const list = page.getByRole("listbox");
-  await expect(page.getByText(/^尚无输入。/)).toBeVisible();
-  const field = (await format.boundingBox())!;
-  await page.setViewportSize({
-    width: 1150,
-    height: Math.ceil(field.y + field.height + 55),
+  await expect(format).toBeVisible();
+  // Anchor the dialog control near the bottom without letting the modal re-center on resize.
+  await page.locator("dialog.add-input").evaluate(el=>{
+    el.style.cssText="position:fixed;inset:500px auto auto 200px;margin:0;max-height:none;animation:none";
   });
+  const field=(await format.boundingBox())!;
+  await page.setViewportSize({width:1150,height:Math.ceil(field.y+field.height+45)});
   await format.click();
   await expect(list).toHaveAttribute("data-side", "top");
   await expect(list).toHaveCSS("animation-name", "none");

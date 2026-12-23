@@ -634,6 +634,7 @@ function Dashboard() {
             key={scope}
             binding={workClient}
             selection={work.data}
+            openRun={id=>navigate("runs",{},true,"",new URL("?run="+encodeURIComponent(id)+"#runs",location.href))}
             start={(template, input) => {
               work.choose(template, input);
               navigate("jobs");
@@ -664,7 +665,7 @@ function Dashboard() {
                   ? "Set up a job client first, then connect the HBase REST gateway to sync metrics."
                   : "先配置作业客户端，再连接 HBase REST 网关，即可同步作业指标。"
                 : en
-                  ? "Set up a job client to browse, upload and manage input versions in your HDFS workspace."
+                  ? "Set up a job client to browse, upload and manage input files in your HDFS workspace."
                   : "配置作业客户端后，即可在 HDFS 工作目录中查看、上传和管理输入文件。")}
           </p>
           {clientAction}

@@ -251,8 +251,9 @@ function compare(
         k < 0 ||
         !job.sha256 ||
         job.sha256 !== base.jobs[k].sha256 ||
-        job.inputVersion !== base.jobs[k].inputVersion ||
-        source.item.spec.tasks[j].input !== other.item.spec.tasks[k].input
+        ((job.inputVersion !== 0 || base.jobs[k].inputVersion !== 0) &&
+          (job.inputVersion !== base.jobs[k].inputVersion ||
+            source.item.spec.tasks[j].input !== other.item.spec.tasks[k].input))
       );
     })
   )

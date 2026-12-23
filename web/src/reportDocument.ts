@@ -35,7 +35,7 @@ export function conditionLabel(name: Condition, l: Translator) {
     execution: l("执行环境", "Execution environment"),
     queue: l("队列", "Queue"),
     order: l("模板或顺序", "Jobs or order"),
-    input: l("输入或版本", "Input or version"),
+    input: l("输入内容", "Input content"),
     critical: l("关键作业", "Critical job"),
     limit: l("并发上限", "Concurrency"),
     budget: l("最多提交的作业数", "Budget"),
@@ -247,8 +247,8 @@ function evidence(r: SafeReport, l: Translator) {
  <p class="muted">${l("区间为 YARN 记录的起止时刻，包含等待，不能视为纯执行时间。", "YARN start and finish timestamps include wait time.")}</p>`
      : ""
  }
- <section><h2>${l("输入版本与摘要", "Input versions and hashes")}</h2>
- ${r.jobs.map((j, k) => `<div class="hash"><b>J${k + 1}　${jobName(j.template, l)}　v${j.inputVersion}　·　${j.rows} ${l("行", "rows")}</b><code>SHA-256　${j.sha256 ?? "—"}</code></div>`).join("")}
+ <section><h2>${l("输入文件与摘要", "Input versions and hashes")}</h2>
+ ${r.jobs.map((j, k) => `<div class="hash"><b>J${k + 1}　${jobName(j.template, l)}　·　${j.rows} ${l("行", "rows")}</b><code>SHA-256　${j.sha256 ?? "—"}</code></div>`).join("")}
  </section></div>`;
 }
 function detail(r: SafeReport, l: Translator, reference: boolean) {

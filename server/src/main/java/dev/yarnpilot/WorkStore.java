@@ -160,9 +160,39 @@ final class WorkStore {
         return recent(kind,type,-1);
     }
 
+    synchronized Optional<Jobs.Run> outputOwner(String directory,String storage) {
+        try (var c=DriverManager.getConnection(db);var s=c.prepareStatement("""
+                SELECT data FROM records WHERE kind='run' AND json_extract(data,'$.plan.output')=?
+                """)){
+            s.setString(1,directory);
+            try(var rows=s.executeQuery()){
+                while(rows.next()){
+                    var run=json.readValue(rows.getString(1),Jobs.Run.class);
+                    if(run.plan().binding().storage().equals(storage))return Optional.of(run);
+                }
+                return Optional.empty();
+            }
+        }catch(IOException | SQLException ex){
+            throw new WorkError("WORK_STORAGE");
+        }
+    }
+
+    synchronized <T> List<T> pending(String kind,Class<T> type) {
+        String condition=switch(kind){
+            case "execution_input" -> " AND json_extract(data,'$.state') NOT IN ('RELEASED','CHECK')";
+            case "file_operation" -> " AND json_extract(data,'$.status') IN ('PENDING','CHECK')";
+            default -> throw new IllegalArgumentException(kind);
+        };
+        return select(kind,type,-1,condition);
+    }
+
     synchronized <T> List<T> recent(String kind, Class<T> type, int limit) {
+        return select(kind,type,limit,"");
+    }
+
+    private <T> List<T> select(String kind,Class<T> type,int limit,String condition) {
         try (var c = DriverManager.getConnection(db);
-             var s = c.prepareStatement("SELECT data FROM records WHERE kind=? ORDER BY rowid DESC LIMIT ?")) {
+             var s = c.prepareStatement("SELECT data FROM records WHERE kind=?"+condition+" ORDER BY rowid DESC LIMIT ?")) {
             s.setString(1, kind);
             s.setInt(2,limit);
             List<T> entries = new ArrayList<>();

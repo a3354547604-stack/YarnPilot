@@ -96,7 +96,7 @@ function issue(key: string) {
   const messages: Record<string, [string, string]> = {
     NOT_SUBMITTED: ["未提交", "Not submitted"],
     RUN_MISMATCH: ["运行关联异常", "Run mismatch"],
-    INPUT_CHANGED: ["输入版本不符", "Input mismatch"],
+    INPUT_CHANGED: ["输入文件不符", "Input mismatch"],
     MISSING_APP: ["应用记录不足", "Missing application"],
     APP_MISMATCH: ["应用关联或终态异常", "Application mismatch"],
     OUTPUT_MISMATCH: ["输出与基准不符", "Output mismatch"],
@@ -463,12 +463,12 @@ function EvidenceList({ data, group }: { data: Report; group: number }) {
   return (
     <details className="an-evidence" open={!data.validation.comparable}>
       <summary>
-        {l("作业证据与输入版本", "Run evidence and input versions")}
+        {l("作业证据与输入文件", "Run evidence and input files")}
       </summary>
       {data.perJob.map((job) => (
         <article key={job.template}>
           <b>
-            {name(job)} · v{job.version} · {job.rows} {l("行", "rows")}
+            {name(job)} · {job.rows} {l("行", "rows")}
           </b>
           <small>
             SHA-256 <code>{job.sha}</code>

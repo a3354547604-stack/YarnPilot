@@ -45,7 +45,7 @@ const zh = {
   Count: "次数",
   Orders: "订单数",
   Cancelled: "已取消",
-  "Input version": "输入版本",
+  "Input version": "输入文件",
   "Raw data": "原始数据",
   "Compatible jobs": "可用模板",
   "Order ID, date, category, amount in cents":
