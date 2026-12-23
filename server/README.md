@@ -1,8 +1,8 @@
-# YarnPilot 本机服务 · v0.5.1-alpha.8
+# YarnPilot 本机服务 · v0.5.1-alpha.9
 
 保存客户端时支持校验页面所见的连接、集群编号和当前绑定版本，避免长时间检查覆盖另一页的停用或重配。停用后保留按连接隔离的本机历史查询和导出。原有 SQLite 表无需迁移。详见[客户端接口](../docs/architecture/06-API接口文档.md)。
 
-运行列表支持可选的 `includeOrigin=true`，由 RunHistory 关联当前连接的实验和优化轮次。[接口文档](../docs/architecture/06-API接口文档.md)列出字段含义。原列表格式、存储和作业写接口保持不变。
+运行列表支持可选的 `includeOrigin=true`，由 RunHistory 关联当前连接的实验和优化轮次。[接口文档](../docs/architecture/06-API接口文档.md)列出字段含义。文件存储和执行保护见[决策 002](../docs/decisions/002-HDFS文件管理与执行输入保护.md)。升级前请先备份。
 
 本版沿用原有 JSON 分析接口。浏览器负责脱敏与导出，JAR 不保存下载副本。服务返回的原始 JSON 含本机索引和应用标识，请使用[下载入口](QUICKSTART.md#导出与复跑对照)生成分享材料。
 
@@ -59,7 +59,7 @@ java -jar server/target/yarnpilot.jar
 维护者需要 Python 3.11 以上、Docker BuildKit、Compose 和已经核准的原生 ZIP 及同名 `.sha256`。从仓库根目录执行以下命令，按实际发布版本替换文件名。
 
 ```sh
-python3 deploy/package-image.py server/target/YarnPilot-0.5.1-alpha.8.zip
+python3 deploy/package-image.py server/target/YarnPilot-0.5.1-alpha.9.zip
 ```
 
 脚本核对 ZIP 摘要、JAR 和页面版本，只向 Docker 发送必要的镜像配置、原版 JAR 和第三方声明。运行镜像在随机项目、回环端口和临时卷中通过健康检查后才生成离线包。发布使用独立的 `YarnPilot-版本-docker-linux-架构.zip` 和同名 `.sha256`。如需从其他受信源取得基础镜像，可设置 `BASE_REGISTRY`。已有同名离线包时请先归档。只发布经过真实测试的架构，上传后重新核对 GitHub 附件的 SHA-256。

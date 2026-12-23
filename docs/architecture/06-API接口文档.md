@@ -1,5 +1,22 @@
 # 06 API 接口文档
 
+## v0.5.1-alpha.9 · 文件接口
+
+路径相对 `/api/v1/work`。文件写入携带当前绑定的 `X-YarnPilot-Client`。新上传还要求 32 位小写十六进制 `Idempotency-Key`。同键同请求返回原操作回执，重复使用不同载荷拒绝。变更后使用响应中的新 id。旧版接口仍兼容读取，旧的版本目录只读。
+
+| 请求 | 用途 |
+| --- | --- |
+| GET /files?path=inputs&offset=0&limit=200 | 工作区相对路径，允许 inputs、outputs、runs 及子目录。每页上限 500。GET /data 供作业选择已关联输入 |
+| GET /files/{id}/preview 或 /download | 子目录文件传 dir。预览提供 busy 和可选 runId、runName。下载为字节流 |
+| POST /files/upload?name=…&kind=… | application/octet-stream。重名返回 FILE_EXISTS。GET /files/conflict?name=… 查询占用与可写性，显式覆盖传 replace=原选择标记 |
+| POST /files/generate-as | JSON 含 kind、rows、seed。可传 name、replace 和幂等键 |
+| POST /files/{id}/rename 或 /register | JSON 分别为 name 或 kind。后者核对实际文件，只建立只读关联 |
+| DELETE /files/{id}?confirm=… | confirm 必须等于 id。GET /files/{id}/usage 查询使用状态 |
+| GET /files/migration-preview | COPY、CONFLICT、MISSING、CHANGED 或 CHECK，均不写入 |
+| GET /runs/{id}/input-status | SAME、CHANGED、RENAMED、MISSING 或 UNAVAILABLE。currentId 仅在当前文件可核对时返回 |
+
+工作请求冲突返回 HTTP 409。FILE_CHANGED 要刷新，FILE_IN_USE 等待任务终态，INPUT_CHANGED 需重新核对，OPERATION_RECOVERY_REQUIRED 先对账。HDFS_QUOTA、HDFS_CAPACITY 和 LOCAL_STAGING_FAILED 分别排查配额、可写数据节点及服务端暂存目录。
+
 ## v0.5.1-alpha.8 输入目录关联
 
 沿用原有接口。浏览器将 `GET /api/v1/work/data/browse?path=inputs` 的目录名称与当前工作区 `GET /api/v1/work/data` 返回的完整 `id` 匹配。使用未经过搜索筛选的输入列表，只为匹配的目录添加展示名称。进入子目录仍用其真实相对路径。预览的完整路径和校验值来自 `GET /api/v1/work/data/{id}`，定位不触发写入。

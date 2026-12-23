@@ -67,7 +67,7 @@ bash lab/hive.sh /path/to/apache-hive-3.1.3-bin.tar.gz
 
 ### 复验真实作业
 
-在隔离环境启用 SSH 后，PowerShell 运行 `.\lab\verify-jobs.ps1 -Prepare`。脚本会发布四份小文件并真实提交五个作业，对每个确认请求重复调用一次，核对终态和应用数。然后在设置中切换并保存本地客户端，执行 `.\lab\verify-jobs.ps1 -Mode local`，验证同输入版本的逐行输出。两次须沿用相同 RunSet，第二次不要加 Prepare。默认样本组名 RC1 用于沿用历史测试文件，新验收可以在两次命令中都加 `-RunSet release020`。测试记录和输入会保留。日常浏览历史无需重跑。
+每次新建数据需使用唯一的 RunSet，防止同名冲突。ResourceManager 重启后先重新核对客户端，再检查 HDFS 地址、执行用户与工作目录。在隔离环境启用 SSH 后，PowerShell 运行 `.\lab\verify-jobs.ps1 -Prepare`。脚本会发布四份小文件并真实提交五个作业，对每个确认请求重复调用一次，核对终态和应用数。然后在设置中切换并保存本地客户端，执行 `.\lab\verify-jobs.ps1 -Mode local`，验证同输入版本的逐行输出。两次须沿用相同 RunSet，第二次不要加 Prepare。默认样本组名 RC1 用于沿用历史测试文件，新验收可以在两次命令中都加 `-RunSet release020`。测试记录和输入会保留。日常浏览历史无需重跑。
 
 ## 可选的分布式 HBase 实验
 
