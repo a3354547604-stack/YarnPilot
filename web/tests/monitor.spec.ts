@@ -1291,6 +1291,72 @@ test("潮汐顶栏拖动直接跟手，反向切页从当前透镜位置继续",
   await expect(page.locator("h1")).toHaveText("集群概览");
 });
 
+test("概览先于脚本滚动时，卡片内的波纹仍与视口中的壁纸对齐", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 742 });
+  await page.evaluate(() =>
+    document.querySelector<HTMLImageElement>("#tide-art")!.decode(),
+  );
+  if (await page.locator("html.gpu").count())
+    await expect(page.locator(".chart .tide-skin")).toHaveAttribute(
+      "data-glass-ready",
+      "",
+    );
+  // Hold the wallpaper canvas on its first frame, as when the browser scrolls
+  // ahead of JS. Compare the actual composited pixels, not the canvas buffer.
+  await page.addStyleTag({
+    content: `
+      .chart > :not(.tide-skin, .tide-frost) { visibility: hidden }
+      .tide-light { visibility: hidden }
+    `,
+  });
+  const box = (await page.locator(".pair .chart").boundingBox())!;
+  const clip = {
+    x: Math.round(box.x + 32),
+    y: Math.round(box.y + box.height / 2) - 72,
+    width: Math.round(box.width - 64),
+    height: 80,
+  };
+  await page.evaluate(() => {
+    window.addEventListener("scroll", (e) => e.stopImmediatePropagation(), {
+      capture: true,
+    });
+  });
+  const sample = async (y: number) => {
+    await page.evaluate((top) => scrollTo({ top, behavior: "instant" }), y);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
+    const pixels = await page.screenshot({ clip, scale: "css" });
+    return page.evaluate(
+      async ({ url, y }) => {
+        const image = new Image();
+        image.src = url;
+        await image.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const ctx = canvas.getContext("2d")!;
+        ctx.drawImage(image, 0, 0);
+        const strip = (top: number) =>
+          Array.from(ctx.getImageData(0, top, image.width, 8).data);
+        return { viewport: strip(72), card: strip(72 - y) };
+      },
+      { url: "data:image/png;base64," + pixels.toString("base64"), y },
+    );
+  };
+  const start = (await sample(0)).viewport;
+  const difference = (values: number[]) =>
+    values.reduce((sum, n, i) => sum + Math.abs(n - start[i]), 0) / start.length;
+  for (const y of [16, 48, 72, 32, 0]) {
+    const { viewport, card } = await sample(y);
+    // Same screen position stays aligned. The same point on the moving
+    // card must show a different part of the wave, then return to the start.
+    expect(difference(viewport)).toBeLessThan(1.5);
+    if (y) expect(difference(card)).toBeGreaterThan(1.5);
+    else expect(difference(card)).toBeLessThan(1.5);
+  }
+});
+
 test("概览小步滚动与反向时，潮汐折射连续更新且同一位置没有残影", async ({
   page,
 }) => {

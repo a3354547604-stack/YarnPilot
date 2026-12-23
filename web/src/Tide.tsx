@@ -268,18 +268,33 @@ function Surface({ kind, dark }: { kind: Kind; dark: boolean }) {
     };
     return { blur, tint, look };
   }, [kind, dark, serialized]);
+  // A scrolling card can move on the compositor before JS receives scroll.
+  // Let the browser sample the scene underneath it and keep WebGL at the rim.
+  const card = kind === "panel" || kind === "meter";
   return (
-    <span className="tide-skin" data-glass-host="" aria-hidden="true">
-      <GlassLayer
-        material="clear"
-        wallpaper={paintArtwork}
-        swell={false}
-        pull={false}
-        optics={look}
-        blur={blur}
-        tint={tint}
-      />
-    </span>
+    <>
+      {card && (
+        <span
+          className="tide-frost"
+          aria-hidden="true"
+          style={{
+            backgroundColor: `color-mix(in srgb, ${look.tintColor} ${tint * 100}%, transparent)`,
+            backdropFilter: `blur(${blur}px) saturate(${look.saturation})`,
+          }}
+        />
+      )}
+      <span className="tide-skin" data-glass-host="" aria-hidden="true">
+        <GlassLayer
+          material="clear"
+          wallpaper={paintArtwork}
+          swell={false}
+          pull={false}
+          optics={look}
+          blur={blur}
+          tint={tint}
+        />
+      </span>
+    </>
   );
 }
 // Refract the glass track once, below the real icons and labels. Duplicating

@@ -246,6 +246,25 @@ html:has(body.pilot-shell) {
   background: color-mix(in srgb, var(--paper) 53%, transparent);
   backdrop-filter: blur(15px) saturate(1.36);
 }
+/* Keep the card interior anchored to the same backdrop as the gaps between
+   cards. If either effect is unavailable, retain the full glass canvas. */
+.tide .tide-frost {
+  display: none;
+}
+@supports (backdrop-filter: blur(1px)) and (mask-image: linear-gradient(black, transparent)) {
+  .tide .view-content .tide-frost {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+  .tide .view-content .tide-frost + .tide-skin[data-glass-ready] {
+    --rim: black, transparent 9px, transparent calc(100% - 9px), black;
+    mask-image: linear-gradient(var(--rim)), linear-gradient(90deg, var(--rim));
+  }
+}
 .tide .tide-skin > canvas {
   display: block;
 }
