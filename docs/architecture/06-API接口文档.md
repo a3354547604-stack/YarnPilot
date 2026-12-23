@@ -1,5 +1,14 @@
 # 06 API 接口文档
 
+## alpha.10 · 兼容增量
+
+路径仍相对 `/api/v1/work`。原接口保留，以下差异优先。
+
+- `GET /files` 与文件变更响应中的 meta.inode 可缺省，供服务端核对，界面按 meta.fileId 识别同一文件。更新后使用最新 id。expected 可为空。offset/limit 仍为完整列举后的切片，未提供可靠全目录总量。
+- `POST /files/upload` 继续接受 kind 作为格式提示。保存成功不表示可核验。`POST /files/{id}/register` 接受 `{"kind":"words","template":"wordcount"}`，template 可省略。只对未关联或已经变化的文件核验后保存只读引用。错误格式不落库。
+- `POST /reviews` 按本次 template 核验，已关联的新结构文件切换模板无需重复 register。BAD_FORMAT、INVALID_INPUT、TOO_MANY_GROUPS 或 UNVERIFIED_INPUT 需修改模板或输入。历史 plan 不变。
+- 批次及运行的 issue 可为 INPUT_CHANGED 或 INPUT_UNVERIFIED，后者表示未能完成执行副本检查。失效结果不得渲染排名、加速比或建议。OPERATION_RECOVERY_REQUIRED 时暂停相关路径写入，参见[复核步骤](05-数据库设计.md)。
+
 ## v0.5.1-alpha.9 · 文件接口
 
 路径相对 `/api/v1/work`。文件写入携带当前绑定的 `X-YarnPilot-Client`。新上传还要求 32 位小写十六进制 `Idempotency-Key`。同键同请求返回原操作回执，重复使用不同载荷拒绝。变更后使用响应中的新 id。旧版接口仍兼容读取，旧的版本目录只读。

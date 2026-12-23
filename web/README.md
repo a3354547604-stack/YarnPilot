@@ -1,4 +1,4 @@
-# YarnPilot Web · v0.5.1-alpha.9
+# YarnPilot Web · v0.5.1-alpha.10
 
 保存连接后提供完整导航。没有作业客户端时可浏览模板、运行历史、实验和优化结果，配置入口跟随需要执行的任务。客户端检查、确认启用、编辑和停用分开处理。运行 `npx playwright test access.spec.ts` 验证入口坐标、状态切换、操作请求与配置后返回。
 
