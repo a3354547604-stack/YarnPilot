@@ -8,11 +8,17 @@ import dev.yarnpilot.WorkSpace.Binding;
 /** Called under the file admission monitor. A durable reservation precedes every handoff. */
 final class ExecutionInputs {
     record Result(String status, int attempts, String reason) {}
+    record Costs(long preparationMs,Long copyMs,Long cleanupMs){}
     record Pin(String owner,String kind,String key,String storage,List<Data> files,String state,Map<String,String> seals,
-               Map<String,Result> cleanup) {
-        Pin state(String next){return new Pin(owner,kind,key,storage,files,next,seals,cleanup);}
+               Map<String,Result> cleanup,Costs costs) {
+        Pin(String owner,String kind,String key,String storage,List<Data> files,String state,
+            Map<String,String> seals,Map<String,Result> cleanup){
+            this(owner,kind,key,storage,files,state,seals,cleanup,null);
+        }
+        Pin measured(Costs value){return new Pin(owner,kind,key,storage,files,state,seals,cleanup,value);}
+        Pin state(String next){return new Pin(owner,kind,key,storage,files,next,seals,cleanup,costs);}
         Pin cleaning(){return new Pin(owner,kind,key,storage,files,"CLEANUP",seals,
-            cleanup==null?new LinkedHashMap<>():new LinkedHashMap<>(cleanup));}
+            cleanup==null?new LinkedHashMap<>():new LinkedHashMap<>(cleanup),costs);}
         String copy(Data d){return ".temp/executions/"+key+"/"+d.id()+"/input";}
     }
 
@@ -33,6 +39,9 @@ final class ExecutionInputs {
     private void save(Pin pin){store.save("execution_input",pin.kind+"-"+pin.owner,pin);}
 
     void prepare(String kind,String owner,Binding b,List<Data> sources){
+        long start=System.nanoTime();
+        long copied=0;
+        boolean measured=true;
         var records=sources.stream().distinct().toList();
         for(Data d:records){
             check(files.get(b,d.id()).equals(d),"INPUT_CHANGED");
@@ -48,12 +57,15 @@ final class ExecutionInputs {
         save(pin);
         try{
             for(Data d:records){
-                String seal=files.call(b,"freeze",args(pin,d));
+                String[] receipt=files.call(b,"freeze",args(pin,d)).split(" ",2);
+                String seal=receipt[0];
+                if(receipt.length==2 && receipt[1].matches("[0-9]{1,12}"))copied+=Long.parseLong(receipt[1]);
+                else measured=false;
                 check(seal.matches("[0-9]+:[0-9]+:[0-9]+"),"INPUT_CHANGED");
                 pin.seals.put(d.id(),seal);
                 save(pin);
             }
-            save(pin.state("READY"));
+            save(pin.state("READY").measured(new Costs((System.nanoTime()-start)/1000000,measured?copied:null,null)));
         }catch(RuntimeException failure){
             save(pin.state("CLEANUP"));
             throw failure;
@@ -106,6 +118,7 @@ final class ExecutionInputs {
 
     private boolean release(Pin original,Binding b){
         check(original.storage.equals(b.storage()),"SOURCE_CHANGED");
+        long start=System.nanoTime();
         Pin p=original.cleaning();
         save(p);
         for(Data d:p.files){
@@ -120,6 +133,10 @@ final class ExecutionInputs {
         }
         boolean retry=p.cleanup.values().stream().anyMatch(r->r.status.equals("RETRY"));
         boolean review=p.cleanup.values().stream().anyMatch(r->r.status.equals("CHECK"));
+        if(p.costs!=null){
+            long prior=p.costs.cleanupMs==null?0:p.costs.cleanupMs;
+            p=p.measured(new Costs(p.costs.preparationMs,p.costs.copyMs,prior+(System.nanoTime()-start)/1000000));
+        }
         save(p.state(retry?"CLEANUP":review?"CHECK":"RELEASED"));
         return !retry && !review;
     }

@@ -1,5 +1,11 @@
 # 06 API 接口文档
 
+## v0.5.1-alpha.13 · 作业耗时
+
+`GET /api/v1/work/runs/{id}/timing` 返回 `{run,input,scope,cleanupState}`，未找到或非当前连接返回 RUN_MISSING。run 包含 elapsedMs、yarnMs、outsideMs、launchWaitMs 和可选 trace。trace.stages 的键为 dispatch、pre、engine、submit、read、post、verify、Map、Reduce，单位毫秒。trace.events 含 at、state、issue。input 为[副本计时](05-数据库设计.md)或 null，scope 为 run、experiment、optimization 或 null，清理异步完成后可重新查询。
+
+`GET /api/v1/work/experiments/{id}/report` 的 `perJob[].observations[].breakdown` 与上述 run 同结构，未提交时为 null。详见[指标说明](../decisions/005-作业耗时口径.md)。
+
 ## v0.5.1-alpha.12 · 文件分页
 
 `GET /api/v1/work/files?path=inputs&limit=200&cursor=` 返回 `{items,next}`，首次留空，续页 URL 编码传回 next，null 表示结束。limit 为 1–500 的上限，过滤后可为空，以 next 为准。目录 inode、修改时间、子项数或工作区不符时返回 DIRECTORY_CHANGED，刷新第一页。游标不提供快照或写权限，文件选择 ID 是不透明字符串。省略 cursor 仍是原 offset 数组接口。

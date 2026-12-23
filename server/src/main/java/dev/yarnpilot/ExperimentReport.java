@@ -21,7 +21,7 @@ final class ExperimentReport {
     record Timing(Time waitBeforeSubmit,Time duration,Time delivery) {}
     record Job(String template,String sha,int version,int rows,boolean critical,
                Pair waitBeforeSubmit,Pair duration,Pair delivery,List<Observation> observations) {}
-    record Observation(String ref,Timing times,String state,String issue,int outputRows) {}
+    record Observation(String ref,Timing times,String state,String issue,int outputRows,RunTiming.Summary breakdown) {}
     record Evidence(String ref,int round,String runId,List<String> applications,Long submittedMs,Long endedMs) {}
     record UsagePeak(Long memoryMB,Long vcores,int memoryPoints,int corePoints,List<String> reasons) {}
     record Resources(int periodMs,int points,boolean truncated,int gaps,UsagePeak cluster,UsagePeak queue) {}
@@ -92,7 +92,7 @@ final class ExperimentReport {
                 if(timing.duration.value==null && issue.isEmpty())issue="INVALID_TIME";
                 if(issue.isEmpty())verified++;
                 else reasons.add(issue);
-                obs.add(new Observation(ref,timing,task.state(),issue,run==null?0:run.output().size()));
+                obs.add(new Observation(ref,timing,task.state(),issue,run==null?0:run.output().size(),run==null?null:RunTiming.summarize(run)));
                 evidence.add(new Evidence(ref,i,task.runId(),task.apps().stream().map(Jobs.App::id).toList(),
                     task.submitted(),task.ended()));
             }

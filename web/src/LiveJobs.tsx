@@ -1,3 +1,4 @@
+import { TimingPanel } from "./RunTiming";
 import { GlassSelect } from "./GlassSelect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -1416,6 +1417,7 @@ function RunDetails({
           </b>
         </div>
       </div>
+      {run.ended && <TimingPanel key={plan.id} id={plan.id} />}
       {(stopError || error) && <p role="alert">{stopError || error}</p>}
       {canBrowse && run.ended && (
         <button

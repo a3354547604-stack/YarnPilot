@@ -103,6 +103,9 @@ test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({
     "green",
     "1",
   ]);
+  await side.locator(".run-timing summary").click();
+  await expect(side.locator(".run-timing")).toContainText(/Map 任务累计|Map task sum/);
+  await expect(side.locator(".run-timing dd").nth(1)).toHaveText(/[0-9]+ (ms|s)$/);
   await side.locator("summary").last().click();
   await expect(side.locator("pre")).toContainText("YP_JOB");
   const saving = page.waitForEvent("download");
@@ -159,4 +162,54 @@ test("只读文本误选订单后能改用词频和搜索模板", async ({ page 
   });
   await page.getByRole("button", { name: /核对作业|Review job/ }).click();
   await expect(page.locator(".review")).toBeVisible({ timeout: 20000 });
+});
+
+test("真实大目录按页读取、排序和返回", async ({ page }) => {
+  test.skip(!process.env.YARNPILOT_LAB_SCALE, "需预置 outputs/jobs/scale 万文件目录");
+  test.setTimeout(90000);
+  const url = new URL(base!);
+  expect(["127.0.0.1", "localhost"]).toContain(url.hostname);
+  await page.goto(url.origin + "/#data");
+  const button = (name: RegExp) => page.getByRole("button", {name});
+  const files = page.locator(".input-list button b");
+  await button(/^(作业输出|Outputs)$/).click();
+  for (const name of ["jobs", "scale"]) {
+    await page.locator(".input-list").getByText(name, { exact:true }).click();
+  }
+  await expect(files).toHaveCount(200, {timeout:20000});
+  const first = await files.allTextContents();
+  await button(/按名称排序|Sort by name/).click();
+  const sorted = await files.allTextContents();
+  expect(sorted).toEqual([...sorted].sort((a,b)=>a.localeCompare(b)));
+  await button(/下一页|Next/).click();
+  await expect(files).toHaveCount(200, {timeout:20000});
+  const second = await files.allTextContents();
+  expect(new Set([...first, ...second]).size).toBe(400);
+  await page.locator(".fh-search input").fill(second[0]);
+  await expect(files.first()).toHaveText(second[0]);
+  await page.locator(".fh-search input").clear();
+  await button(/上一页|Previous/).click();
+  await expect(files).toHaveText(sorted, {timeout:20000});
+});
+
+test("真实实验报告可追到单次作业耗时", async ({ page }) => {
+  const id = process.env.YARNPILOT_LAB_TIMING;
+  test.skip(!id, "需已完成且输出核对通过的串行、并行实验");
+  expect(id).toMatch(/^[0-9a-f]{32}$/);
+  const url = new URL(base!);
+  expect(["127.0.0.1", "localhost"]).toContain(url.hostname);
+  await page.goto(url.origin + "/?experiment=" + id + "&view=analysis#experiments");
+  await page.locator(".an-evidence summary").click();
+  const rows = page.locator(".an-evidence-row");
+  await expect(rows).toHaveCount(4);
+  for (const row of await rows.all()) {
+    await expect(row).toContainText(/YARN [0-9.]+ s/);
+  }
+  await rows.first().locator("a").first().click();
+  await page.locator(".run-timing summary").click();
+  const panel = page.locator(".run-timing");
+  await expect(panel).toContainText(/整批作业共享|Shared batch input/);
+  await expect(panel).toContainText(/Map 任务累计|Map task sum/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => panel.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
 });

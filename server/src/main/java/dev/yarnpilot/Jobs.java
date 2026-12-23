@@ -22,18 +22,29 @@ final class Jobs {
             this(id,draft,data,binding,output,expected,expires,null);
         }
     }
-    record App(String id,String state,String result,long started,long finished,double progress) {
+    record App(String id,String state,String result,long started,long finished,double progress,Long launched) {
+        App(String id,String state,String result,long started,long finished,double progress){
+            this(id,state,result,started,finished,progress,null);
+        }
         boolean terminal() { return Set.of("FINISHED","FAILED","KILLED").contains(state); }
     }
     record Run(Review plan,String state,boolean stopping,Instant submitted,Instant ended,List<App> apps,
-               String log,String issue,List<String> output) {
+               String log,String issue,List<String> output,RunTiming.Trace trace) {
+        Run(Review plan,String state,boolean stopping,Instant submitted,Instant ended,List<App> apps,
+            String log,String issue,List<String> output){
+            this(plan,state,stopping,submitted,ended,apps,log,issue,output,null);
+        }
+        Run measured(RunTiming.Trace value){
+            return new Run(plan,state,stopping,submitted,ended,apps,log,issue,output,value);
+        }
+        RunTiming.Trace history(){return trace==null?RunTiming.Trace.empty():trace;}
         Run update(String next, List<App> observed, String tail, String reason, List<String> rows) {
             boolean terminal=Set.of("SUCCEEDED","FAILED","CANCELLED").contains(next);
             return new Run(plan,next,stopping,submitted,terminal?Instant.now():null,observed,tail,
-                invalidInput(this)?inputIssue(this):reason,rows);
+                invalidInput(this)?inputIssue(this):reason,rows,history().note(next,reason));
         }
         Run stop() {
-            return new Run(plan,"STOPPING",true,submitted,null,apps,log,issue,output);
+            return new Run(plan,"STOPPING",true,submitted,null,apps,log,issue,output,history().note("STOPPING",issue));
         }
     }
 
@@ -136,7 +147,8 @@ final class Jobs {
     synchronized Run enqueue(Review plan) {
         var existing=runs.get(plan.id);
         if (existing!=null) return existing;
-        var accepted=new Run(plan,"QUEUED",false,Instant.now(),null,List.of(),"","",List.of());
+        var accepted=new Run(plan,"QUEUED",false,Instant.now(),null,List.of(),"","",List.of(),
+            RunTiming.Trace.empty().note("QUEUED",""));
         store.accept(plan.id,plan.data.id(),accepted);
         runs.put(plan.id,accepted);
         return accepted;
@@ -147,6 +159,16 @@ final class Jobs {
         var profile=space.profile();
         return runs.values().stream().filter(r -> r.plan.binding.profile().equals(profile.id()))
             .sorted(Comparator.comparing(Run::submitted).reversed()).toList();
+    }
+
+    @GetMapping("/runs/{id}/timing")
+    RunTiming.Detail timing(@PathVariable String id){
+        var r=runs.get(id);
+        check(r!=null && r.plan.binding.profile().equals(space.profile().id()),"RUN_MISSING");
+        var pin=r.plan.protection==null?null:store.get("execution_input",r.plan.protection,ExecutionInputs.Pin.class)
+            .filter(p->p.storage().equals(r.plan.binding.storage())).orElse(null);
+        return new RunTiming.Detail(RunTiming.summarize(r),pin==null?null:pin.costs(),
+            pin==null?null:pin.kind(),pin==null?null:pin.state());
     }
 
     @GetMapping("/runs/{id}/input-status")
@@ -224,7 +246,8 @@ final class Jobs {
             String id=node.path("id").asText();
             if (!matches(node,plan.binding,tag)) continue;
             result.put(id,new App(id,node.path("state").asText(),node.path("finalStatus").asText(),
-                node.path("startedTime").asLong(),node.path("finishedTime").asLong(),node.path("progress").asDouble()));
+                node.path("startedTime").asLong(),node.path("finishedTime").asLong(),node.path("progress").asDouble(),
+                node.path("launchTime").asLong()>0?node.path("launchTime").asLong():null));
         }
         return List.copyOf(result.values());
     }
@@ -253,7 +276,8 @@ final class Jobs {
                     return;
                 }
                 // Persist the handoff before calling the client. Never retry a lost receipt.
-                record(r.update("SUBMITTING",r.apps,r.log,"",List.of()));
+                record(r.measured(r.history().with("dispatch",Instant.now().toEpochMilli()-r.submitted.toEpochMilli()))
+                    .update("SUBMITTING",r.apps,r.log,"",List.of()));
             }
             try {
                 launch(p);
@@ -297,10 +321,12 @@ final class Jobs {
         var state=apps.isEmpty()?"SUBMITTING":apps.stream().anyMatch(a->"ACCEPTED".equals(a.state))?"WAITING":"RUNNING";
         String issue="";
         List<String> output=List.of();
+        var trace=r.history().receipt(lines);
         if (!active && "DONE".equals(phase)) {
             int needed=p.draft.template.equals("daily")?2:1;
             if (apps.size()<needed) { state="UNKNOWN"; issue="MISSING_APP"; }
             else {
+                long started=System.nanoTime();
                 var bytes=Base64.getDecoder().decode(lines.length>=3?lines[2]:"");
                 output=new String(bytes,UTF_8).lines().sorted().toList();
                 boolean verified=apps.stream().allMatch(a->"SUCCEEDED".equals(a.result)) && output.equals(p.expected.lines());
@@ -311,6 +337,7 @@ final class Jobs {
                     state="FAILED";
                     issue="COUNTER_MISMATCH";
                 }
+                trace=trace.with("verify",(System.nanoTime()-started)/1000000);
             }
         } else if (!active && ("FAILED".equals(phase)||"STOPPED".equals(phase))) {
             state=("STOPPED".equals(phase)||apps.stream().anyMatch(a->a.state.equals("KILLED")))?"CANCELLED":"FAILED";
@@ -318,6 +345,7 @@ final class Jobs {
         } else if (r.stopping) state="STOPPING";
         String audit=invalidInput(r)?inputIssue(r):auditMarker(tail);
         if(!audit.isEmpty()){
+            if(!issue.isEmpty()&&!issue.equals(audit))trace=trace.note(state,issue);
             issue=audit;
             state=active?"STOPPING":"FAILED";
             output=List.of();
@@ -325,7 +353,7 @@ final class Jobs {
         synchronized(this) {
             Run latest=runs.get(id);
             if (!r.stopping && latest.stopping) return;
-            record(latest.update(state,apps,tail,issue,output));
+            record(latest.measured(trace).update(state,apps,tail,issue,output));
         }
     }
 }

@@ -1,4 +1,8 @@
-# YarnPilot v0.5.1-alpha.12 使用指南
+# YarnPilot v0.5.1-alpha.13 使用指南
+
+## 查看作业耗时
+
+在「作业中心 → 运行记录」选一条已结束的作业，展开「耗时明细」。YARN 时间已经包含排队和启动。任务可能同时运行，请勿将各阶段相加。早期记录可能没有详细计时。查看大目录时，搜索和排序只作用于当前页。
 
 ## 查看存储用量
 
@@ -39,10 +43,10 @@
 本版用于单用户本机演示。若已有旧版数据，先按文末步骤停服和备份。保留旧包，完整解压到新目录。Windows 可在下载目录用 PowerShell 执行以下命令，将输出与同名 ZIP 的 .sha256 文件或验收记录比对。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\YarnPilot-0.5.1-alpha.12.zip
+Get-FileHash -Algorithm SHA256 -LiteralPath .\YarnPilot-0.5.1-alpha.13.zip
 ```
 
-首次启动请核对终端日志中的 YarnPilot 版本为 v0.5.1-alpha.12。若浏览器仍显示旧页面，请重新加载。作业客户端和 HBase 网关均须另行启用。已有实验来自 Windows、WSL 2 Docker、Hadoop 3.3.6 一主两工作节点、Hive 3.1.3 和 HBase 2.5.16-hadoop3（单机或双 RegionServer）。多容器共用一台宿主机。未验证 Kerberos、高可用、VMware 和 Linux 真机。
+首次启动请核对终端日志中的 YarnPilot 版本为 v0.5.1-alpha.13。若浏览器仍显示旧页面，请重新加载。作业客户端和 HBase 网关均须另行启用。已有实验来自 Windows、WSL 2 Docker、Hadoop 3.3.6 一主两工作节点、Hive 3.1.3 和 HBase 2.5.16-hadoop3（单机或双 RegionServer）。多容器共用一台宿主机。未验证 Kerberos、高可用、VMware 和 Linux 真机。
 
 ## 从模板或实验开始
 

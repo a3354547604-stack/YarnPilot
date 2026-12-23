@@ -403,8 +403,8 @@ function Form({
         </div>
         <p>
           {l(
-            "基线是用于比较的并发数。关键作业完成时间从每轮首次提交起算。系统交替测试各个并发数，按耗时中位数排序，差距小于或等于门槛时选较低并发，最后分别复测基线和候选方案。",
-            "Rotate limits and rank by median. Prefer lower concurrency within the threshold, then retest baseline and candidate.",
+            "基线是用于比较的并发数。每轮从首次提交起计时，包含输入检查、集群等待和结果核验。系统交替测试各个并发数，按耗时中位数排序，差距小于或等于门槛时选较低并发，最后分别复测基线和候选方案。",
+            "Time from first submission includes input checks, cluster waits and verification. Rotate limits and rank by median. Prefer lower concurrency within the threshold, then retest baseline and candidate.",
           )}
         </p>
         {r.candidates.length < 2 && (

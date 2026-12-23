@@ -28,6 +28,7 @@ type Observation = {
   state: string;
   issue: string;
   outputRows: number;
+  breakdown?: { yarnMs: number | null; outsideMs: number | null } | null;
 };
 type Job = Record<Metric, Pair> & {
   template: Template;
@@ -502,6 +503,13 @@ function EvidenceList({ data, group }: { data: Report; group: number }) {
                   {l("完成时间", "Delivery")} {time(x.times.delivery)}
                   {x.times.duration.reason &&
                     " · " + issue(x.times.duration.reason)}
+                  {x.breakdown && (
+                    <small>
+                      YARN {x.breakdown.yarnMs == null ? "—" : seconds(x.breakdown.yarnMs)}
+                      {" · "}{l("应用时段外", "Outside YARN")}{" "}
+                      {x.breakdown.outsideMs == null ? "—" : seconds(x.breakdown.outsideMs)}
+                    </small>
+                  )}
                 </div>
               </div>
             );

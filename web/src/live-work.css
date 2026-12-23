@@ -679,3 +679,22 @@ dialog.add-input {
   margin-bottom: 12px;
   font-size: 13px;
 }
+
+.run-timing dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr));
+  gap: 8px 24px;
+  margin: 12px 0;
+}
+.run-timing dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.run-timing dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.live-work .run-timing p { margin: 8px 0 14px; line-height: 1.6; }
