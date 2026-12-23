@@ -178,7 +178,65 @@ public class WorkspaceIO {
         try(DataInputStream from=fs.open(p)){from.readFully(bytes);}
         System.out.println(Base64.getEncoder().encodeToString(bytes));
     }
+    // Metadata only. No file opens, mkdirs, ownership changes or recovery calls.
+    // Totals are independent of the detail budget. E marks a fully listed parent.
+    int remaining=512;
+    void measure(Path p,String relative,boolean descend) throws Exception {
+        String id=encode(relative);
+        try{
+            FileStatus s=fs.getFileLinkStatus(p);
+            if(s.isSymlink()){System.out.println("X "+id+" LINK");return;}
+            ContentSummary sum=fs.getContentSummary(p);
+            String identity="-";
+            if(relative.startsWith(".temp/") && s.isFile())identity=Long.toString(inode(p));
+            System.out.println("S "+id+" "+sum.getLength()+" "+sum.getSpaceConsumed()+
+                " "+sum.getFileCount()+" "+sum.getDirectoryCount()+" "+sum.getQuota()+
+                " "+sum.getSpaceQuota()+" "+s.getModificationTime()+" "+identity);
+            if(descend && s.isDirectory())walk(p,relative);
+        }catch(FileNotFoundException missing){System.out.println("X "+id+" MISSING");}
+        catch(org.apache.hadoop.security.AccessControlException denied){System.out.println("X "+id+" DENIED");}
+        catch(IOException unavailable){System.out.println("X "+id+" UNAVAILABLE");}
+    }
+    boolean expand(String path){
+        if(path.equals(".temp") || path.equals(".temp/uploads") || path.equals("runs") ||
+           path.equals("outputs"))return true;
+        if(path.matches("outputs/(jobs|experiments|optimizations)(/[0-9]{4}-[0-9]{2}-[0-9]{2})?"))return true;
+        return path.matches("\\.temp/executions(/[a-f0-9]{32}(/[a-f0-9]{32})?|/[a-f0-9]{32}-work(/stage|/scratch)?)?");
+    }
+    void walk(Path p,String relative) throws Exception {
+        String id=encode(relative);
+        try {
+            RemoteIterator<FileStatus> entries=fs.listStatusIterator(p);
+            while(entries.hasNext()){
+                FileStatus child=entries.next();
+                String name=child.getPath().getName();
+                if(relative.equals(".") && Arrays.asList("inputs","outputs","runs",".temp").contains(name))continue;
+                if(remaining--<=0){System.out.println("X "+id+" LIMIT");return;}
+                String key=relative.equals(".")?name:relative+"/"+name;
+                if(child.isSymlink()){System.out.println("X "+encode(key)+" LINK");continue;}
+                measure(child.getPath(),key,expand(key));
+            }
+            System.out.println("E "+id);
+        }catch(org.apache.hadoop.security.AccessControlException denied){System.out.println("X "+id+" DENIED");}
+        catch(IOException unavailable){System.out.println("X "+id+" UNAVAILABLE");}
+    }
+    void inventory() throws Exception {
+        check(!fs.getFileLinkStatus(base).isSymlink(),"BAD_ROOT");
+        try {
+            FsStatus stats=fs.getStatus();
+            System.out.println("F "+stats.getCapacity()+" "+stats.getRemaining());
+        }catch(IOException unavailable){System.out.println("X "+encode(".")+" CAPACITY");}
+        measure(base,".",false);
+        for(String key:Arrays.asList("inputs",".temp","outputs","runs")){
+            int before=remaining;
+            if(key.equals(".temp"))remaining=256;
+            measure(new Path(base,key),key,expand(key));
+            if(key.equals(".temp"))remaining=before-Math.min(256,256-remaining);
+        }
+        walk(base,".");
+    }
     void execute(String op,String[] args) throws Exception {
+        if(op.equals("inventory")){inventory();return;}
         if(op.equals("browse")){
             list(args.length==4 ? base : path(args[4]));
             return;

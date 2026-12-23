@@ -183,6 +183,48 @@ final class WorkStore {
         }catch(IOException|SQLException ex){throw new WorkError("WORK_STORAGE");}
     }
 
+    // Inventory needs no logs, credentials, expected rows or output payloads.
+    record Output(String id,String name,String template,String path,String batch,String state,boolean ended){}
+    synchronized List<Output> inventoryRuns(WorkSpace.Binding b){
+        try(var c=DriverManager.getConnection(db);var s=c.prepareStatement("""
+            SELECT id,json_extract(data,'$.plan.draft.name'),json_extract(data,'$.plan.draft.template'),
+                   json_extract(data,'$.plan.output'),json_extract(data,'$.plan.protection'),
+                   json_extract(data,'$.state'),json_extract(data,'$.ended') IS NOT NULL
+            FROM records WHERE kind='run'
+              AND json_extract(data,'$.plan.binding.profile')=?
+              AND json_extract(data,'$.plan.binding.fs')=?
+              AND json_extract(data,'$.plan.binding.target.root')=?
+              AND json_extract(data,'$.plan.binding.actor')=?
+            ORDER BY rowid DESC LIMIT 501
+            """)){
+            s.setString(1,b.profile());s.setString(2,b.fs());s.setString(3,b.target().root());s.setString(4,b.actor());
+            var out=new ArrayList<Output>();
+            try(var r=s.executeQuery()){
+                while(r.next())out.add(new Output(r.getString(1),r.getString(2),r.getString(3),
+                    r.getString(4),r.getString(5),r.getString(6),r.getBoolean(7)));
+            }
+            return out;
+        }catch(SQLException ex){throw new WorkError("WORK_STORAGE");}
+    }
+
+    synchronized <T> List<T> inventoryRecords(String kind,Class<T> type,String storage){
+        String clause=switch(kind){
+            case "upload_stage" -> "json_extract(data,'$.storage')=?";
+            case "execution_input" -> "json_extract(data,'$.storage')=? AND json_extract(data,'$.state')!='RELEASED'";
+            case "file_operation" -> "json_extract(data,'$.after.scope')=? AND json_extract(data,'$.status') IN ('PENDING','CHECK')";
+            default -> throw new IllegalArgumentException(kind);
+        };
+        try(var c=DriverManager.getConnection(db);var s=c.prepareStatement(
+                "SELECT data FROM records WHERE kind=? AND "+clause+" ORDER BY rowid DESC LIMIT 501")){
+            s.setString(1,kind);s.setString(2,storage);
+            var rows=new ArrayList<T>();
+            try(var r=s.executeQuery()){
+                while(r.next())rows.add(json.readValue(r.getString(1),type));
+            }
+            return rows;
+        }catch(IOException|SQLException ex){throw new WorkError("WORK_STORAGE");}
+    }
+
     synchronized Optional<Jobs.Run> outputOwner(String directory,String storage) {
         try (var c=DriverManager.getConnection(db);var s=c.prepareStatement("""
                 SELECT data FROM records WHERE kind='run' AND json_extract(data,'$.plan.output')=?
