@@ -63,8 +63,8 @@ const count = (n?: number) => (n == null ? "—" : n.toLocaleString());
 const status = (code: string) =>
   (
     ({
-      CHECK: l("待复核", "Review"),
-      UNLINKED: l("未关联", "Unlinked"),
+      CHECK: l("需检查", "Check"),
+      UNLINKED: l("来源未知", "Unknown source"),
       RETRY: l("等待重试", "Retry pending"),
       READY: l("受保护", "Protected"),
       ACTIVE: l("正在使用", "In use"),
@@ -102,7 +102,7 @@ function hint(f: Finding) {
     );
   if (f.reason === "LOCAL")
     return l(
-      "服务曾中断。核对上传请求和本机暂存文件。",
+      "上传中断，部分内容仍保存在服务所在的电脑上。",
       "Check the interrupted request and local staging file.",
     );
   if (f.reason === "INPUT_CHANGED")
@@ -117,12 +117,12 @@ function hint(f: Finding) {
     );
   if (f.reason === "NO_RECORD")
     return l(
-      "未匹配到当前记录。请核对其他写入来源。",
+      "没有找到对应的上传或运行记录，文件可能仍在使用。",
       "No matching record. Check other writers.",
     );
   if (f.reason === "HIVE" || f.path.endsWith("-work"))
     return l(
-      "核对 Hive 运行状态和临时目录中的额外文件。",
+      "请检查 Hive 作业是否已经结束，以及目录中是否有其他文件。",
       "Check the Hive run and unexpected scratch files.",
     );
   return l(
@@ -150,7 +150,7 @@ function Quota({
     <div className="si-quota">
       <span>{label}</span>
       <strong title={free == null ? "" : count(free) + (names ? "" : " B")}>
-        {total != null && total < 0 ? l("未设置", "Not set") : fmt(free)}
+        {total != null && total < 0 ? l("未设配额", "No quota set") : fmt(free)}
       </strong>
       {total != null && total >= 0 && used != null ? (
         <>
@@ -182,7 +182,7 @@ function Summary({ data }: { data: Snapshot }) {
   const groups = [
     ["inputs", l("输入文件", "Inputs")],
     ["outputs", l("作业输出", "Outputs")],
-    ["runs", l("旧版输出", "Legacy outputs")],
+    ["runs", l("早期作业结果", "Earlier results")],
     [".temp", l("临时文件", "Temporary")],
   ];
   const rows = groups.filter(
@@ -199,32 +199,28 @@ function Summary({ data }: { data: Snapshot }) {
     <>
       <div className="si-hero">
         <div className="si-main">
-          <span>{l("工作区占用 · 含副本", "Workspace · with replicas")}</span>
+          <span>
+            {l("当前目录占用（含副本）", "Workspace · with replicas")}
+          </span>
           <strong title={root ? count(root.space) + " B" : ""}>
             {bytes(root?.space)}
           </strong>
           <small>
-            {l("逻辑大小 ", "Logical ")}
-            {bytes(root?.logical)} · {count(root?.files)} {l("个文件", "files")}
+            {l("原始大小 ", "Original ")}
+            {bytes(root?.logical)} ·{" "}
+            <span style={{ whiteSpace: "nowrap" }}>
+              {count(root?.files)} {l("个文件", "files")}
+            </span>
           </small>
         </div>
         <Quota
-          label={l("集群剩余空间", "Cluster free")}
-          total={data.capacity}
-          used={
-            data.capacity != null && data.remaining != null
-              ? data.capacity - data.remaining
-              : undefined
-          }
-        />
-        <Quota
-          label={l("空间配额剩余", "Space quota left")}
+          label={l("当前目录剩余配额", "Workspace quota left")}
           total={root?.spaceQuota}
           used={root?.space}
         />
         <Quota
           names
-          label={l("文件与目录剩余名额", "Names quota left")}
+          label={l("还可创建的文件和目录数", "File and folder quota left")}
           total={root?.namesQuota}
           used={root ? root.files + root.directories : undefined}
         />
@@ -264,6 +260,27 @@ function Summary({ data }: { data: Snapshot }) {
     </>
   );
 }
+function folderLabel(path: string) {
+  const labels = new Map([
+    [".", l("整个工作目录", "Workspace total")],
+    ["inputs", l("输入文件", "Inputs")],
+    ["outputs", l("作业输出", "Job outputs")],
+    ["runs", l("早期作业输出", "Earlier job outputs")],
+    ["outputs/jobs", l("普通作业", "Jobs")],
+    ["outputs/experiments", l("性能实验", "Experiments")],
+    ["outputs/optimizations", l("自动优化", "Optimizations")],
+    [".temp", l("临时文件", "Temporary files")],
+    [".temp/uploads", l("上传暂存", "Uploads in progress")],
+    [".temp/executions", l("作业运行文件", "Job working files")],
+  ]);
+  return labels.get(path) ?? path;
+}
+function reported(value: number | null) {
+  if (value == null) return "—";
+  return value >= 1024 ** 4
+    ? (value / 1024 ** 4).toFixed(2) + " TiB"
+    : bytes(value);
+}
 function Details({ data }: { data: Snapshot }) {
   const rows = Object.keys(data.sizes).filter(
     (p) =>
@@ -277,14 +294,17 @@ function Details({ data }: { data: Snapshot }) {
       <div className="si-grid si-head">
         <span>{l("目录", "Path")}</span>
         <span>{l("文件数", "Files")}</span>
-        <span>{l("逻辑大小", "Logical")}</span>
-        <span>{l("含副本", "With replicas")}</span>
+        <span>{l("文件大小", "File size")}</span>
+        <span>{l("含副本占用", "With replicas")}</span>
       </div>
       {rows.map((p) => {
         const s = data.sizes[p];
         return (
           <div key={p} className="si-grid" data-sub={p.includes("/")}>
-            <b>{p === "." ? l("整个工作区", "Workspace") : p}</b>
+            <b title={p}>
+              {folderLabel(p)}
+              {p !== "." && folderLabel(p) !== p && <code>{p}</code>}
+            </b>
             <span>{count(s.files)}</span>
             <span title={count(s.logical) + " B"}>{bytes(s.logical)}</span>
             <span title={count(s.space) + " B"}>{bytes(s.space)}</span>
@@ -293,10 +313,32 @@ function Details({ data }: { data: Snapshot }) {
       })}
       <p>
         {l(
-          "父目录已包含子目录。名称配额统计文件和目录，配额仅显示工作区根目录的设置。集群剩余空间不代表当前用户可写额度。",
-          "Parents include children. Names include directories. Quotas are for the workspace root only. Cluster free space is not a write allowance.",
+          "HDFS 会为文件保存副本。父目录的用量已包含子目录，配额仅显示当前工作目录的设置。",
+          "HDFS stores replicas. Parent totals include subfolders. Quotas apply to this workspace root.",
         )}
       </p>
+      <details className="si-cluster">
+        <summary>
+          {l("查看整个集群上报的容量", "Show capacity reported by the cluster")}
+        </summary>
+        <div>
+          <span>
+            {l("总容量", "Total")}{" "}
+            <b title={data.capacity == null ? "" : count(data.capacity) + " B"}>
+              {reported(data.capacity)}
+            </b>
+          </span>
+          <span>
+            {l("剩余空间", "Remaining")} <b>{reported(data.remaining)}</b>
+          </span>
+        </div>
+        <p>
+          {l(
+            "HDFS 将各数据节点上报的容量相加。多个容器共用一块磁盘时，可能重复计算同一份空间。实际能写入多少还取决于宿主机、目录配额和副本数。",
+            "HDFS sums DataNode reports. Containers sharing a disk may count it more than once. Host free space, quotas and replication limit writes.",
+          )}
+        </p>
+      </details>
     </div>
   );
 }
@@ -314,7 +356,7 @@ function Temporary({
     return (
       <p className="si-empty">
         {l(
-          "本次盘点范围内没有临时对象。",
+          "本次检查没有发现上传或作业产生的临时文件。",
           "No temporary objects in the scanned scope.",
         )}
       </p>
@@ -323,8 +365,8 @@ function Temporary({
     <div className="si-body">
       <p>
         {l(
-          "本机暂存单独计量。未关联表示当前范围内没有匹配记录，不能据此判断文件可删除。",
-          "Local staging is separate. Unlinked items may still be in use.",
+          "上传时会暂存文件，作业运行时也会创建输入副本。中断或找不到来源的文件会保留供检查。本机暂存不计入 HDFS 用量。",
+          "Uploads and jobs create temporary files and input copies. Interrupted or unlinked files are kept for review. Local files are excluded from HDFS totals.",
         )}
       </p>
       {list.map((f) => {
@@ -343,8 +385,15 @@ function Temporary({
               <span>
                 <b>
                   {local
-                    ? l("本机上传暂存", "Local upload")
-                    : f.name || f.path.split("/").pop()}
+                    ? f.state === "WRITING"
+                      ? l("本机上传中", "Local upload in progress")
+                      : l("未完成的本机上传", "Interrupted local upload")
+                    : f.name ||
+                      (f.path.startsWith(".temp/uploads/")
+                        ? l("HDFS 上传暂存", "HDFS upload staging")
+                        : f.path.startsWith(".temp/executions/")
+                          ? l("作业临时目录", "Job working folder")
+                          : l("其他临时文件", "Other temporary files"))}
                 </b>
                 <small>{hint(f)}</small>
               </span>
@@ -378,7 +427,7 @@ function Temporary({
               {size && (
                 <span>
                   {l("修改时间", "Modified")} · {localStamp(size.modified)}　
-                  {l("逻辑大小", "Logical")} · {bytes(size.logical)}
+                  {l("文件大小", "File size")} · {bytes(size.logical)}
                 </span>
               )}
               {[f.path, ...children].map((k) =>
@@ -448,6 +497,12 @@ function Outputs({
   );
   return (
     <div className="si-body">
+      <p>
+        {l(
+          "按作业查找结果文件。打开目录查看文件，进入运行记录查看参数、耗时和日志。",
+          "Find output files by job. Open a folder for files or a run for settings, timing and logs.",
+        )}
+      </p>
       <div className="si-filters">
         <input
           type="search"
@@ -587,7 +642,7 @@ export function StorageInventory({ binding, back, browse, openRun }: Props) {
       <header className="fh-toolbar">
         <h2>
           <ChartPie size={21} />
-          {l("存储盘点", "Storage")}
+          {l("存储用量", "Storage usage")}
         </h2>
         <div className="fh-tools">
           <button className="soft storage-entry" onClick={back}>
@@ -596,7 +651,7 @@ export function StorageInventory({ binding, back, browse, openRun }: Props) {
           </button>
           <button
             className="soft"
-            aria-label={l("刷新盘点", "Refresh storage")}
+            aria-label={l("刷新存储用量", "Refresh storage")}
             disabled={loading}
             onClick={() => reload((x) => x + 1)}
           >
@@ -613,7 +668,7 @@ export function StorageInventory({ binding, back, browse, openRun }: Props) {
           <ShieldCheck size={15} />
           {l("只读", "Read only")} ·{" "}
           {loading
-            ? l("正在盘点…", "Scanning…")
+            ? l("正在读取…", "Scanning…")
             : data
               ? localStamp(data.at)
               : "—"}
@@ -655,9 +710,9 @@ export function StorageInventory({ binding, back, browse, openRun }: Props) {
           )}
           <div className="fh-switch si-tabs">
             {[
-              l("空间明细", "Space"),
-              l("临时对象", "Temporary"),
-              l("输出追溯", "Outputs"),
+              l("目录用量", "By folder"),
+              l("临时文件", "Temp files"),
+              l("作业结果", "Results"),
             ].map((title, i) => (
               <button
                 key={i}
@@ -668,7 +723,7 @@ export function StorageInventory({ binding, back, browse, openRun }: Props) {
                 {i === 1 && reviews > 0 ? (
                   <b>
                     {reviews}
-                    <span> {l("待复核", "to review")}</span>
+                    <span> {l("项需检查", "to check")}</span>
                   </b>
                 ) : null}
               </button>

@@ -12,11 +12,13 @@ test("切换子页保留标题和集群入口，设置页不重复提供管理�
   await page.goto(entry + "#applications");
   const heading = page.locator(".heading");
   await expect(heading.locator(".signal:visible")).toHaveText("监控正常");
+  await expect(heading.locator(".job-guidance")).toContainText("其他工具");
   const source = heading.locator("summary");
   const original = await source.elementHandle(),
     title = await heading.locator("h1").elementHandle();
   await page.getByRole("button", { name: "运行记录", exact: true }).click();
   await expect(heading.locator(".source-note")).toHaveText("本机记录");
+  await expect(heading.locator(".job-guidance")).toContainText("多个 YARN 应用");
   await expect(heading.locator(".monitor-readout")).toHaveCount(0);
   await expect(heading.locator(".badge")).toHaveCount(0);
   expect(await original!.evaluate((e) => e.isConnected)).toBe(true);

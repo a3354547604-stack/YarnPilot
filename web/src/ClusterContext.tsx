@@ -73,14 +73,14 @@ export function ClusterContext({
   return (
     <div className="cluster">
       <details className="source-details">
-        <summary title={t("Cluster details")}>
+        <summary title={l("查看当前集群连接","View current connection")}>
           <Layers size={15} aria-hidden="true" />
           <bdi>{profile.name}</bdi>
           <ChevronDown size={14} aria-hidden="true" />
         </summary>
         <div className="live-meta">
           <div className="context-title">
-            <strong>{profile.name}</strong>
+            <strong>{l("当前连接 · ", "Connection · ")}{profile.name}</strong>
             {settings && (
               <span className="signal" data-tone={tone}>
                 {status}

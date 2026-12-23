@@ -117,7 +117,7 @@ function label(d: InputFile) {
     case "folder":
       return l("文件夹", "Folder");
     case undefined:
-      return l("旧版输入", "Legacy");
+      return l("早期保存 · 只读", "Earlier input · Read only");
     default:
       return "";
   }
@@ -170,6 +170,7 @@ export function LiveData({
     field: "name" | "size" | "modified";
     dir: number;
   }>({ field: "modified", dir: -1 });
+  const [archive, setArchive] = useState<"found" | "unknown">();
   const [inventory, setInventory] = useState(false);
   const [files, setFiles] = useState<InputFile[]>([]);
   const [loading, setLoading] = useState(true);
@@ -252,6 +253,7 @@ export function LiveData({
   async function load(dir: string, preferred: string) {
     const task = ++request.current;
     setLoading(true);
+    setArchive(undefined);
     show(undefined);
     reset();
     try {
@@ -268,6 +270,12 @@ export function LiveData({
         if (next.length < 200) break;
       }
       setFiles(all);
+      if(dir==="outputs"){
+        // Only inspect the workspace root. Do not scan a potentially large runs/ directory.
+        void api<{name:string;folder:boolean}[]>("/data/browse").then(entries=>{
+          if(task===request.current && entries.some(e=>e.name==="runs"&&e.folder))setArchive("found");
+        }).catch(()=>{if(task===request.current)setArchive("unknown")});
+      }
       const match = all.find((d) => d.id === preferred);
       if (dir === "inputs" && match && !match.meta) go("legacy");
       if (preferred && !match) {
@@ -433,8 +441,7 @@ export function LiveData({
   const tabs = [
     ["inputs", l("输入文件", "Inputs")],
     ["outputs", l("作业输出", "Outputs")],
-    ["legacy", l("旧版输入", "Legacy")],
-    ["runs", l("旧版输出", "Past outputs")],
+
   ];
   return (
     <>
@@ -454,7 +461,7 @@ export function LiveData({
         </h2>
         <div className="fh-tools">
           <button className="soft storage-entry" disabled={busy || adding} onClick={()=>{reset(); setInventory(true)}}>
-            <ChartPie size={16}/>{l("存储盘点","Storage")}
+            <ChartPie size={16}/>{l("存储用量","Storage usage")}
           </button>
           <button
             className="soft"
@@ -532,7 +539,7 @@ export function LiveData({
             </p>
           ))}
           {!legacy?.length && legacy && (
-            <small>{l("没有旧版输入。", "No legacy inputs.")}</small>
+            <small>{l("没有早期保存的输入文件。", "No legacy inputs.")}</small>
           )}
         </div>
       )}
@@ -542,7 +549,7 @@ export function LiveData({
             {tabs.map(([value, title]) => (
               <button
                 key={value}
-                aria-pressed={path.split("/")[0] === value}
+                aria-pressed={(path === "legacy" || path.split("/")[0] === "inputs" ? "inputs" : "outputs") === value}
                 disabled={busy}
                 onClick={() => visit(value)}
               >
@@ -550,6 +557,20 @@ export function LiveData({
               </button>
             ))}
           </div>
+          {!loading && path === "inputs" && files.some(d=>!d.meta) && (
+            <button className="more earlier-files" onClick={()=>visit("legacy")}>
+              <FolderOpen size={15}/>{l("查看早期保存的输入文件","View earlier inputs")} ({files.filter(d=>!d.meta).length})
+            </button>
+          )}
+          {path==="outputs" && archive && (
+            <button className="more earlier-files" onClick={()=>visit("runs")}>
+              <FolderOpen size={15}/>{archive==="found"?l("查看早期作业的输出","View earlier job outputs"):l("检查早期输出目录","Check earlier outputs")}
+            </button>
+          )}
+          {(path==="legacy"||path.split("/")[0]==="runs")&&<p className="earlier-files">
+            {l("这里的文件沿用早期的 HDFS 目录，仅供读取。","Earlier files remain in their original HDFS folders, read-only.")}
+            <button className="more" onClick={()=>visit(path==="legacy"?"inputs":"outputs")}>{l("返回当前目录","Back to current files")}</button>
+          </p>}
           <div className="fh-search">
             {path.includes("/") && (
               <button

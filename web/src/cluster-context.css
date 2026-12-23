@@ -289,3 +289,11 @@ html {
     }
   }
 }
+
+.resource-navigation { display: contents; }
+.job-navigation { display: grid; justify-items: end; gap: 8px; min-width: 0; }
+.job-guidance { color:var(--sub); font-size:12px; line-height:1.5; margin:0; text-wrap:pretty; }
+.earlier-files { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:12px 0; font-size:13px; color:var(--sub); }
+@media(max-width:979px) {
+  .job-navigation {width:100%;justify-items:start}
+}

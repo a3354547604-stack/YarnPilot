@@ -401,6 +401,20 @@ test("上传窗口不撑高文件列表，关闭保留焦点和上传草稿", as
   await add.click();
   await expect(page.getByLabel("HDFS 文件名")).toHaveValue("新 文件.txt");
 });
+test("文件页只显示两类文件，早期结果从作业输出进入", async ({ page }) => {
+  await setup(page);
+  await page.route("**/work/data/browse", r=>r.fulfill({json:[{name:"runs",folder:true}]}));
+  await page.route("**/work/files?*",r=>r.fulfill({json:[]}));
+  await page.goto(origin+"#data");
+  await expect(page.locator(".fh-switch button")).toHaveText(["输入文件","作业输出"]);
+  await expect(page.locator(".earlier-files")).toHaveCount(0);
+  await button(page,"作业输出").click();
+  await button(page,"查看早期作业的输出").click();
+  await expect(page.locator(".fh-crumb")).toContainText("runs");
+  await button(page,"返回当前目录").click();
+  await expect(page.locator(".fh-crumb")).toContainText("outputs");
+});
+
 test("旧版只读，冲突预览不写入，不混入当前输入", async ({ page }) => {
   const { writes } = await setup(page);
   await page.route("**/work/files?*", (r) => r.fulfill({ json: [input] }));
@@ -418,7 +432,7 @@ test("旧版只读，冲突预览不写入，不混入当前输入", async ({ pa
   );
   await page.goto(origin + "#data");
   await expect(page.getByText("目录为空")).toBeVisible();
-  await button(page, "旧版输入").click();
+  await button(page, "查看早期保存的输入文件 (1)").click();
   await page.locator(".input-list button").click();
   await expect(page.locator(".file-preview pre")).toBeVisible();
   await expect(button(page, "文件操作")).toHaveCount(0);

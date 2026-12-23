@@ -207,6 +207,12 @@ function Dashboard() {
       : section === "Jobs"
         ? jobTabs
         : [];
+  const jobHint = {
+    jobs: en ? "Choose a template and input file, then submit a job." : "选模板和输入文件，提交一次作业。",
+    runs: en ? "Each YarnPilot run can start one or more YARN applications." : "查看 YarnPilot 的每次运行。一次运行可能启动多个 YARN 应用。",
+    experiments: en ? "Run the same jobs multiple times to compare performance." : "用同一组输入多次运行作业，比较串行和并发耗时。",
+    applications: en ? "All applications reported by YARN, including other clients." : "查看集群上报的应用，包括从其他工具提交的任务。",
+  }[page as (typeof jobTabs)[number][0]];
   const title = t(section === "Overview" ? "Cluster overview" : section);
   const clientChanged = !!(
     identity &&
@@ -851,6 +857,7 @@ function Dashboard() {
             )}
           </div>
           {tabs.length > 0 && (
+            <div className={jobHint?"job-navigation":"resource-navigation"}>
             <div
               className="segments sub-pages"
               data-glass=".1"
@@ -868,6 +875,8 @@ function Dashboard() {
                   {t(label)}
                 </button>
               ))}
+            </div>
+            {jobHint && <p className="job-guidance">{jobHint}</p>}
             </div>
           )}
         </div>
