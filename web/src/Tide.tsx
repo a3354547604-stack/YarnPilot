@@ -153,10 +153,10 @@ export const TideContext = createContext({
   native: false,
   dark: false,
 });
-function refreshSurfaces(event: "glass-measure" | "glass-reposition") {
+function refreshSurfaces() {
   document
     .querySelectorAll(".tide-skin[data-glass-host]")
-    .forEach((e) => e.dispatchEvent(new Event(event)));
+    .forEach((e) => e.dispatchEvent(new Event("glass-measure")));
 }
 // Match object-fit: cover, taking only the artwork. Avoid a DOM walk, backing
 // canvas and texture upload for every card on every pointer or wheel event.
@@ -179,45 +179,6 @@ function paintArtwork(back: CanvasRenderingContext2D, rect: DOMRect) {
   );
 }
 export function TideBackdrop({ dark }: { dark: boolean }) {
-  const { native } = useContext(TideContext);
-  useLayoutEffect(() => {
-    if (!native) return;
-    // A long swipe gets occasional new samples, a short one just the final
-    // position. Scrollend alone can fire for each individual wheel step.
-    let timer = 0,
-      sampled = 0,
-      position = 0;
-    const settle = () => {
-      const now = performance.now();
-      if (!timer) {
-        sampled = now;
-        position = scrollY;
-      } else if (now - sampled >= 160 && Math.abs(scrollY - position) >= 90) {
-        sampled = now;
-        position = scrollY;
-        refreshSurfaces("glass-reposition");
-      }
-      clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        timer = 0;
-        refreshSurfaces("glass-reposition");
-      }, 96);
-    };
-    const reduce = matchMedia("(prefers-reduced-motion: reduce)");
-    const finishBlends = () => {
-      if (!reduce.matches) return;
-      for (const layer of document.querySelectorAll(".tide-skin > canvas")) {
-        for (const blend of layer.getAnimations()) blend.finish();
-      }
-    };
-    window.addEventListener("scroll", settle, { passive: true });
-    reduce.addEventListener("change", finishBlends);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("scroll", settle);
-      reduce.removeEventListener("change", finishBlends);
-    };
-  }, [native]);
   // The renderer sees only this artwork. Inputs, application names and reports
   // stay outside the sampled picture, including when they scroll under the bar.
   return createPortal(
@@ -225,7 +186,7 @@ export function TideBackdrop({ dark }: { dark: boolean }) {
       <img
         id="tide-art"
         src={dark ? evening : morning}
-        onLoad={() => refreshSurfaces("glass-measure")}
+        onLoad={refreshSurfaces}
         alt=""
         draggable={false}
       />

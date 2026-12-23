@@ -6,7 +6,7 @@
 
 - `glass-lens.tsx` 让选项定位和按下事件识别 `button[aria-current]`，沿用 YarnPilot 导航按钮的语义。新增可选的 `paintTrack`，将透镜放在图文下方并调整跟手速度。使用指针捕获和松手坐标处理拖动，拦截多余点击。窗口失焦、丢失捕获和尺寸改变时复位。
 - `glass-layer.tsx` 与 `engine.ts` 保留边缘折射色散的正负号。调到零时红蓝采样点重合，沿用山湖面板的调节方向。
-- `glass-layer.tsx` 的可选 `wallpaper` 只用于静止表面，按壁纸实际裁切区域绘制。滚动由 `TideBackdrop` 统一监听，`glass-reposition` 只更新位置发生变化的可见表面。长距离位移以两幅折射纹理交叠淡化，结束时回收旧画布。
+- `glass-layer.tsx` 的可选 `wallpaper` 只用于静止表面，按壁纸实际裁切区域绘制。页面滚动时可见表面通过被动监听唤醒共享渲染器。在渲染帧内比较当前位置和上次绘制位置，只重新采样移动的表面。每个表面复用一张画布，离屏再进入由 `IntersectionObserver` 刷新。
 - `engine.ts` 的 `manual` 视图只在明确标记 `dirty` 或 `repaint` 时绘制，弹簧仍能推进。潮汐透镜用 `paintTrack` 缓存手势开始时的局部折射纹理，拖动使用合成变换，松手和切页使用 Web Animations API 播放弹簧轨迹。中途再次操作时读取播放进度并恢复对应的位置和速度。没有传入这些参数的上游组件仍沿用原渲染流程。
 - `engine.ts` 提供 `whenGlassProgramReady`。从山湖切入潮汐时，支持 `KHR_parallel_shader_compile` 的浏览器等程序链接完成再读取状态，反向切换时可取消等待并复用同一个程序。
 - `engine.ts` 在共享 WebGL 2 上下文丢失时发送 `glass-engine-lost`，让工作台同步切换控件和材料。

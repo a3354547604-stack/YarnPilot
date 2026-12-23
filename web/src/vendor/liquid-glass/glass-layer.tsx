@@ -165,7 +165,7 @@ export type GlassLayerProps = {
   /** Clear glass: CSS selector of the ancestor whose content is refracted (default: the page). */
   backdrop?: string
   /** A fixed illustration instead of a DOM snapshot. For stationary, noninteractive
-   * surfaces. The owner announces the end of a scroll with glass-reposition. */
+   * surfaces. Visible surfaces follow the fixed artwork on page scroll. */
   wallpaper?: (back: CanvasRenderingContext2D, rect: DOMRect) => void
   /** Clear glass: repaint the backdrop every frame (for animated content behind the glass). */
   live?: boolean
@@ -691,6 +691,7 @@ export function GlassLayer({
     const maxScale = () => 1 + (2 * MAX_GROW_PX) / Math.max(w, 1)
     const stillArt = !swell && !live && clear ? wallpaper : undefined
     let paintedAt: DOMRect | undefined
+    let checkPosition = false
     const view: GlassView = {
       canvas,
       ctx,
@@ -705,7 +706,16 @@ export function GlassLayer({
       pull: pull && swell,
       grow: 1,
       step: (dt, still) => {
-        if (stillArt) return false
+        if (stillArt) {
+          // Read the latest position in the renderer frame. Scroll events can
+          // be coalesced, and sticky surfaces may not have moved at all.
+          if (checkPosition && view.visible && !view.dirty) {
+            const r = host.getBoundingClientRect()
+            if (!paintedAt || r.x !== paintedAt.x || r.y !== paintedAt.y) view.repaint = true
+          }
+          checkPosition = false
+          return false
+        }
         if (still) {
           press.x = growX.x = growY.x = press.v = growX.v = growY.v = 0
           drop.x = hasDroplet && dropletRef.current === 'apart' ? 1 : 0
@@ -1308,35 +1318,12 @@ export function GlassLayer({
       view.repaint = true
       engine.wake()
     }
-    // Crossfade only the refracted pixels. Copy the previous texture before
-    // overwriting it, never the page, chart, labels or other DOM content.
-    let fading: Animation | null = null
-    const blendWallpaper = () => {
-      if (!host.isConnected || !view.repaint || view.dirty) return
-      fading?.cancel()
-      const previous = canvas.cloneNode(false) as HTMLCanvasElement
-      previous.getContext('2d')?.drawImage(canvas, 0, 0)
-      host.append(previous)
-      const blend = previous.animate({ opacity: [1, 0] }, { duration: 144, easing: 'ease-in-out', fill: 'forwards' })
-      fading = blend
-      blend.onfinish = blend.oncancel = () => {
-        previous.remove()
-        if (fading === blend) fading = null
-      }
-    }
     const reposition = () => {
       if (!view.visible) return // IntersectionObserver refreshes on re-entry.
-      const r = host.getBoundingClientRect()
-      if (paintedAt && r.x === paintedAt.x && r.y === paintedAt.y) return
-      if (paintedAt && Math.abs(r.y - paintedAt.y) > 14 && canvas.width && canvas.height &&
-          !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        // Finish reading all surface bounds before inserting a single overlay.
-        queueMicrotask(blendWallpaper)
-      }
-      view.repaint = true
+      checkPosition = true
       engine.wake()
     }
-    if (stillArt) host.addEventListener('glass-reposition', reposition)
+    if (stillArt) window.addEventListener('scroll', reposition, { passive: true })
     else if (clear) addEventListener('scroll', onScroll, { passive: true, capture: true })
     engine.add(view)
 
@@ -1347,8 +1334,7 @@ export function GlassLayer({
       io.disconnect()
       ro.disconnect()
       host.removeEventListener('glass-measure', dirty)
-      host.removeEventListener('glass-reposition', reposition)
-      fading?.cancel()
+      window.removeEventListener('scroll', reposition)
       mo.disconnect()
       removeEventListener('scroll', onScroll, { capture: true })
       target.removeEventListener('pointerdown', onDown)

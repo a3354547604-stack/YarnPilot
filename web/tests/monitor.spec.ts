@@ -1291,7 +1291,39 @@ test("潮汐顶栏拖动直接跟手，反向切页从当前透镜位置继续",
   await expect(page.locator("h1")).toHaveText("集群概览");
 });
 
-test("潮汐滚动后更新折射，临时图层回收，减弱动态效果时立即切换", async ({
+test("概览小步滚动与反向时，潮汐折射连续更新且同一位置没有残影", async ({
+  page,
+}) => {
+  test.skip(!(await page.locator("html.gpu").count()), "需要 WebGL 2");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const art = page.locator(".pair .chart .tide-skin[data-glass-ready]");
+  const samples = await art.evaluate(async (host) => {
+    const canvas = host.querySelector("canvas")!;
+    const ctx = canvas.getContext("2d")!;
+    const frame = () => new Promise(requestAnimationFrame);
+    const result = [];
+    for (const y of [0, 7, 14, 21, 49, 21, 14, 7, 0]) {
+      scrollTo({ top: y, behavior: "instant" });
+      // Allow the scroll event and the shared renderer to run before sampling.
+      await frame();
+      await frame();
+      const pixels = [];
+      for (let i = 1; i < 10; i++)
+        pixels.push(
+          ...ctx.getImageData((canvas.width * i) / 10, canvas.height / 2, 1, 1)
+            .data,
+        );
+      result.push({ pixels, layers: host.querySelectorAll("canvas").length });
+    }
+    return result;
+  });
+  expect(samples.every((s) => s.layers === 1)).toBe(true);
+  for (let i = 1; i <= 4; i++)
+    expect(samples[i].pixels).not.toEqual(samples[i - 1].pixels);
+  expect(samples).toEqual([...samples].reverse());
+});
+
+test("潮汐滚动后更新折射，减弱动态效果时立即切换", async ({
   page,
 }) => {
   test.skip(!(await page.locator("html.gpu").count()), "需要 WebGL 2");
