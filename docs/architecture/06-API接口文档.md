@@ -1,5 +1,20 @@
 # 06 API 接口文档
 
+## alpha.11 · GET /api/v1/work/storage
+
+发送 `X-YarnPilot: 1` 与 `X-YarnPilot-Client`（当前客户端 checked）。无路径参数，不接受指定工作区。客户端过期或中途切换返回 SOURCE_CHANGED，同时盘点返回 CLIENT_BUSY。
+
+| 响应字段 | 说明 |
+| --- | --- |
+| at、capacity、remaining | 采集完成时间、集群容量和剩余字节。不可读取时容量字段为空。 |
+| sizes | 相对路径映射。`.` 为工作区。logical、space、files、directories、namesQuota、spaceQuota、modified、inode。配额 -1 为未设置，inode 为可用的临时文件身份字符串或 -。 |
+| issues | 读取不完整的位置与原因，包括 DENIED、UNAVAILABLE、LINK、LIMIT、MISSING、CAPACITY。全局或记录截断使用 @ 前缀。 |
+| temporary | path、state、reason、attempts、reference、name、runId、localBytes。LOCAL 为本机对象，localBytes 不计入 HDFS。 |
+| outputs | id、name、template、path、batch、state、ended。未匹配时 id 为空，不能构造历史跳转。 |
+| availability | 相关路径的 PRESENT、MISSING 或 UNKNOWN。未列入不表示不存在。 |
+
+此接口不触发任何恢复或清理。[扫描边界](../decisions/004-只读存储盘点.md)
+
 ## alpha.10 · 兼容增量
 
 路径仍相对 `/api/v1/work`。原接口保留，以下差异优先。

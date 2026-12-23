@@ -1,4 +1,12 @@
-# YarnPilot v0.5.1-alpha.10 使用指南
+# YarnPilot v0.5.1-alpha.11 使用指南
+
+## 查看空间与待复核对象
+
+在「数据管理」打开「存储盘点」，确认顶部 HDFS 地址和时间。点击刷新重新读取。
+
+- 空间明细显示工作区逻辑大小、含副本占用、集群剩余和根目录配额。父目录已包含子目录。未设置根目录配额时仍可能受上级目录限制。
+- 临时对象可展开查看原因、路径、关联记录和尝试次数。本机暂存不计入 HDFS 总量。未关联或待复核的文件可能仍在写入，盘点不会处置文件。
+- 输出追溯支持搜索作业、筛选类型、日期和批次。可以从结果查看运行记录，再返回对应的输出目录。若提示部分信息未读取，先查看影响的目录和原因。
 
 ## 查找作业与输入
 
@@ -26,10 +34,10 @@
 本版用于单用户本机演示。若已有旧版数据，先按文末步骤停服和备份。保留旧包，完整解压到新目录。Windows 可在下载目录用 PowerShell 执行以下命令，将输出与同名 ZIP 的 .sha256 文件或验收记录比对。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\YarnPilot-0.5.1-alpha.10.zip
+Get-FileHash -Algorithm SHA256 -LiteralPath .\YarnPilot-0.5.1-alpha.11.zip
 ```
 
-首次启动请核对终端日志中的 YarnPilot 版本为 v0.5.1-alpha.10。若浏览器仍显示旧页面，请重新加载。作业客户端和 HBase 网关均须另行启用。已有实验来自 Windows、WSL 2 Docker、Hadoop 3.3.6 一主两工作节点、Hive 3.1.3 和 HBase 2.5.16-hadoop3（单机或双 RegionServer）。多容器共用一台宿主机。未验证 Kerberos、高可用、VMware 和 Linux 真机。
+首次启动请核对终端日志中的 YarnPilot 版本为 v0.5.1-alpha.11。若浏览器仍显示旧页面，请重新加载。作业客户端和 HBase 网关均须另行启用。已有实验来自 Windows、WSL 2 Docker、Hadoop 3.3.6 一主两工作节点、Hive 3.1.3 和 HBase 2.5.16-hadoop3（单机或双 RegionServer）。多容器共用一台宿主机。未验证 Kerberos、高可用、VMware 和 Linux 真机。
 
 ## 从模板或实验开始
 

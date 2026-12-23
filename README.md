@@ -6,7 +6,7 @@
 
 [下载稳定版](https://github.com/a3354547604-stack/YarnPilot/releases/tag/v0.5.0) · [使用指南](server/QUICKSTART.md) · [Docker 部署](deploy/README.md) · [更新日志](CHANGELOG.md) · [路线图](ROADMAP.md)
 
-> **开发分支 · v0.5.1 预览**　alpha.10 修复执行输入失效时的错误建议风险，支持重新选择模板和异常上传对账。旧文件原位保留。试用当前代码请从源码构建。下方的预编译包均为 [v0.5.0 稳定版](https://github.com/a3354547604-stack/YarnPilot/tree/main)。[查看本轮验收](plans/v0.5.1/ACCEPTANCE.md)
+> **开发分支 · v0.5.1 预览**　alpha.11 提供只读存储盘点。在「数据管理 → 存储盘点」查看工作区配额、临时对象和输出关联。旧文件原位保留。试用当前代码请从源码构建。下方的预编译包均为 [v0.5.0 稳定版](https://github.com/a3354547604-stack/YarnPilot/tree/main)。[查看本轮验收](plans/v0.5.1/ACCEPTANCE.md)
 
 ## 并发翻倍，能快多少？
 
