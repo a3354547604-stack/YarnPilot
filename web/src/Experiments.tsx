@@ -118,7 +118,7 @@ const label = (key: Template) => t(templates[key].label);
 const duration = (ms: number | null) =>
   ms === null || ms < 0 ? "—" : (ms / 1000).toFixed(1) + l(" 秒", " s");
 function source(template: Template, files: InputFile[]) {
-  return files.filter((x) => x.kind === templates[template].input && !(x.size>2097152));
+  return files.filter((x) => (x.kind === templates[template].input || x.meta?.source === "registered") && !(x.size>2097152));
 }
 function preset(files: InputFile[], binding: Binding): Spec {
   const tasks = templateIds.map((template) => {

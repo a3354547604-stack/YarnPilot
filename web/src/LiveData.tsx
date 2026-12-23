@@ -123,6 +123,28 @@ function label(d: InputFile) {
 const fileUrl = (id: string, op: string, path: string) =>
   "/files/" + id + "/" + op + "?dir=" + encodeURIComponent(path);
 
+// The selection token changes on edits. A file keeps its identity across renames.
+function sameFile(a: InputFile, b: InputFile) {
+  return (
+    a.id === b.id ||
+    (!!a.meta?.fileId && a.meta.fileId === b.meta?.fileId) ||
+    (!!a.meta?.path && a.meta.path === b.meta?.path)
+  );
+}
+
+function replaceFile(
+  files: InputFile[],
+  next: InputFile,
+  previous?: InputFile,
+) {
+  const matches = (row: InputFile) =>
+    sameFile(row, next) || (!!previous && sameFile(row, previous));
+  const index = files.findIndex(matches);
+  const rest = files.filter((row) => !matches(row));
+  rest.splice(index < 0 ? 0 : index, 0, next);
+  return rest;
+}
+
 export function LiveData({
   binding,
   start,
@@ -170,12 +192,12 @@ export function LiveData({
   const listed = files.filter((d) =>
     path === "legacy" ? !d.meta : path !== "inputs" || !!d.meta,
   );
-  const visible = listed.filter((d) =>
+  const matchesQuery = (d: InputFile) =>
     [d.name, d.kind && formatLabel(d.kind), label(d)]
       .join(" ")
       .toLowerCase()
-      .includes(query.toLowerCase().trim()),
-  );
+      .includes(query.toLowerCase().trim());
+  const visible = listed.filter(matchesQuery);
   visible.sort((a, b) => {
     const folders =
       Number(b.meta?.source === "folder") - Number(a.meta?.source === "folder");
@@ -306,21 +328,24 @@ export function LiveData({
       document.removeEventListener("keydown", escape);
     };
   }, [action, adding, saving, compact]);
-  function saved(d: InputFile) {
+  function saved(d: InputFile, previous?: InputFile) {
     reset();
-    setQuery("");
+    if (!previous && !matchesQuery(d)) setQuery("");
     add(false);
-    ask(undefined);
     show(undefined);
-    setFiles((old) => [
-      d,
-      ...old.filter(
-        (f) => f.id !== d.id && (!f.meta || f.meta.path !== d.meta?.path),
-      ),
-    ]);
-    pick(d.id);
-    expand(true);
-    note(d.name + l(" 已保存", " saved"));
+    setFiles((old) => replaceFile(old, d, previous));
+    const hidden = !!previous && !matchesQuery(d);
+    pick(hidden ? "" : d.id);
+    expand(!hidden);
+    note(
+      d.name +
+        (hidden
+          ? l(
+              " 已重命名，不符合当前筛选条件",
+              " renamed, hidden by the current filter",
+            )
+          : l(" 已保存", " saved")),
+    );
     tick((v) => v + 1);
   }
   async function apply(
@@ -340,9 +365,7 @@ export function LiveData({
           binding,
         );
         reset();
-        const rest = files.filter((f) => f.id !== id);
-        setFiles(rest);
-        setQuery("");
+        setFiles((old) => old.filter((row) => !sameFile(row, current)));
         pick("");
         expand(false);
         note(current.name + l(" 已删除", " removed"));
@@ -352,15 +375,15 @@ export function LiveData({
           "POST",
           op === "rename"
             ? { name }
-            : { kind: template && templates[template].input },
+            : { kind: template && templates[template].input, template },
           binding,
         );
         if (template) {
           pick(data.id);
           ask(undefined);
-          setFiles((old) => old.map((d) => (d.id === id ? data : d)));
+          setFiles((old) => replaceFile(old, data, current));
           start(template, data.id);
-        } else saved(data);
+        } else saved(data, current);
       }
     } catch (e) {
       fail(problem(e));
@@ -392,7 +415,9 @@ export function LiveData({
   const managed = source === "upload" || source === "generated";
   const register = source === "external" || source === "changed";
   const choices = templateIds.filter(
-    (id) => templates[id].input === current?.kind && !missingHive(binding, id),
+    (id) =>
+      (source === "registered" || templates[id].input === current?.kind) &&
+      !missingHive(binding, id),
   );
   const download = current
     ? "/api/v1/work" + fileUrl(current.id, "download", folder)
@@ -661,7 +686,7 @@ export function LiveData({
                       : FileText;
                 return (
                   <button
-                    key={d.id}
+                    key={d.meta?.fileId ?? d.id}
                     aria-pressed={picked === d.id}
                     disabled={busy}
                     onClick={() => select(d)}
@@ -728,6 +753,12 @@ export function LiveData({
                             <Pencil size={15} />
                             {l("重命名", "Rename")}
                           </button>
+                          {current.size <= jobLimit && (
+                            <button onClick={() => ask("templates")}>
+                              <ArrowRight size={15} />
+                              {l("选择其他模板", "Choose a different template")}
+                            </button>
+                          )}
                           <button onClick={() => inspect("usage")}>
                             <Activity size={15} />
                             {l("查看使用情况", "Usage")}
@@ -983,7 +1014,12 @@ export function LiveData({
                         </button>
                         {action === "templates" && (
                           <div className="fh-menu fh-above">
-                            {choices.map((id) => (
+                            {(managed
+                              ? templateIds.filter(
+                                  (id) => !missingHive(binding, id),
+                                )
+                              : choices
+                            ).map((id) => (
                               <button
                                 key={id}
                                 onClick={() => start(id, current.id)}

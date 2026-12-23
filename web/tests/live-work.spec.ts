@@ -49,8 +49,24 @@ test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({
   await page.getByRole("link", { name: /下载|Download/ }).click();
   const input = await downloading;
   expect(await readFile(await input.path())).toEqual(sample);
+  const list = page.locator(".input-list button");
+  const renamed = name.replace(".txt", "-renamed.txt");
+  const before = await list.count();
+  const summary = await page.locator(".fh-crumb small").textContent();
+  await button(/文件操作|File actions/).click();
+  await button(/重命名|Rename/).click();
+  await page.getByLabel(/新文件名|New name/).fill(renamed);
+  await button(/保存名称|Save name/).click();
+  await expect(side.locator("h2")).toHaveText(renamed, { timeout: 25000 });
+  await expect(list).toHaveCount(before);
+  await expect(list.filter({ hasText: name })).toHaveCount(0);
+  await expect(list.filter({ hasText: renamed })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.locator(".fh-crumb small")).toHaveText(summary!);
   await button(/用于作业|Use for job/).click();
-  await expect(page.locator("#job-input-version")).toContainText(name, {
+  await expect(page.locator("#job-input-version")).toContainText(renamed, {
     timeout: 18000,
   });
   await page.locator(".live-work input").first().fill("Web · WordCount");
@@ -111,4 +127,36 @@ test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({
   await expect(search).toHaveValue(appId);
   expect(errors).toEqual([]);
   console.log("Run", run, "YARN", link);
+});
+
+test("只读文本误选订单后能改用词频和搜索模板", async ({ page }) => {
+  const file = process.env.YARNPILOT_LAB_READONLY;
+  test.skip(!file, "需在独立 inputs 下预置尚未使用的 UTF-8 测试文件");
+  test.setTimeout(100000);
+  const origin = new URL(base!).origin;
+  expect(["127.0.0.1", "localhost"]).toContain(new URL(base!).hostname);
+  const use = page.getByRole("button", { name: /用于作业|Use for job/ });
+  const menu = page.locator(".fh-menu button");
+  await page.goto(origin + "/#data");
+  await page.locator(".input-list button").filter({ hasText: file! }).click();
+  await use.click();
+  await menu.filter({ hasText: /商品销售额统计|Category sales/ }).click();
+  await expect(page.getByRole("alert")).toContainText("INVALID_INPUT", {
+    timeout: 25000,
+  });
+  await expect(page.locator(".fh-detail h2")).toHaveText(file!);
+  if (!(await menu.first().isVisible())) await use.click();
+  await menu.filter({ hasText: /通用词频统计|Word count/ }).click();
+  await expect(page.locator("#job-input-version")).toContainText(file!, {
+    timeout: 26000,
+  });
+  await page.goto(origin + "/#data");
+  await page.locator(".input-list button").filter({ hasText: file! }).click();
+  await use.click();
+  await menu.filter({ hasText: /电商搜索热词|Search terms/ }).click();
+  await expect(page.locator("#job-input-version")).toContainText(file!, {
+    timeout: 20000,
+  });
+  await page.getByRole("button", { name: /核对作业|Review job/ }).click();
+  await expect(page.locator(".review")).toBeVisible({ timeout: 20000 });
 });

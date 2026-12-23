@@ -244,7 +244,7 @@ export function LiveSetup({
   const item = templates[draft.template];
   const unavailable = !!binding && missingHive(binding, draft.template);
   const compatible = files.filter(
-    (d) => d.kind === item.input && !(d.size > jobLimit),
+    (d) => (d.kind === item.input || !!d.meta && d.id===draft.input) && !(d.size > jobLimit),
   );
   const loaded = !loadingInputs && !inputError;
   const file =

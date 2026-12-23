@@ -291,6 +291,10 @@ export function problem(error: unknown) {
       "Client communication failed. Check the job status before resubmitting.",
     ],
     NOT_READY: ["检查未通过，请先运行环境检查。", "Run client checks first."],
+    INPUT_UNVERIFIED: [
+      "执行副本无法核验，已停止比较。请检查集群和客户端日志。",
+      "Cannot verify the execution copy. Check cluster and client logs.",
+    ],
     INPUT_CHANGED: [
       "输入校验未通过。请核对 HDFS 文件、读取权限和输入文件摘要，再检查执行端。",
       "Check the HDFS file, read access, input digest and client after validation failure.",
@@ -306,6 +310,14 @@ export function problem(error: unknown) {
     INVALID_TEXT: [
       "请选择包含有效内容的 UTF-8 文本文件，文件不能只有空白或包含空字符。",
       "Select a UTF-8 text file with non-whitespace content and no null characters.",
+    ],
+    TOO_MANY_GROUPS: [
+      "当前模板核验最多支持 4000 个分组。请选择其他模板或缩小输入范围。",
+      "Verification supports up to 4,000 groups. Choose another template or a smaller input.",
+    ],
+    OUTPUT_SIZE: [
+      "结果超过模板核验上限，请缩小输入范围。",
+      "The result exceeds the verification limit.",
     ],
     INVALID_INPUT: [
       "文件格式或内容不适用于此模板。",
