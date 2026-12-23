@@ -23,6 +23,27 @@ class StorageInventoryTest {
     String stat(String path){return "S "+token(path)+" 20 40 1 0 -1 -1 456 78\n";}
     StorageInventory.Result scan(String rows){return new StorageInventory.Scan(root+rows).report(binding,store);}
 
+    @Test void pagingChecksRevisionScopeAndNames(){
+        var space=mock(WorkSpace.class);
+        when(space.require()).thenReturn(binding);
+        var files=spy(new Datasets(store,space));
+        var data=new Data("selection",binding.storage(),"a","words",0,"sha",5,1,null,"upload",null,
+            Instant.now(),false,new Meta("stable","inputs/a",11,"upload","pilot","rw",8L));
+        store.save("file","stable",data);
+        assertEquals(List.of(),store.pageRecords("elsewhere",List.of("a")));
+        String row=token("a")+"\tfalse\t5\trw\t11\t"+token("pilot")+"\t8\n";
+        doReturn(row+"PAGE 1:2:3 "+token("a"),"PAGE 1:2:3 -","PAGE 1:3:3 -","PAGE 1:2:3 -")
+            .when(files).call(eq(binding),eq("page"),anyString());
+        var first=files.page("inputs","",1);
+        assertEquals(List.of(data),first.items());
+        assertNull(files.page("inputs",first.next(),1).next());
+        assertThrows(WorkError.class,()->files.page("inputs",first.next(),1));
+        assertThrows(WorkError.class,()->files.page("outputs",first.next(),1));
+        assertThrows(WorkError.class,()->files.page("inputs","bad;cursor",1));
+        assertThrows(WorkError.class,()->files.page("inputs","",501));
+        verify(files,never()).directory(any(),any());
+    }
+
     @Test void rootTotalsSurviveInaccessibleAndTruncatedDetails(){
         var s=new StorageInventory.Scan(root+"X "+token("outputs")+" DENIED\nX "+token(".temp")+" LIMIT\nE "+token(".")+"\n");
         assertEquals("UNKNOWN",s.presence("outputs/jobs/missing"));

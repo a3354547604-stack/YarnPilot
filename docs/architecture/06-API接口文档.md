@@ -1,5 +1,9 @@
 # 06 API 接口文档
 
+## v0.5.1-alpha.12 · 文件分页
+
+`GET /api/v1/work/files?path=inputs&limit=200&cursor=` 返回 `{items,next}`，首次留空，续页 URL 编码传回 next，null 表示结束。limit 为 1–500 的上限，过滤后可为空，以 next 为准。目录 inode、修改时间、子项数或工作区不符时返回 DIRECTORY_CHANGED，刷新第一页。游标不提供快照或写权限，文件选择 ID 是不透明字符串。省略 cursor 仍是原 offset 数组接口。
+
 ## alpha.11 · GET /api/v1/work/storage
 
 发送 `X-YarnPilot: 1` 与 `X-YarnPilot-Client`（当前客户端 checked）。无路径参数，不接受指定工作区。客户端过期或中途切换返回 SOURCE_CHANGED，同时盘点返回 CLIENT_BUSY。

@@ -149,6 +149,36 @@ public class WorkspaceIO {
             dfs.getClient().getFileInfo(key).getFileId()==inode,"INPUT_CHANGED");
         return inode+":"+modified+":"+parent.getModificationTime();
     }
+    // DFSClient resumes in NameNode order, without replaying the earlier entries.
+    void page(Path dir,String after,int limit) throws Exception {
+        check(limit>0 && limit<=500,"BAD_SIZE");
+        check(fs instanceof org.apache.hadoop.hdfs.DistributedFileSystem,"BAD_ROOT");
+        org.apache.hadoop.hdfs.DFSClient client=((org.apache.hadoop.hdfs.DistributedFileSystem)fs).getClient();
+        String key=dir.toUri().getPath();
+        org.apache.hadoop.hdfs.protocol.HdfsFileStatus before=client.getFileInfo(key);
+        if(before==null){System.out.println("PAGE missing -");return;}
+        check(before.isDirectory(),"BAD_ROOT");
+        byte[] start=after.equals("-") ? new byte[0] : Base64.getDecoder().decode(after);
+        org.apache.hadoop.hdfs.protocol.DirectoryListing batch=client.listPaths(key,start);
+        check(batch!=null,"DIRECTORY_CHANGED");
+        int used=0;
+        String next="-";
+        for(org.apache.hadoop.hdfs.protocol.HdfsFileStatus s:batch.getPartialListing()){
+            if(used==limit)break;
+            used++;
+            String name=s.getLocalName();
+            next=encode(name);
+            if(s.isSymlink() || name.equals(".temp") || name.equals(".snapshot"))continue;
+            System.out.println(next+"\t"+s.isDirectory()+"\t"+s.getLen()+"\t"+s.getPermission()+"\t"+
+                s.getModificationTime()+"\t"+encode(s.getOwner())+"\t"+s.getFileId());
+        }
+        org.apache.hadoop.hdfs.protocol.HdfsFileStatus end=client.getFileInfo(key);
+        check(end!=null && end.getFileId()==before.getFileId() && end.getModificationTime()==before.getModificationTime()
+            && end.getChildrenNum()==before.getChildrenNum(),"DIRECTORY_CHANGED");
+        boolean more=batch.hasMore() || used<batch.getPartialListing().length;
+        check(!more || used>0,"CLIENT_FAILED");
+        System.out.println("PAGE "+end.getFileId()+":"+end.getModificationTime()+":"+end.getChildrenNum()+" "+(more?next:"-"));
+    }
     void list(Path dir) throws Exception {
         if(!fs.exists(dir))return;
         check(fs.getFileStatus(dir).isDirectory(),"BAD_ROOT");
@@ -237,6 +267,14 @@ public class WorkspaceIO {
     }
     void execute(String op,String[] args) throws Exception {
         if(op.equals("inventory")){inventory();return;}
+        if(op.equals("page")){page(path(args[4]),args[5],Integer.parseInt(args[6]));return;}
+        if(op.equals("entry")){
+            Path item=path(args[4]);
+            FileStatus s=file(item);
+            System.out.println(encode(item.getName())+"\tfalse\t"+s.getLen()+"\t"+s.getPermission()+"\t"+
+                s.getModificationTime()+"\t"+encode(s.getOwner())+"\t"+inode(item));
+            return;
+        }
         if(op.equals("browse")){
             list(args.length==4 ? base : path(args[4]));
             return;

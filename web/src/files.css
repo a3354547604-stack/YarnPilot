@@ -573,3 +573,13 @@
 .fh-nav .input-list button .fh-size {
   text-align: left;
 }
+
+.fh-pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: center;
+  color: var(--sub);
+}
+.fh-pages button { flex: none; padding: 7px 12px; font-size: 13px; }

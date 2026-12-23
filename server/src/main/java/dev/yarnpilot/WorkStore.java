@@ -24,7 +24,32 @@ final class WorkStore {
                 CREATE TABLE IF NOT EXISTS records (
                 kind TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(kind,id))
                 """);
+            sql.executeUpdate("CREATE INDEX IF NOT EXISTS files_by_path ON records(json_extract(data,'$.scope'),json_extract(data,'$.name')) WHERE kind='file'");
+            sql.executeUpdate("CREATE INDEX IF NOT EXISTS runs_by_output ON records(json_extract(data,'$.plan.output')) WHERE kind='run'");
+            sql.executeUpdate("CREATE INDEX IF NOT EXISTS runs_by_workspace ON records(json_extract(data,'$.plan.binding.profile'),json_extract(data,'$.plan.binding.fs'),json_extract(data,'$.plan.binding.target.root'),json_extract(data,'$.plan.binding.actor')) WHERE kind='run'");
         }
+    }
+
+    synchronized List<Datasets.Data> pageRecords(String scope,List<String> names){
+        if(names.isEmpty())return List.of();
+        String slots=String.join(",",Collections.nCopies(names.size(),"?"));
+        String sql="SELECT data FROM records WHERE kind='file' AND json_extract(data,'$.scope')=? "+
+            "AND json_extract(data,'$.name') IN ("+slots+") UNION ALL SELECT data FROM records "+
+            "WHERE kind='dataset' AND id IN ("+slots+")";
+        try(var c=DriverManager.getConnection(db);var s=c.prepareStatement(sql)){
+            s.setString(1,scope);
+            int i=2;
+            for(String name:names)s.setString(i++,name);
+            for(String name:names)s.setString(i++,name);
+            var result=new ArrayList<Datasets.Data>();
+            try(var rows=s.executeQuery()){
+                while(rows.next()){
+                    var d=json.readValue(rows.getString(1),Datasets.Data.class);
+                    if(!d.deleted())result.add(d);
+                }
+            }
+            return result;
+        }catch(IOException|SQLException ex){throw new WorkError("WORK_STORAGE");}
     }
 
     void accept(String id, String input, Jobs.Run run) {

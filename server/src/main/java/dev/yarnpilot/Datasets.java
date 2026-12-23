@@ -125,11 +125,12 @@ final class Datasets {
     }
     List<Entry> directory(Binding b,String path){
         var arg=relative(path);
-        return call(b,"browse",arg==null?"":token(arg)).lines().map(line->{
+        return call(b,"browse",arg==null?"":token(arg)).lines().map(Datasets::entry).toList();
+    }
+    static Entry entry(String line){
             var f=line.split("\t");
             check(f.length==7,"CLIENT_FAILED");
             return new Entry(decode(f[0]),Boolean.parseBoolean(f[1]),Long.parseLong(f[2]),f[3],Long.parseLong(f[4]),decode(f[5]),Long.parseLong(f[6]));
-        }).toList();
     }
     @GetMapping("/data/browse")
     List<Entry> browse(@RequestParam(defaultValue="") String path){return directory(space.require(),path);}
@@ -144,9 +145,13 @@ final class Datasets {
     List<Data> catalog(Binding b,boolean includeExternal){
         Map<String,Entry> entries=new LinkedHashMap<>();
         for(Entry e:directory(b,"inputs"))entries.put(e.name,e);
+        return merge(b,entries,all(b),includeExternal);
+    }
+    private List<Data> merge(Binding b,Map<String,Entry> entries,List<Data> records,boolean includeExternal){
         List<Data> result=new ArrayList<>(),older=new ArrayList<>();
-        for(Data d:all(b)){
+        for(Data d:records){
             if(d.meta==null){
+                if(!legacy(b,d))continue;
                 var dir=entries.get(d.id);
                 if(dir!=null && dir.folder){older.add(d);entries.remove(d.id);}
             }else{
@@ -172,7 +177,41 @@ final class Datasets {
         check(relative(path)!=null,"BAD_ROOT");
         return directory(b,path).stream().map(e->external(b,e,null,path)).toList();
     }
-    @GetMapping("/files")
+    record Page(List<Data> items,String next){}
+    @GetMapping(value="/files",params="cursor")
+    Page page(@RequestParam(defaultValue="inputs") String path,@RequestParam String cursor,
+              @RequestParam(defaultValue="200") int limit){
+        check(relative(path)!=null && limit>0 && limit<=500,"BAD_SIZE");
+        var b=space.require();
+        String[] parts=cursor.split(":",-1);
+        check(cursor.isEmpty() || (parts.length==2 && parts[0].matches("[a-f0-9]{64}") &&
+            parts[1].matches("[A-Za-z0-9+/]{1,1024}={0,2}")),"DIRECTORY_CHANGED");
+        String after=cursor.isEmpty()?"-":parts[1];
+        var lines=call(b,"page",token(path)+" "+after+" "+limit).lines().toList();
+        check(!lines.isEmpty() && lines.size()<=limit+1,"CLIENT_FAILED");
+        String[] end=lines.getLast().split(" ");
+        check(end.length==3 && end[0].equals("PAGE"),"CLIENT_FAILED");
+        String key=b.storage()+"|"+path+"|"+end[1]+"|";
+        check(cursor.isEmpty() || parts[0].equals(sha((key+after).getBytes(UTF_8))),"DIRECTORY_CHANGED");
+        String next=end[2].equals("-")?null:sha((key+end[2]).getBytes(UTF_8))+":"+end[2];
+        var entries=new LinkedHashMap<String,Entry>();
+        for(int i=0;i<lines.size()-1;i++){
+            var e=entry(lines.get(i));
+            entries.put(e.name,e);
+        }
+        var items=path.equals("inputs")?
+            merge(b,entries,store.pageRecords(b.storage(),List.copyOf(entries.keySet())),true):
+            entries.values().stream().map(e->external(b,e,null,path)).toList();
+        return new Page(items.stream().map(d->{
+            if(d.id.startsWith("external-") && !d.meta.source.equals("folder")){
+                String tag=Base64.getUrlEncoder().withoutPadding().encodeToString(d.name.getBytes(UTF_8));
+                return new Data(d.id+"."+tag,d.scope,d.name,d.kind,d.version,d.sha,d.size,d.rows,d.seed,d.generator,
+                    null,d.created,false,d.meta);
+            }
+            return d.summary();
+        }).toList(),next);
+    }
+    @GetMapping(value="/files",params="!cursor")
     List<Data> files(@RequestParam(defaultValue="inputs") String path,@RequestParam(defaultValue="0") int offset,@RequestParam(defaultValue="200") int limit){
         check(offset>=0 && limit>0 && limit<=500,"BAD_SIZE");
         return folder(space.require(),path).stream().skip(offset).limit(limit).map(Data::summary).toList();
@@ -505,6 +544,18 @@ final class Datasets {
     }
     Data resolve(Binding b,String id){return resolve(b,id,"inputs");}
     Data resolve(Binding b,String id,String dir){
+        if(id.startsWith("external-") && id.contains(".")){
+            check(relative(dir)!=null && id.matches("external-[a-f0-9]{64}[.][A-Za-z0-9_-]{1,512}"),"FILE_CHANGED");
+            int dot=id.indexOf('.');
+            String name;
+            try{name=new String(Base64.getUrlDecoder().decode(id.substring(dot+1)),UTF_8);}
+            catch(IllegalArgumentException ex){throw new WorkError("FILE_CHANGED");}
+            check(!name.contains("/") && !name.startsWith(".snapshot") && !name.equals(".temp"),"BAD_ROOT");
+            var e=entry(call(b,"entry",token(dir+"/"+name)).strip());
+            var d=external(b,e,null,dir);
+            check(d.id.equals(id.substring(0,dot)),"FILE_CHANGED");
+            return d;
+        }
         if(id.startsWith("external-"))return folder(b,dir).stream().filter(d->d.id.equals(id)).findFirst()
             .orElseThrow(()->new WorkError("FILE_CHANGED"));
         return get(b,id);

@@ -1,3 +1,9 @@
+# v0.5.1-alpha.12 目录浏览
+
+2026-12-23 · 使用独立实例、SQLite 和 WSL Docker Hadoop 3.3.6 工作目录。在 outputs/jobs/scale 实建 10,000 个空文件，逐页核对每个编号，50 页 × 200 项，首批接口 1692 ms，全程 82079 ms，按请求结束采样的服务进程工作集最大约 253 MiB。每页调用一次 DFSClient.listPaths，未统计底层重试 RPC。真实预览成功。随后在该测试目录另建并改名一个空文件，旧游标收到 DIRECTORY_CHANGED。未删除这些文件。此验证不代表大文件吞吐。
+
+SQLite 内存库生成 10,000 条精简历史，EXPLAIN 命中按输出路径和工作区索引，100 次查询平均约 0.003 / 0.17 ms，仅 SQL 微测。8 项盘点与游标测试、3 项拦截接口的浏览器用例通过。界面只在本页搜索排序，盘点明细、旧接口、模板选择仍有[范围限制](FOLLOW_UP.md)。
+
 # v0.5.1-alpha.11.3 概览玻璃背景同步
 
 2026-12-23 · [渲染方案](../../web/src/vendor/liquid-glass/README.md) · [浏览器用例](../../web/tests/monitor.spec.ts)

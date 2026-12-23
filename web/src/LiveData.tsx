@@ -172,6 +172,9 @@ export function LiveData({
   }>({ field: "modified", dir: -1 });
   const [archive, setArchive] = useState<"found" | "unknown">();
   const [inventory, setInventory] = useState(false);
+  const [pages, setPages] = useState<string[]>([""]);
+  const [nextPage, setNextPage] = useState<string | null>(null);
+  const paged = pages.length > 1 || !!nextPage;
   const [files, setFiles] = useState<InputFile[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, fail] = useState("");
@@ -250,25 +253,22 @@ export function LiveData({
     go(dir);
     void load(dir, "");
   }
-  async function load(dir: string, preferred: string) {
+  async function load(dir: string, preferred: string, cursors = [""]) {
     const task = ++request.current;
     setLoading(true);
     setArchive(undefined);
     show(undefined);
     reset();
     try {
-      const all: InputFile[] = [];
-      for (;;) {
-        const next = await api<InputFile[]>(
-          "/files?path=" +
-            encodeURIComponent(dir === "legacy" ? "inputs" : dir) +
-            "&limit=200&offset=" +
-            all.length,
-        );
-        if (task !== request.current) return;
-        all.push(...next);
-        if (next.length < 200) break;
-      }
+      const page = await api<{ items: InputFile[]; next: string | null } | InputFile[]>(
+        "/files?path=" +
+          encodeURIComponent(dir === "legacy" ? "inputs" : dir) +
+          "&limit=200&cursor=" + encodeURIComponent(cursors.at(-1)!),
+      );
+      if (task !== request.current) return;
+      const all = Array.isArray(page) ? page : page.items;
+      setPages(cursors);
+      setNextPage(Array.isArray(page) ? null : page.next);
       setFiles(all);
       if(dir==="outputs"){
         // Only inspect the workspace root. Do not scan a potentially large runs/ directory.
@@ -282,11 +282,13 @@ export function LiveData({
         pick("");
         expand(false);
         note(
-          l("选中的文件已变化，请重新选择。", "File changed. Select it again."),
+          l("当前页中找不到选中的文件，请重新选择。", "Selection not found on this page. Select again."),
         );
       }
     } catch (err) {
       if (task === request.current) {
+        setPages([""]);
+        setNextPage(null);
         setFiles([]);
         fail(problem(err));
       }
@@ -339,6 +341,11 @@ export function LiveData({
       document.removeEventListener("keydown", escape);
     };
   }, [action, adding, saving, compact, inventory]);
+  function turn(cursors: string[]) {
+    pick("");
+    expand(false);
+    void load(path, "", cursors);
+  }
   function saved(d: InputFile, previous?: InputFile) {
     reset();
     if (!previous && !matchesQuery(d)) setQuery("");
@@ -558,7 +565,7 @@ export function LiveData({
             ))}
           </div>
           {!loading && path === "inputs" && files.some(d=>!d.meta) && (
-            <button className="more earlier-files" onClick={()=>visit("legacy")}>
+            <button className="more earlier-files" onClick={()=>{pick("");expand(false);setQuery("");go("legacy");}}>
               <FolderOpen size={15}/>{l("查看早期保存的输入文件","View earlier inputs")} ({files.filter(d=>!d.meta).length})
             </button>
           )}
@@ -601,7 +608,7 @@ export function LiveData({
             <FolderOpen size={14} />
             <span title={binding.target.root + "/" + folder}>{folder}</span>
             <small>
-              {visible.length}
+              {paged && l("本页 ", "Page ")}{visible.length}
               {query && " / " + listed.length}
               {visible.some((d) => d.meta?.source !== "folder") && (
                 <span
@@ -623,6 +630,17 @@ export function LiveData({
               )}
             </small>
           </div>
+          {!loading && paged && (
+            <div className="fh-pages">
+              <button className="soft" disabled={busy || pages.length === 1}
+                onClick={() => turn(pages.slice(0, -1))}>{l("上一页", "Previous")}</button>
+              <small aria-live="polite">
+                {l(`第 ${pages.length} 页 · 仅搜索和排序本页`, `Page ${pages.length} · Search and sort this page only`)}
+              </small>
+              <button className="soft" disabled={busy || !nextPage}
+                onClick={() => nextPage && turn([...pages, nextPage])}>{l("下一页", "Next")}</button>
+            </div>
+          )}
           {listed.length > 0 && (
             <div
               className="fh-sort"
@@ -683,14 +701,14 @@ export function LiveData({
                 </button>
               ) : query ? (
                 <>
-                  <b>{l("未找到匹配文件", "No matching files")}</b>
+                  <b>{paged ? l("本页无匹配文件", "No matches on this page") : l("未找到匹配文件", "No matching files")}</b>
                   <button className="more" onClick={() => setQuery("")}>
                     {t("Clear filters")}
                   </button>
                 </>
               ) : (
                 <>
-                  <b>{l("目录为空", "Empty folder")}</b>
+                  <b>{paged ? l("本页没有此类文件", "No files of this type on this page") : l("目录为空", "Empty folder")}</b>
                   {path === "inputs" && (
                     <small>
                       {l(

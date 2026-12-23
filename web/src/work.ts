@@ -65,6 +65,10 @@ export async function api<T>(
 export function problem(error: unknown) {
   const code = error instanceof Error ? error.message : "";
   const hints: Record<string, [string, string]> = {
+    DIRECTORY_CHANGED: [
+      "目录已变化，请刷新后从第一页重新浏览。",
+      "Directory changed. Refresh to start again from the first page.",
+    ],
     FILE_EXISTS: [
       "同名文件已存在，请换一个名称。",
       "Name already exists. Choose another.",

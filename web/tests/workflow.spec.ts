@@ -1135,3 +1135,31 @@ test("文件页初始不读取预览，关闭详情保留滚动位置，排序�
   await expect(rows.first()).toContainText("file-31.txt");
   expect(writes).toEqual([]);
 });
+
+test("目录只取本页，筛选无结果时仍可翻页，游标失效从头重读", async ({ page }) => {
+  await setup(page);
+  let requests = 0;
+  await page.route("**/work/files?*", (route) => {
+    requests++;
+    const cursor = new URL(route.request().url()).searchParams.get("cursor");
+    if (cursor && requests > 2)
+      return route.fulfill({ status: 409, json: { code: "DIRECTORY_CHANGED" } });
+    const name = cursor ? "second.txt" : "first.txt";
+    return route.fulfill({ json: {
+      items: [{ ...input, id: name, name, meta: { source: "upload", path: "inputs/" + name } }],
+      next: cursor ? null : "abc+/=",
+    }});
+  });
+  await page.goto(origin + "#data");
+  await expect(page.locator(".input-list")).toContainText("first.txt");
+  expect(requests).toBe(1);
+  await page.getByLabel("搜索文件").fill("second");
+  await expect(page.getByText("本页无匹配文件")).toBeVisible();
+  await button(page, "下一页").click();
+  await expect(page.locator(".input-list")).toContainText("second.txt");
+  await button(page, "上一页").click();
+  await button(page, "下一页").click();
+  await expect(page.getByRole("alert")).toContainText("目录已变化");
+  await button(page, "重试").click();
+  await expect(button(page, "上一页")).toBeDisabled();
+});
