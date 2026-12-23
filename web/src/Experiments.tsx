@@ -1,5 +1,5 @@
 import { EnvironmentStatus, envReason, type Environment } from "./Environment";
-import { Preflight, LiveJobs, FinishNotice } from "./ExperimentChecks";
+import { Preflight, LiveJobs, FinishNotice, useCapacity } from "./ExperimentChecks";
 import { GlassSelect } from "./GlassSelect";
 import { useEffect, useState, useRef } from "react";
 import {
@@ -468,12 +468,12 @@ export function OverlapNote({ item }: { item: Experiment }) {
   if (!parallel.length || !item.environment) return null;
   const measured = parallel.filter(r => r.launchOverlap != null);
   const overlap = measured.filter(r => r.launchOverlap).length;
+  if (overlap === parallel.length) return null;
+  const sequential = measured.length - overlap;
   return <p className="an-note">
-    {l("比较的是从提交到完成的用时，并发提交不保证同时计算。", "Timings cover submission through completion. Concurrent submission does not guarantee parallel computation.")}
-    {measured.length > 0
-      ? l(`可核对的 ${measured.length} 轮并发中，${overlap} 轮有不同作业的 YARN 应用在启动后时段重叠。`,
-          ` In ${overlap} of ${measured.length} measured parallel rounds, applications of different jobs overlapped after launch.`)
-      : l("缺少应用启动时间，无法核对重叠。", "Launch times are unavailable.")}
+    {sequential > 0 && l(`有 ${sequential} 个并发轮次未观察到作业同时运行。耗时反映提交方式的差异。`,
+      `No jobs overlapped in ${sequential} parallel round(s). Timings compare submission strategies. `)}
+    {parallel.length > measured.length && l("部分应用缺少启动时间，无法核对这些轮次是否重叠。","Some launch times are missing. Overlap is unknown for those rounds.")}
   </p>;
 }
 function Overview({ item }: { item: Experiment }) {
@@ -782,6 +782,7 @@ function Report({
     !!binding &&
     item.checked === binding.checked &&
     item.cluster === binding.cluster;
+  const capacity = useCapacity(ready && sameClient ? item.id : null);
   return (
     <>
       <FinishNotice item={item} samples={samples.data} />
@@ -812,7 +813,8 @@ function Report({
           {stamp(item.created)} · {l("队列 ", "Queue ")}
           {item.spec.queue}
         </span>
-        <details className="work-location" open={ready}>
+        {ready && <span>{l("执行用户 ","Run as ")}{item.actor}</span>}
+        <details className="work-location">
           <summary>{l("运行环境", "Run environment")}</summary>
           <code>
             {item.mode.toLowerCase() === "local"
@@ -822,12 +824,25 @@ function Report({
             <br />
             {item.root}
           </code>
+          {ready && <>
+            {capacity && capacity.slots == null && <div>
+              {item.spec.tasks.some(x => x.template === "daily")
+                ? l("Hive 资源配置可能不同，未估算并发容量。", "Capacity was not estimated because Hive resources may differ.")
+                : l("暂时无法估算并发容量。可在设置中重新检查作业客户端。", "Capacity estimate unavailable. Recheck the job client in Settings.")}
+            </div>}
+            {item.rounds[0].tasks.map(task =>
+              <div key={task.template}>{task.file} · SHA-256 <code>{task.sha}</code></div>)}
+            <div>
+              {l("每个作业使用独立的输出目录。", "Each job uses a separate output directory.")}
+              {item.spec.tasks.some(task => task.template === "daily") && l("Hive 可能启动多个 YARN 应用。", " Hive may launch multiple YARN applications.")}
+            </div>
+          </>}
         </details>
       </div>
       {ready ? (
         <div>
           <h3>
-            {l("每组按以下顺序执行两轮", "Each pair runs twice in this order")}
+            {l("作业顺序", "Job order")}
           </h3>
           {item.rounds[0].tasks.map((task, i) => (
             <div className="exp-review" key={task.template}>
@@ -837,37 +852,21 @@ function Report({
               </b>
               <span>
                 {templates[task.template].engine} · {task.file}{" "}
-                · {task.rows} {l("行", "rows")}
+                · {task.rows.toLocaleString()} {l("行", "rows")}
               </span>
             </div>
           ))}
           <p>
-            {l("串行上限 1，并发上限 ", "Serial limit 1, parallel limit ")}
-            {item.spec.limit} · {l("关键作业 ", "Critical job ")}
+            {l(`每组先串行，再并发（最多 ${item.spec.limit} 个作业）`, `Each pair runs serially, then concurrently (up to ${item.spec.limit} jobs)`)} · {l("关键作业 ", "Critical job ")}
             {label(item.spec.critical)}
-            {sameClient && (
-              <>
-                <br />
-                {l(
-                  "确认后会向集群提交作业，每次使用独立的输出目录。",
-                  "Confirmation submits jobs to the cluster, each with a separate output directory.",
-                )}
-                {item.spec.tasks.some((task) => task.template === "daily") &&
-                  l(
-                    "Hive 可能启动多个 YARN 应用。",
-                    " Hive may launch multiple YARN applications.",
-                  )}
-              </>
-            )}
           </p>
-          <p>{l("每轮开始前自动等待集群空闲并连续检查资源。共享集群持续繁忙时会停止，不会中断其他作业。", "Each round waits for stable idle resources. A busy cluster times out without interrupting other jobs.")}</p>
-          {sameClient && <Preflight item={item} />}
+          {sameClient && <p>{l("确认后，每轮将在集群空闲时开始。等待超时会停止实验。","After confirmation, each round waits for an idle cluster. A timeout stops the experiment.")}</p>}
+          {sameClient && <Preflight item={item} value={capacity} />}
           <Allowance spec={item.spec} />
           {binding && (!sameClient || blocked) && (
             <p role="alert">
-              {problem(
-                Error(!sameClient ? "SOURCE_CHANGED" : "EXPERIMENT_ACTIVE"),
-              )}
+              {!sameClient ? problem(Error("SOURCE_CHANGED")) :
+                l("已有实验运行中，结束后可启动下一组。","Wait for the active experiment to finish.")}
             </p>
           )}
         </div>
@@ -938,7 +937,7 @@ function Report({
           <LoadTable item={item} />
         </>
       )}
-      <Evidence item={item} />
+      {!ready && <Evidence item={item} />}
       <div className="footer">
         {binding &&
           binding.cluster === item.cluster &&

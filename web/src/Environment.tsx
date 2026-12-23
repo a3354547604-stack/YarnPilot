@@ -56,9 +56,9 @@ const resources = (s: Sample) =>
    (s.load.allocatedMB ?? "—") + " MB", (s.load.vcores ?? "—") + " vCore",
    (s.load.activeNodes ?? "—") + l(" 个节点", " nodes")].join(" · ");
 
-export function EnvironmentStatus({ environment, started, ended, comparable, optimization = false }: {
+export function EnvironmentStatus({ environment, started, ended, comparable, optimization = false, children }: {
   environment?: Environment; started: string | null; ended: string | null;
-  comparable?: boolean; optimization?: boolean;
+  comparable?: boolean; optimization?: boolean; children?: React.ReactNode;
 }) {
   const rows = environment?.rounds;
   const s = rows?.at(-1);
@@ -73,12 +73,11 @@ export function EnvironmentStatus({ environment, started, ended, comparable, opt
     : comparable === true ? l("各轮起点与运行检查通过", "Start and runtime checks passed")
     : optimization && !reason ? l("环境检查记录", "Environment checks")
     : l("逐轮环境记录", "Round observations");
-  return <section className="env-status">
-    <div className="row" role="status">
+  return <section className={waiting ? "env-status" : "env-status env-compact"}>
+    {waiting && <div className="row" role="status">
       <strong>{title}</strong>
-      <small>{waiting ? `${s.streak} / ${s.policy.samples} · ${seconds(waitMs(s, ended))}` :
-        l("独立集群", "Dedicated cluster")}</small>
-    </div>
+      <small>{s.streak} / {s.policy.samples} · {seconds(waitMs(s, ended))}</small>
+    </div>}
     {waiting && <>
       <progress value={s.streak} max={s.policy.samples} aria-label={l("连续稳定采样", "Consecutive stable samples")} />
       <div>{resources(s.current)}</div>
@@ -87,10 +86,13 @@ export function EnvironmentStatus({ environment, started, ended, comparable, opt
     </>}
     {!waiting && reason && reason !== "BUSY" && <p>{envReason(reason) || l("环境证据不足", "Insufficient environment evidence")}</p>}
     <details>
-      <summary>{l("逐轮环境检查", "Checks by round")} · {l("累计等待 ", "Wait ")}
+      <summary>{l("运行环境详情", "Run environment details")}</summary>
+      {!waiting && <strong>{title}</strong>}
+      {children}
+      <div>{l("累计等待 ", "Wait ")}
         {seconds(rows.reduce((n,x)=>n+waitMs(x, ended),0))}
         {ended && " · " + (environment.requested ? l("含准备总计 ", "Including preparation ") : l("批次用时 ", "Batch wall time ")) + seconds(Date.parse(ended)-Date.parse(environment.requested ?? started))}
-      </summary>
+      </div>
       <small>{l("总时间包含环境等待，各轮计时从首次提交开始。后台清理单独计时。", "Batch time includes waiting. Each round starts at submission. Cleanup is separate.")}</small>
       {rows.map(x=><div key={x.index} className="env-round">
         <b>{optimization ? l("第 ", "Round ") + (x.index+1) + l(" 轮", "") :
@@ -99,7 +101,8 @@ export function EnvironmentStatus({ environment, started, ended, comparable, opt
         <div>{l("首个读数", "First reading")} · {resources(x.first)}</div>
         {x.current.load.at !== x.first.load.at && <div>{x.admitted ? l("提交前", "Before dispatch") : l("最新读数", "Latest reading")} · {resources(x.current)}</div>}
         <div>{l("队列已用", "Queue used")} {x.current.queueMB ?? "—"} MB · {x.current.queueCores ?? "—"} vCore
-          {" · "}{l("运行中检查 ", "Runtime checks ")}{x.checks}</div>
+          {" · "}{l("运行中检查 ", "Runtime checks ")}{x.checks}
+          {x.current.base?.amLimitMB != null && <> · {l("队列 AM 内存上限 ","Queue AM limit ")}{x.current.base.amLimitMB} MB</>}</div>
         <small>{l("等到空闲 ", "Until idle ")}{seconds(x.releaseMs)} · {l("确认稳定 ", "Stability check ")}
           {seconds(!x.admitted || x.releaseMs == null ? null : waitMs(x, ended)-x.releaseMs)}</small>
         <div>{x.window.map(m=>new Date(m.load.at).toLocaleTimeString()).join(" → ")}</div>

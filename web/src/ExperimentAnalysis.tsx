@@ -1,4 +1,4 @@
-import { Facts } from "./ExperimentChecks";
+import { CheckDetails, Facts } from "./ExperimentChecks";
 import { OverlapNote } from "./Experiments";
 import { EnvironmentStatus, envReason } from "./Environment";
 import { ChoiceTrack } from "./ChoiceTrack";
@@ -16,7 +16,7 @@ import { templates, type Template } from "./templates";
 import { t } from "./locale";
 import { api, problem, say as l } from "./work";
 import { stateLabel } from "./LiveJobs";
-import { roundId, LoadTable, loadStatus } from "./ExperimentGroups";
+import { roundId, LoadTable } from "./ExperimentGroups";
 import { reason } from "./ResourceTrace";
 import "./analysis.css";
 import { shortId } from "./reportExport";
@@ -210,7 +210,7 @@ function Overview({
             {l("加速比", "Speedup")} {ratio.toFixed(3)}×
           </span>
           <span>
-            {l("耗时降幅", "Time reduction")} {(rate * 100).toFixed(2)}%
+            {rate < 0 ? l("耗时增加", "Time added") : l("耗时减少", "Time saved")} {(Math.abs(rate) * 100).toFixed(2)}%
           </span>
         </div>
         {rows.map((k, i) => (
@@ -582,7 +582,6 @@ export function ExperimentAnalysis({
     <div className="analysis">
       <div className="an-row an-title">
         <h2>{item.spec.name}</h2>
-        <small>{shortId(item.id)}</small>
         <div className={comparable ? "an-source" : "an-source exp-late"}>
           {comparable ? <ShieldCheck size={16} /> : <CircleAlert size={16} />}
           {l("真实历史", "Recorded runs")} · {l("已核对", "Verified")}{" "}
@@ -591,12 +590,11 @@ export function ExperimentAnalysis({
       </div>
       <ReportTools item={item} data={data} history={history}>
         <small>
-          {l("队列", "Queue")} {item.spec.queue} · A ×1 / B ×{item.spec.limit} ·{" "}
+          {l("队列", "Queue")} {item.spec.queue} ·{" "}
           {repeats}
-          {l(" 组", repeats === 1 ? " pair" : " pairs")} · {loadStatus(item)}
+          {l(" 组", repeats === 1 ? " pair" : " pairs")}
         </small>
       </ReportTools>
-      <EnvironmentStatus {...item} comparable={comparable} />
       <Facts item={item} data={data} />
       <OverlapNote item={item} />
       {comparable && repeats > 1 && (
@@ -656,6 +654,10 @@ export function ExperimentAnalysis({
           </small>
         </section>
       )}
+      <EnvironmentStatus {...item} comparable={comparable}>
+        <div>{l("实验编号","Experiment ID")} · {shortId(item.id)}</div>
+        <CheckDetails item={item} data={data} />
+      </EnvironmentStatus>
       <Resources rounds={rounds} item={item} canReadArchive={canReadArchive} />
       <EvidenceList data={data} group={comparable ? group : -1} />
       <button className="soft" onClick={replay}>

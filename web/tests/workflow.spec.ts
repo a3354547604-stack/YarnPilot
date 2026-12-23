@@ -620,6 +620,11 @@ test("HDFS 加载慢或失败仍能填参数，重试不改用户选择，核对
     });
   await expect(page.locator(".studio-list button:disabled")).toHaveCount(5);
   release();
+  const reviewDetails = page.locator(".review details");
+  await expect(reviewDetails.locator("summary")).toBeVisible();
+  expect(await page.locator(".review").innerText()).not.toContain("SHA-256");
+  await reviewDetails.locator("summary").click();
+  expect(await reviewDetails.innerText()).toContain("SHA-256");
   await button(page, "确认提交到 YARN").click();
   await expect(button(page, "正在提交…")).toBeDisabled();
   await expect.poll(() => writes).toEqual(["reviews", "review"]);
@@ -842,13 +847,15 @@ test("按来源查找运行，批量作业只能跳回对应任务管理", async
   await expect(source).toHaveAttribute("value", "MANUAL");
   await expect(page.locator(".run-list button")).toHaveCount(1);
   await expect(page.locator(".run-list")).toContainText("counts.txt");
+  await expect(page.locator(".run-list")).not.toContainText("11111111");
+  await page.getByLabel("搜索运行记录").fill("11111111");
   await expect(page.locator(".run-list")).toContainText("11111111");
   await expect(page.locator(".studio-count")).toHaveText("1 / 3");
   await page.addScriptTag({
     content:
       'Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async value=>{document.body.dataset.lastCopy=value}}})',
   });
-  await page.getByText(/运行快照 ·/).click();
+  await page.getByText("运行快照", { exact: true }).click();
   const copy = button(page, "复制运行 ID");
   await copy.click();
   await expect(copy).toContainText("已复制");

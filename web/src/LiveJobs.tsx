@@ -428,24 +428,29 @@ export function LiveSetup({
                 [t("Job name"), review.draft.name],
                 [t("Templates"), t(item.label)],
                 [l("执行端", "Client"), locationName(review.binding)],
-                [l("集群 ID", "Cluster ID"), review.binding.cluster],
                 [t("Queue"), review.draft.queue],
                 [l("输入文件", "Input file"), format(review.data)],
-                [
-                  l("输入路径", "Input path"),
-                  review.binding.target.root +
-                    "/" +
-                    (review.data.meta?.path ??
-                      "inputs/" + review.data.id + "/data"),
-                ],
-                ["SHA-256", review.data.sha],
-                [l("输出目录", "Output"), review.output],
                 [
                   countLabel(draft.template) +
                     l(" / 跳过行数", " / rejected rows"),
                   review.expected.units + " / " + review.expected.invalid,
                 ],
               ])}
+              <details>
+                <summary>{l("文件路径与校验信息", "Paths and verification")}</summary>
+                {fields([
+                  [l("集群 ID", "Cluster ID"), review.binding.cluster],
+                  [
+                    l("输入路径", "Input path"),
+                    review.binding.target.root +
+                      "/" +
+                      (review.data.meta?.path ??
+                        "inputs/" + review.data.id + "/data"),
+                  ],
+                  ["SHA-256", review.data.sha],
+                  [l("输出目录", "Output"), review.output],
+                ])}
+              </details>
               <div className="footer">
                 <button
                   className="more"
@@ -797,6 +802,7 @@ export function LiveRuns({
   const failuresOnly = stateFilter === "failed";
   const [retry, refresh] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  const search = query.trim().toLowerCase();
   const matches =
     runs?.filter(
       (r) =>
@@ -818,7 +824,7 @@ export function LiveRuns({
         ]
           .join(" ")
           .toLowerCase()
-          .includes(query.trim().toLowerCase()),
+          .includes(search),
     ) ?? [];
   const failureCount = matches.filter((r) => r.state === "FAILED").length;
   const activeCount = matches.filter((r) => !r.ended).length;
@@ -1030,8 +1036,9 @@ export function LiveRuns({
                   </small>
                 )}
                 <small>
-                  {stateLabel(r.state)} · {time(r.submitted).slice(5)} ·{" "}
-                  <code>{r.plan.id.slice(0, 8)}</code>
+                  {stateLabel(r.state)} · {time(r.submitted).slice(5)}
+                  {search.length >= 4 && r.plan.id.toLowerCase().includes(search) &&
+                    <> · <code>{r.plan.id.slice(0, 8)}</code></>}
                 </small>
               </span>
               <ChevronRight size={15} />
@@ -1436,7 +1443,7 @@ function RunDetails({
       <RunDiagnosis run={run} />
       <details>
         <summary>
-          {l("运行快照", "Run snapshot")} · {plan.id.slice(0, 8)}
+          {l("运行快照", "Run snapshot")}
         </summary>
         <div className="run-identifier">
           <code>{plan.id}</code>

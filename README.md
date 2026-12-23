@@ -6,7 +6,7 @@
 
 [下载稳定版](https://github.com/a3354547604-stack/YarnPilot/releases/tag/v0.5.0) · [使用指南](server/QUICKSTART.md) · [Docker 部署](deploy/README.md) · [更新日志](CHANGELOG.md) · [路线图](ROADMAP.md)
 
-> **开发分支 · v0.5.1 预览**　alpha.15 在开始实验前估算 AM 内存可容纳的应用数，运行时显示排队状态。到「作业中心 → 性能实验 → 性能分析」核对输入、输出、应用峰值和调度限制。旧文件原位保留。试用当前代码请从源码构建。下方的预编译包均为 [v0.5.0 稳定版](https://github.com/a3354547604-stack/YarnPilot/tree/main)。[查看本轮验收](plans/v0.5.1/ACCEPTANCE.md)
+> **开发分支 · v0.5.1 预览**　alpha.15 在后台检查并发条件，预计作业会排队时才提醒。到「作业中心 → 性能实验 → 性能分析」核对输入、输出、应用峰值和调度限制。旧文件原位保留。试用当前代码请从源码构建。下方的预编译包均为 [v0.5.0 稳定版](https://github.com/a3354547604-stack/YarnPilot/tree/main)。[查看本轮验收](plans/v0.5.1/ACCEPTANCE.md)
 
 ## 并发翻倍，能快多少？
 

@@ -95,11 +95,11 @@ export function Allowance({ spec, item }: { spec: Spec; item?: Experiment }) {
           {l("计划 ", "Planned ")}
           {total} {l("个作业", "jobs")}
         </span>
-        <span>
+        {(item || cap !== total) && <span>
           {item ? l("已提交 ", "Budget used ") : l("最多提交 ", "Job limit ")}
           {item ? item.used + " / " : ""}
           {cap}
-        </span>
+        </span>}
         {spec.deadlineSeconds !== null && (
           <span>
             {l("关键作业时限 ", "Deadline ")}

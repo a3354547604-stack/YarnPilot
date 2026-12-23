@@ -664,8 +664,32 @@ test("双轮实验先核对后提交，重复刷新不重启，停止后无加�
     await controls.locator("input").first().fill("6");
     await controls.locator("input").last().fill("35");
     await expect(page.locator(".exp-budget")).toContainText("预算不足");
+    let slots: number | null = 4;
+    await page.route("**/experiments/*/capacity", route => route.fulfill({ json: {
+      queueMB: slots === null ? null : slots*512, requestMB: 512, slots,
+      inputs: [{template:"keywords",rows:8,skipped:0,units:24,cents:0}],
+    }}));
     await button("保存并核对").click();
     await expect(button("确认启动 · 6 个作业")).toBeEnabled();
+    const capacity = page.locator(".exp-capacity");
+    const inputsSummary = capacity.locator(".exp-input-check summary");
+    await expect(inputsSummary).toBeVisible();
+    expect((await capacity.innerText()).trim()).toEqual("输入核对");
+    await expect(page.locator(".experiment-context code:visible")).toHaveCount(0);
+    await inputsSummary.click();
+    expect(await capacity.innerText()).toContain("词数 24");
+    slots = null;
+    await page.reload();
+    await expect(inputsSummary).toBeVisible();
+    expect((await capacity.innerText()).trim()).toEqual("输入核对");
+    await page.locator(".experiment-context summary").click();
+    expect(await page.locator(".experiment-context").innerText()).toContain("未估算并发容量");
+    slots = 1;
+    await page.reload();
+    await expect(capacity).toContainText("部分作业可能需要排队");
+    expect(await capacity.innerText()).not.toMatch(/AM|512 MB/);
+    await capacity.getByText("查看原因").click();
+    expect(await capacity.innerText()).toContain("512 MB");
     await expect(page.locator(".exp-budget")).toContainText("计划 18 个作业");
     expect(writes).toEqual(["plans"]);
     await page.reload();
