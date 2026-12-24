@@ -2,13 +2,13 @@
 
 **Hadoop YARN 作业管理与性能分析工作台**
 
-在浏览器里查看集群状态，向 HDFS 上传输入文件，提交 MapReduce 或 Hive 作业。YarnPilot 会记录每次运行的输入、耗时和输出，帮你判断作业慢在排队还是计算，以及增加并发能否让关键任务提前完成。
+在浏览器里查看集群状态，向 HDFS 上传输入文件，提交 MapReduce 或 Hive 作业。YarnPilot 会记录每次运行的输入、耗时和输出，帮你判断作业慢在排队还是计算，以及增加并发能否缩短整批作业的完成时间。
 
-[下载稳定版](https://github.com/a3354547604-stack/YarnPilot/releases/tag/v0.5.1) · [使用指南](server/QUICKSTART.md) · [Docker 部署](deploy/README.md) · [更新日志](CHANGELOG.md) · [路线图](ROADMAP.md)
+[下载稳定版](https://github.com/a3354547604-stack/YarnPilot/releases/tag/v0.5.1) · [文档导航](docs/README.md) · [使用指南](server/QUICKSTART.md) · [Docker 部署](deploy/README.md) · [更新日志](CHANGELOG.md) · [路线图](ROADMAP.md)
 
 > **v0.5.1**　作业提交前核对输入和队列，运行时查看排队原因，结束后对照串行与并发的整批耗时。在「作业中心 → 性能实验 → 性能分析」可查看不同作业的 YARN 应用在启动后是否有重叠。旧文件原位保留。[查看验收记录](plans/v0.5.1/ACCEPTANCE.md)
 
-## 并发翻倍，能快多少？
+## 并发上限翻倍，能快多少？
 
 假设一批作业里有一份报表必须按时交付。你关心的可能是这份报表什么时候能拿到，也可能是最后一个作业什么时候结束。这两个指标会给出不同的答案。
 
@@ -16,7 +16,9 @@
 
 在这次复测里，**关键作业提前了 18.407 秒，整批只提前了 0.361 秒**。如果只看整批耗时，就容易错过关键作业的变化。
 
-这组数据来自 [v0.5.0 的两轮独立复测](plans/v0.5/ACCEPTANCE.md)，环境为 WSL 2 Docker 上的 Hadoop 3.3.6，一主两工作节点。结果仅代表当时的输入和集群负载。
+在当前版本，打开「性能分析 → 逐项比较 → 轮内总耗时」即可查看每项作业从本轮开始到完成用了多久。自动优化按整批用时评估。
+
+图中的数据来自 [v0.5.0 的两轮独立复测](plans/v0.5/ACCEPTANCE.md)，环境为 WSL 2 Docker 上的 Hadoop 3.3.6，一主两工作节点。结果仅代表当时的输入和集群负载。
 
 ## 在工作台里能做什么
 
@@ -31,6 +33,17 @@
 
 ## 快速开始
 
+### 直接使用稳定版
+
+选择一种安装方式。两个包都需要接入已有 Hadoop 集群。下载后对照 [SHA256SUMS.txt](https://github.com/a3354547604-stack/YarnPilot/releases/download/v0.5.1/SHA256SUMS.txt) 核对文件。升级前请先[停服并备份](server/QUICKSTART.md#退出与回退)。
+
+| 运行方式 | 下载 | 如何启动 |
+| --- | --- | --- |
+| Docker 离线镜像 · Linux amd64 | [Docker ZIP](https://github.com/a3354547604-stack/YarnPilot/releases/download/v0.5.1/YarnPilot-0.5.1-docker-linux-amd64.zip) | 准备 Docker 和 Compose。Windows 启动 Docker Desktop 后双击 `start.cmd`，Linux 或 WSL 在解压目录运行 `sh start.sh`。 |
+| 本机 Java 21 | [原生 ZIP](https://github.com/a3354547604-stack/YarnPilot/releases/download/v0.5.1/YarnPilot-0.5.1.zip) | Windows 双击 `start-yarnpilot.cmd`，或在解压目录运行 `java -jar server/target/yarnpilot.jar`。 |
+
+启动后打开 [本机工作台](http://127.0.0.1:8080/)。默认地址只允许本机访问。工作台采用单用户免登录模式，请勿直接暴露到公网。
+
 ### 从源码运行 v0.5.1
 
 准备好 Git、Docker 和 Compose。首次构建需要联网。工作台不包含 Hadoop 集群，可接入已有环境或[搭建本地测试集群](lab/README.md)。
@@ -43,17 +56,6 @@ docker compose up -d --build --wait
 
 已有 v0.5.1 源码时，在仓库根目录运行最后一行即可。
 
-### 直接使用稳定版
-
-想试用正式发布的功能，可选以下两种安装方式。安装后请按 [稳定版指南](https://github.com/a3354547604-stack/YarnPilot/blob/v0.5.1/server/QUICKSTART.md) 操作。
-
-| 运行方式 | 下载 | 如何启动 |
-| --- | --- | --- |
-| Docker 离线镜像 · Linux amd64 | [Docker ZIP](https://github.com/a3354547604-stack/YarnPilot/releases/download/v0.5.1/YarnPilot-0.5.1-docker-linux-amd64.zip) | 准备 Docker 和 Compose。Windows 启动 Docker Desktop 后双击 `start.cmd`，Linux 或 WSL 在解压目录运行 `sh start.sh`。 |
-| 本机 Java 21 | [原生 ZIP](https://github.com/a3354547604-stack/YarnPilot/releases/download/v0.5.1/YarnPilot-0.5.1.zip) | Windows 双击 `start-yarnpilot.cmd`，或在解压目录运行 `java -jar server/target/yarnpilot.jar`。 |
-
-启动后打开 [本机工作台](http://127.0.0.1:8080/)。默认地址只允许本机访问。工作台采用单用户免登录模式，请勿直接暴露到公网。
-
 ### 接入你的集群
 
 1. **查看监控。** 在「设置」保存 ResourceManager 的 Web 根地址，例如 `http://rm.example.org:8088`。换成工作台能访问的实际地址。只查看监控无需 SSH。
@@ -64,20 +66,22 @@ docker compose up -d --build --wait
 
 ## 跑通第一个作业
 
-将下面两行保存为 UTF-8 文本文件 `words.txt`。
+第一次操作可按[词频作业指南](server/QUICKSTART.md#第一次提交词频作业)逐步核对。将下面两行保存为 UTF-8 文本文件 `words.txt`。
 
 ```text
 blue blue
 green
 ```
 
-1. 打开「数据管理」。已有文件时先点「添加输入文件」。选择「词频文本」，上传 `words.txt` 到 HDFS。这一步只写入文件。
-2. 在「通用词频统计」旁点「用此文件配置作业」。填写作业名称和队列，点「核对作业」检查输入版本和执行端。点击「确认提交到 YARN」后才会使用集群计算资源。
+1. 在「数据管理」打开 `inputs`，点「上传文件」。选择「词频文本」和 `words.txt`，点「上传至 HDFS」。这一步只写入文件。
+2. 选中文件，点「用于作业」，使用「通用词频统计」。填写作业名称，选择队列，点「核对作业」检查输入文件和执行端。点击「确认提交到 YARN」后才会使用集群计算资源。
 3. 打开「作业中心 → 运行记录」。成功后应看到 `blue = 2` 和 `green = 1`。如果运行失败，先查看关联应用、日志和本地诊断。
 
 想进一步验证并发效果，可以再准备一份搜索记录，在「性能实验」里同时选择词频统计和电商搜索热词。选 1 组会实际运行 **4 次作业**，串行和并发各跑两项。核验通过后再尝试自动优化。[完整实验步骤](server/QUICKSTART.md#串行与并发实验)
 
 ## 开发与维护
+
+[文档导航](docs/README.md)按使用场景组织说明。[版本档案](plans/README.md)汇总各版本的计划、任务和验证结果。
 
 从源码构建的容器和离线包默认使用不同的 Docker 数据卷。需要同时运行时，请错开宿主机端口。升级前停服并备份完整数据目录，回退时使用对应版本的备份。
 
