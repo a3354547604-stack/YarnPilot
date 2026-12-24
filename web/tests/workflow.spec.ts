@@ -11,8 +11,13 @@ const file = {
 };
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
-async function setup(page: Page) {
+async function setup(page: Page, reportQueues = true) {
   await serveMonitor(page, resolve("dist/index.html"), origin);
+  if (!reportQueues) await page.route("**/clusters/test/overview", route => {
+    const sample = reading();
+    sample.summary.queues = [];
+    return route.fulfill({ json: sample });
+  });
   const files: {
     id: string;
     kind: string;
@@ -187,7 +192,7 @@ test("拖入、换名和取消只作用于本地，非法文本不发送，确�
 });
 
 test("上传只写一次，保留各模板的作业名称、队列和指定版本", async ({ page }) => {
-  const { files, writes } = await setup(page);
+  const { files, writes } = await setup(page, false);
   await page.goto(origin + "#jobs");
   await page.getByLabel("作业名称").fill("我的统计");
   await page.getByLabel("队列", { exact: true }).fill("root.alpha");
@@ -246,6 +251,9 @@ test("实验在原位补输入，切页后恢复顺序、预算与绑定版本�
   await button(page, "新建实验").click();
   const save = button(page, "保存并核对");
   await expect(save).toBeDisabled();
+  await expect(page.getByLabel("实验名称")).toHaveValue("");
+  await expect(page.locator(".plan-advanced input").first()).not.toBeVisible();
+  await chooseOption(page.getByRole("combobox", { name: "YARN 队列" }), "analytics");
   await page.getByLabel("实验名称").fill("对照一");
   await page.getByRole("checkbox", { name: "访问日志分析" }).uncheck();
   await expect(page.locator(".exp-line")).toHaveCount(1);
@@ -253,6 +261,7 @@ test("实验在原位补输入，切页后恢复顺序、预算与绑定版本�
   await page.getByRole("checkbox", { name: "通用词频统计" }).check();
   await button(page, "上移 通用词频统计").click();
   await chooseOption(page.locator(".exp-limits .glass-select"), "2");
+  await page.locator(".plan-advanced summary").click();
   await page.locator(".exp-limits input").first().fill("6");
   await button(page, "添加输入 · 通用词频统计").click();
   await page.locator(".add-input input[type=file]").setInputFiles(file);
@@ -269,8 +278,9 @@ test("实验在原位补输入，切页后恢复顺序、预算与绑定版本�
     "value",
     "id0",
   );
+  await expect(page.getByRole("combobox", { name: "YARN 队列" })).toHaveText("analytics");
   await expect(page.locator(".exp-limits input").first()).toHaveValue("6");
-  await expect(page.locator(".exp-budget")).toContainText("预算不足");
+  await expect(page.locator(".exp-budget")).toContainText("提交上限低于计划次数");
   await expect(save).toBeEnabled();
   await button(page, "运行记录").click();
   files[1] = { ...files[1], id: "replacement" };
@@ -292,12 +302,16 @@ test("实验在原位补输入，切页后恢复顺序、预算与绑定版本�
       .toBe(width);
   }
   await button(page, "放弃草稿").click();
+  await expect(page.getByRole("dialog", {name:"放弃这份实验草稿？"})).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await button(page, "放弃草稿").click();
   await button(page, "继续编辑").click();
   await expect(page.getByLabel("实验名称")).toHaveValue("对照一");
   await button(page, "放弃草稿").click();
   await button(page, "确认放弃").click();
   await button(page, "新建实验").click();
-  await expect(page.getByLabel("实验名称")).not.toHaveValue("对照一");
+  await expect(page.getByLabel("实验名称")).toHaveValue("");
   expect(writes).toEqual(["upload", "generate-as"]);
 });
 
@@ -356,7 +370,7 @@ test("直接浏览工作区子目录，读取失败显示重试，空目录可�
     return route.fulfill({ json: [] });
   });
   await page.goto(origin + "#data");
-  await button(page, "作业输出").click();
+  await button(page, "打开目录 outputs").click();
   await page.locator(".input-list button").click();
   await expect(page.getByRole("alert")).toContainText("SOURCE_CHANGED");
   await expect(page.getByText("目录为空")).not.toBeVisible();
@@ -454,9 +468,11 @@ test("文件页只显示两类文件，早期结果从作业输出进入", async
   await page.route("**/work/data/browse", r=>r.fulfill({json:[{name:"runs",folder:true}]}));
   await page.route("**/work/files?*",r=>r.fulfill({json:[]}));
   await page.goto(origin+"#data");
-  await expect(page.locator(".fh-switch button")).toHaveText(["输入文件","作业输出"]);
+  await expect(page.locator(".fh-switch button")).toHaveCount(0);
+  await expect(page.locator(".fh-tree")).toContainText("输入文件");
+  await expect(page.locator(".fh-tree")).toContainText("作业输出");
   await expect(page.locator(".earlier-files")).toHaveCount(0);
-  await button(page,"作业输出").click();
+  await button(page,"打开目录 outputs").click();
   await button(page,"查看早期作业的输出").click();
   await expect(page.locator(".fh-crumb")).toContainText("runs");
   await button(page,"返回当前目录").click();
@@ -600,7 +616,7 @@ test("双模板从文件选择配置入口，窄屏不溢出且不直接提交",
 test("HDFS 加载慢或失败仍能填参数，重试不改用户选择，核对与提交分别防重", async ({
   page,
 }) => {
-  const { writes, files } = await setup(page);
+  const { writes, files } = await setup(page, false);
   const logs = { ...input, kind: "logs", id: "logs", name: "requests.txt" };
   files.push(input, logs);
   let failFirst = true;
@@ -1142,8 +1158,8 @@ test("从历史作业复用参数前确认覆盖，取消保留原草稿，替�
   await button(page, "沿用参数新建作业").click();
   await button(page, "替换草稿").click();
   await expect(field).toHaveValue("旧参数");
-  await expect(page.getByLabel("队列", { exact: true })).toHaveValue(
-    "root.old",
+  await expect(page.getByLabel("队列", { exact: true })).toHaveAttribute(
+    "value", "root.old",
   );
   await expect(button(page, "核对作业")).toBeEnabled();
   expect(writes).toEqual([]);
@@ -1217,4 +1233,56 @@ test("目录只取本页，筛选无结果时仍可翻页，游标失效从头�
   await expect(page.getByRole("alert")).toContainText("目录已变化");
   await button(page, "重试").click();
   await expect(button(page, "上一页")).toBeDisabled();
+});
+
+test("队列从调度器读取，不把应用的历史队列或不存在的 default 当作可选队列", async ({ page }) => {
+  await setup(page);
+  await page.route("**/clusters/test/overview", route => {
+    const sample = reading();
+    sample.summary.queues = sample.summary.queues.filter(q => q.name !== "default");
+    return route.fulfill({json: sample});
+  });
+  await page.goto(origin + "#jobs");
+  const queue = page.getByRole("combobox", {name: "队列", exact: true});
+  await expect(queue).toHaveText("请选择队列");
+  await queue.click();
+  await expect(page.getByRole("option")).toHaveText(["production", "analytics"]);
+  await page.getByRole("option", {name: "production"}).click();
+  await expect(queue).toHaveText("production");
+});
+
+test("窄屏从目录按钮切换工作目录，输入列表直接显示行数", async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  const {files} = await setup(page);
+  files.push({...input, rows:40000});
+  await page.goto(origin + "#data");
+  await expect(page.locator(".input-list")).toContainText(/40,?000 行/);
+  await expect(page.locator(".fh-tree")).toHaveCount(0);
+  await button(page, "目录树").click();
+  await button(page, "打开目录 outputs").click();
+  await expect(page.locator(".fh-crumb")).toContainText("outputs");
+  await expect(page.locator(".fh-tree")).toHaveCount(0);
+  await expect(page.locator(".fh-switch")).toHaveCount(0);
+});
+
+test("切换目录等待响应时不沿用上一目录的文件数和占用", async ({page}) => {
+  const {files} = await setup(page);
+  files.push(input);
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => {finish = resolve;});
+  await page.route("**/work/files?path=outputs&*", async route => {
+    await pending;
+    await route.fulfill({json: []});
+  });
+  await page.goto(origin + "#data");
+  const count = page.locator(".fh-crumb small");
+  await expect(count).toContainText("1 项");
+  await button(page,"打开目录 outputs").click();
+  try {
+    await expect(page.locator(".fh-wait")).toBeVisible();
+    await expect(count).toHaveCount(0);
+  } finally {
+    finish();
+  }
+  await expect(count).toHaveText("0 项");
 });

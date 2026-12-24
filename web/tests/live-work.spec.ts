@@ -172,7 +172,8 @@ test("真实大目录按页读取、排序和返回", async ({ page }) => {
   await page.goto(url.origin + "/#data");
   const button = (name: RegExp) => page.getByRole("button", {name});
   const files = page.locator(".input-list button b");
-  await button(/^(作业输出|Outputs)$/).click();
+  if (!await page.locator(".fh-tree").isVisible()) await button(/^(目录树|Folder tree)$/).click();
+  await button(/^(打开目录|Open folder) outputs$/).click();
   for (const name of ["jobs", "scale"]) {
     await page.locator(".input-list").getByText(name, { exact:true }).click();
   }

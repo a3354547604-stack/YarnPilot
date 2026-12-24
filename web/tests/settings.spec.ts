@@ -650,27 +650,40 @@ test("双轮实验先核对后提交，重复刷新不重启，停止后无加�
     });
     await page.goto(base + "/?source=live#experiments");
     await button("新建实验").click();
+    await expect(page.getByLabel("实验名称")).toHaveValue("");
+    await page.getByLabel("实验名称").fill("对照计划");
+    await expect(page.locator(".exp-line")).toHaveCount(2);
+    await expect(page.locator(".plan-total")).toContainText("计划提交 4 次");
+    await expect(page.locator(".plan-parallel")).toHaveCount(0);
+    await page.getByRole("checkbox", { name: "访问日志分析" }).check();
+    await page.getByRole("checkbox", { name: "每日订单汇总" }).check();
     await expect(page.locator(".exp-line")).toHaveCount(4);
+    await button("4 项").click();
+    await expect(page.locator(".plan-rounds")).toContainText("最多同时提交 4 项");
+    await button("重点关注 每日订单汇总").click();
     await page.getByRole("checkbox", { name: "访问日志分析" }).uncheck();
+    await expect(button("3 项")).toHaveAttribute("aria-pressed", "true");
     await button("上移 每日订单汇总").click();
     await expect(page.locator(".exp-line").nth(1)).toContainText(
       "每日订单汇总",
     );
+    await expect(page.locator(".plan-focus")).toContainText("每日订单汇总");
     const controls = page.locator(".exp-limits");
     await expect(controls.getByRole("combobox")).toHaveAttribute("value", "1");
     await expect(controls.locator("input").first()).toHaveValue("6");
     await chooseOption(controls.getByRole("combobox"), "3");
     await expect(controls.locator("input").first()).toHaveValue("18");
+    await controls.locator("summary").click();
     await controls.locator("input").first().fill("6");
     await controls.locator("input").last().fill("35");
-    await expect(page.locator(".exp-budget")).toContainText("预算不足");
+    await expect(page.locator(".exp-budget")).toContainText("提交上限低于计划次数");
     let slots: number | null = 4;
     await page.route("**/experiments/*/capacity", route => route.fulfill({ json: {
       queueMB: slots === null ? null : slots*512, requestMB: 512, slots,
       inputs: [{template:"keywords",rows:8,skipped:0,units:24,cents:0}],
     }}));
     await button("保存并核对").click();
-    await expect(button("确认启动 · 6 个作业")).toBeEnabled();
+    await expect(button("确认启动 · 最多 6 次提交")).toBeEnabled();
     const capacity = page.locator(".exp-capacity");
     const inputsSummary = capacity.locator(".exp-input-check summary");
     await expect(inputsSummary).toBeVisible();
@@ -690,10 +703,10 @@ test("双轮实验先核对后提交，重复刷新不重启，停止后无加�
     expect(await capacity.innerText()).not.toMatch(/AM|512 MB/);
     await capacity.getByText("查看原因").click();
     expect(await capacity.innerText()).toContain("512 MB");
-    await expect(page.locator(".exp-budget")).toContainText("计划 18 个作业");
+    await expect(page.locator(".exp-budget")).toContainText("计划 18 次提交");
     expect(writes).toEqual(["plans"]);
     await page.reload();
-    await button("确认启动 · 6 个作业").click();
+    await button("确认启动 · 最多 6 次提交").click();
     await expect(
       page.getByRole("progressbar", { name: "实验进度" }),
     ).toHaveAttribute("max", "18");
@@ -719,7 +732,9 @@ test("双轮实验先核对后提交，重复刷新不重启，停止后无加�
     await expect(page.locator(".experiments .badge")).toHaveText("已取消");
     await expect(page.locator(".exp-metrics strong").nth(2)).toHaveText("—");
     await button("按此方案新建").click();
+    await expect(page.getByLabel("实验名称")).toHaveValue("");
     await expect(page.locator(".exp-line")).toHaveCount(3);
+    await expect(button("重点关注 每日订单汇总")).toHaveAttribute("aria-pressed", "true");
     await expect(controls.getByRole("combobox")).toHaveAttribute("value", "3");
     await expect(controls.locator("input").first()).toHaveValue("6");
     await expect(controls.locator("input").last()).toHaveValue("35");

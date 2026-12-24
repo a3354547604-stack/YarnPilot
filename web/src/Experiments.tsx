@@ -1,3 +1,4 @@
+import { QueuePicker, initialQueue, validQueueName } from "./QueuePicker";
 import { EnvironmentStatus, envReason, type Environment } from "./Environment";
 import { Preflight, LiveJobs, FinishNotice, useCapacity } from "./ExperimentChecks";
 import { GlassSelect } from "./GlassSelect";
@@ -126,7 +127,7 @@ const duration = (ms: number | null) =>
 function source(template: Template, files: InputFile[]) {
   return files.filter((x) => (x.kind === templates[template].input || x.meta?.source === "registered") && !(x.size>2097152));
 }
-function preset(files: InputFile[], binding: Binding): Spec {
+function preset(files: InputFile[], binding: Binding, queues: string[]): Spec {
   const tasks = templateIds.map((template) => {
     const options = source(template, files);
     const file = options[0];
@@ -137,7 +138,7 @@ function preset(files: InputFile[], binding: Binding): Spec {
   );
   const chosen =
     available.length >= 2
-      ? available.slice(-4)
+      ? available.slice(0, 2)
       : [
           ...available,
           ...tasks.filter(
@@ -147,8 +148,8 @@ function preset(files: InputFile[], binding: Binding): Spec {
           ),
         ].slice(0, 2);
   return {
-    name: l("串并发对照实验", "Serial vs parallel"),
-    queue: "default",
+    name: "",
+    queue: initialQueue(queues),
     tasks: chosen,
     critical: chosen[chosen.length - 1].template,
     limit: chosen.length,
@@ -160,12 +161,14 @@ function preset(files: InputFile[], binding: Binding): Spec {
 export type ExperimentDraft = { spec: Spec; key: string };
 type Editor = ExperimentDraft & { files: InputFile[] };
 function PlanEditor({
+  queues,
   editor,
   change,
   save,
   busy,
   binding,
 }: {
+  queues: string[];
   editor: Editor;
   change: (draft: Editor) => void;
   save: () => void;
@@ -194,7 +197,7 @@ function PlanEditor({
     (x) => !source(x.template, files).some((f) => f.id === x.input),
   );
   const lacksHive = tasks.some((x) => missingHive(binding, x.template));
-  const invalidQueue = !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}$/.test(spec.queue);
+  const invalidQueue = !validQueueName(spec.queue);
   const incomplete =
     tasks.length < 2 ||
     !!missing.length ||
@@ -252,23 +255,23 @@ function PlanEditor({
                   {l("实验名称", "Experiment name")}
                   <input
                     value={spec.name}
+                    placeholder={l("输入实验名称", "Name this comparison")}
                     required
                     maxLength={40}
                     onChange={(e) => set({ name: e.target.value })}
                   />
                 </label>
-                <label>
-                  {l("YARN 队列", "YARN queue")}
-                  <input
-                    required
-                    value={spec.queue}
-                    maxLength={64}
-                    pattern="[a-zA-Z0-9_][a-zA-Z0-9_.\-]{0,63}"
-                    onChange={(e) => set({ queue: e.target.value })}
-                  />
-                </label>
+                <QueuePicker title={l("YARN 队列", "YARN queue")} names={queues}
+                  value={spec.queue} onChange={(queue) => set({ queue })} />
               </div>
-              <h3>{l("选择 2 至 4 项作业", "Choose 2–4 jobs")}</h3>
+              <div className="plan-choice-title">
+                <h3>{l("选择作业和输入文件", "Jobs and input files")}</h3>
+                <span role="status">
+                  {tasks.length === 4
+                    ? l("已选满 4 项，取消一项后可替换", "4 selected · remove one to replace it")
+                    : l("选择 2 至 4 项", "Choose 2–4")}
+                </span>
+              </div>
               <div className="exp-choices">
                 {templateIds.map((id) => {
                   const selected = tasks.some((x) => x.template === id);
@@ -291,25 +294,20 @@ function PlanEditor({
                   );
                 })}
               </div>
-              <div className="choice-count" role="status">
-                {l("已选 ", "Selected ")}
-                {tasks.length} / 4
-                {tasks.length === 4 &&
-                  l(" · 先取消一项即可替换", " · Deselect a job to replace it")}
-                {tasks.length === 1 &&
-                  l(
-                    " · 再选一项才能对比并发",
-                    " · Add a job to compare concurrency",
-                  )}
-              </div>
               <div className="exp-inputs">
                 {tasks.map(({ template, input }, i) => {
                   const options = source(template, files);
                   const present = options.some((x) => x.id === input);
                   return (
                     <div className="exp-line" key={template}>
-                      <span>
-                        {i + 1}　{label(template)}
+                      <span className="plan-task">
+                        <button type="button" aria-pressed={critical === template}
+                          aria-label={l("重点关注 ", "Track ") + label(template)}
+                          title={critical === template ? l("已重点关注", "Tracked job") : l("单独对比这项作业的完成时间", "Compare this job’s delivery time")}
+                          onClick={() => set({ critical: template })}>
+                          <Star size={16} fill={critical === template ? "currentColor" : "none"} />
+                        </button>
+                        {label(template)}
                       </span>
                       {options.length ? (
                         <GlassSelect
@@ -325,7 +323,7 @@ function PlanEditor({
                           )}
                           options={options.map((f) => ({
                             value: f.id,
-                            label: f.name+(f.version>0?l(" · 旧版 "," · legacy ")+f.version:"")+" · "+f.rows+" "+l("行","rows"),
+                            label: f.name+(f.version>0?l(" · 旧版 "," · legacy ")+f.version:"")+" · "+f.rows.toLocaleString()+" "+l("行","rows"),
                           }))}
                         />
                       ) : (
@@ -341,18 +339,20 @@ function PlanEditor({
                           type="button"
                           className={present ? "more" : "soft"}
                           aria-haspopup="dialog"
+                          title={l("添加输入文件", "Add input file")}
                           aria-label={
                             l("添加输入 · ", "Add input · ") + label(template)
                           }
                           onClick={() => add(template)}
                         >
                           <Plus size={15} />
-                          {l("添加输入", "Add input")}
+                          {!present && l("添加输入", "Add input")}
                         </button>
                         {[-1, 1].map((d) => (
                           <button
                             type="button"
                             key={d}
+                            title={d === 1 ? l("下移", "Move down") : l("上移", "Move up")}
                             disabled={i + d < 0 || i + d >= tasks.length}
                             aria-label={
                               (d === 1
@@ -373,43 +373,19 @@ function PlanEditor({
                   );
                 })}
               </div>
-              <div className="studio-controls">
-                <label>
-                  {l(
-                    "关键作业（单独对比完成时间）",
-                    "Critical job for delivery time",
-                  )}
-                  <GlassSelect
-                    value={critical}
-                    onChange={(critical) => set({ critical })}
-                    options={tasks.map((x) => ({
-                      value: x.template,
-                      label: label(x.template),
-                    }))}
-                  />
-                </label>
-                <label>
-                  {l("并发上限（作业数）", "Parallel job limit")}
-                  <GlassSelect
-                    value={limit}
-                    disabled={tasks.length < 2}
-                    onChange={(limit) => set({ limit })}
-                    placeholder={l("请再选一项作业", "Select one more job")}
-                    options={tasks
-                      .slice(1)
-                      .map((_, i) => ({ value: i + 2, label: String(i + 2) }))}
-                  />
-                </label>
+              <div className="plan-focus">
+                <Star size={15} fill="currentColor" />
+                <div>
+                  <b aria-live="polite">{l("重点关注 · ", "Tracking · ")}{label(critical)}</b>
+                  <p className="plan-hint">{l(
+                    "点星标选择一项，单独比较从本轮开始到它完成用了多久。星标不影响执行顺序。",
+                    "Star a job to compare time from round start to its completion. This does not affect job order.",
+                  )}</p>
+                </div>
               </div>
             </div>
             <aside className="plan-summary">
-              <h3>{l("执行计划", "Execution plan")}</h3>
-              <p>
-                {l(
-                  "每组先串行执行（A 轮），再并发执行（B 轮）。关键作业的时限从该轮首次提交起算。",
-                  "Each pair runs serially (A), then in parallel (B). The critical deadline starts at the first submission of each round.",
-                )}
-              </p>
+              <h3>{l("对比方式", "Comparison")}</h3>
               {tasks.length >= 2 && <Limits spec={spec} set={set} />}
               <div className="footer">
                 <small role="status">
@@ -421,19 +397,13 @@ function PlanEditor({
                           "Deselect Daily orders or use a client with Hive CLI.",
                         )
                       : invalidQueue
-                        ? problem(Error("BAD_QUEUE"))
+                        ? spec.queue ? problem(Error("BAD_QUEUE")) : l("请选择队列。", "Select a queue.")
                         : missing.length
                           ? l("待补充输入 · ", "Inputs needed · ") +
                             missing.map((x) => label(x.template)).join(" / ")
                           : !spec.name.trim()
-                            ? l("请填写实验名称。", "Enter an experiment name.")
-                            : binding.actor +
-                              " · " +
-                              binding.target.root +
-                              l(
-                                " · 保存时不会提交作业。",
-                                " · Saving does not submit jobs.",
-                              )}
+                            ? l("填好实验名称后即可核对。", "Name the experiment to review it.")
+                            : l("核对后再确认启动。", "Review before starting.")}
                 </small>
                 <button className="primary" disabled={incomplete || busy}>
                   {busy
@@ -857,7 +827,7 @@ function Report({
             </div>
           ))}
           <p>
-            {l(`每组先串行，再并发（最多 ${item.spec.limit} 个作业）`, `Each pair runs serially, then concurrently (up to ${item.spec.limit} jobs)`)} · {l("关键作业 ", "Critical job ")}
+            {l(`每组先串行，再并发（最多 ${item.spec.limit} 个作业）`, `Each pair runs serially, then concurrently (up to ${item.spec.limit} jobs)`)} · {l("★ 重点关注 ", "★ Tracking ")}
             {label(item.spec.critical)}
           </p>
           {sameClient && <p>{l("确认后，每轮将在集群空闲时开始。等待超时会停止实验。","After confirmation, each round waits for an idle cluster. A timeout stops the experiment.")}</p>}
@@ -953,8 +923,9 @@ function Report({
           >
             <Play size={15} />
             {l("确认启动 · ", "Start · ")}
+            {item.spec.budget < planned(item.spec) && l("最多 ", "Up to ")}
             {item.spec.budget}
-            {l(" 个作业", " jobs")}
+            {l(" 次提交", " submissions")}
           </button>
         )}
       </div>
@@ -965,6 +936,7 @@ const path = "/experiments";
 const query = () =>
   new URLSearchParams(location.search).get("experiment") ?? "";
 export function Experiments({
+  queues,
   binding,
   optimizationDrafts,
   observedCluster,
@@ -973,6 +945,7 @@ export function Experiments({
 }: {
   binding: Binding | null;
   observedCluster: string | null;
+  queues: string[];
   draft?: ExperimentDraft;
   optimizationDrafts: OptimizationDrafts;
   onDraft: (draft?: ExperimentDraft) => void;
@@ -991,7 +964,7 @@ export function Experiments({
   const [error, setError] = useState("");
   const [refreshError, setRefreshError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [discardKey, setDiscardKey] = useState("");
+  const discard = useRef<HTMLDialogElement>(null);
   const [readingInputs, setReadingInputs] = useState(false);
   const revision = useRef(0);
   const item = history?.find((x) => x.id === id);
@@ -1010,7 +983,6 @@ export function Experiments({
     tune = false,
   ) {
     setError("");
-    setDiscardKey("");
     onDraft(undefined);
     setId(value);
     setAnalysis(showAnalysis);
@@ -1088,7 +1060,7 @@ export function Experiments({
       setFiles(files);
       if (!resume)
         onDraft({
-          spec: spec ?? preset(files, binding),
+          spec: spec ? { ...spec, name: "" } : preset(files, binding, queues),
           key: crypto.randomUUID().replaceAll("-", ""),
         });
     });
@@ -1143,7 +1115,7 @@ export function Experiments({
             }))}
           />
         ) : draft ? (
-          <h2>{l("设计串并发实验", "Compare serial and parallel runs")}</h2>
+          <h2>{l("新建性能实验", "New performance experiment")}</h2>
         ) : (
           <b>{t("Experiments")}</b>
         )}
@@ -1181,10 +1153,8 @@ export function Experiments({
           <button
             className="soft"
             disabled={busy}
-            aria-expanded={discardKey === draft.key}
-            onClick={() =>
-              setDiscardKey(discardKey === draft.key ? "" : draft.key)
-            }
+            aria-haspopup="dialog"
+            onClick={() => discard.current?.showModal()}
           >
             {l("放弃草稿", "Discard draft")}
           </button>
@@ -1220,35 +1190,22 @@ export function Experiments({
           {l("，与当前集群 ID 不同。", " differs from the current cluster ID.")}
         </p>
       )}
-      {draft && discardKey === draft.key && (
-        <div
-          className="notice"
-          role="group"
-          aria-label={l("放弃实验草稿", "Discard experiment draft")}
-        >
-          <p>
-            {l(
-              "放弃当前草稿会清除未保存的实验参数。已写入 HDFS 的文件会保留。",
-              "Discarding clears unsaved experiment settings. Files written to HDFS are kept.",
-            )}
-          </p>
-          <div className="file-actions">
-            <button
-              className="soft"
-              disabled={busy}
-              onClick={() => setDiscardKey("")}
-            >
-              {l("继续编辑", "Keep editing")}
-            </button>
-            <button
-              className="more remove"
-              disabled={busy}
-              onClick={() => choose(id, analysis, optimizing)}
-            >
+      {draft && (
+        <dialog ref={discard} className="exp-notice discard-plan" aria-labelledby="discard-title"
+          aria-describedby="discard-description">
+          <h3 id="discard-title">{l("放弃这份实验草稿？", "Discard this draft?")}</h3>
+          <p id="discard-description">{l(
+            "未保存的设置将丢失，已上传的文件仍保留在 HDFS 中。",
+            "Unsaved settings will be lost. Uploaded files will stay in HDFS.",
+          )}</p>
+          <form method="dialog">
+            <button className="soft">{l("继续编辑", "Keep editing")}</button>
+            <button type="button" className="soft remove" disabled={busy}
+              onClick={() => { discard.current?.close(); choose(id, analysis, optimizing); }}>
               {l("确认放弃", "Confirm discard")}
             </button>
-          </div>
-        </div>
+          </form>
+        </dialog>
       )}
       {error && !editor && <p role="alert">{error}</p>}
       {busy && (
@@ -1286,6 +1243,7 @@ export function Experiments({
       )}
       {editor && binding ? (
         <PlanEditor
+          queues={queues}
           editor={editor}
           change={({ spec, key, files }) => {
             setFiles(files);

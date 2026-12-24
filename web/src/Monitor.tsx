@@ -248,25 +248,13 @@ export function Applications({
         title={
           compact
             ? t("Recent applications")
-            : t("Applications") + (filtered ? "" : " · " + jobs.length)
+            : t("Applications") + " · " + jobs.length + (filtered ? " / " + s.applications.length : "")
         }
         extra={
           compact ? (
             <More action={() => go("applications")}>{t("View all")}</More>
-          ) : filtered || s.applications.length >= 100 ? (
-            <small>
-              {filtered && (
-                <>
-                  {l("匹配", "Matched")} {jobs.length} / {s.applications.length}
-                </>
-              )}
-              {s.applications.length >= 100 && (
-                <>
-                  {filtered && " · "}
-                  {t("Up to 100 applications from YARN")}
-                </>
-              )}
-            </small>
+          ) : s.applications.length >= 100 ? (
+            <small>{t("Up to 100 applications from YARN")}</small>
           ) : null
         }
         head={[

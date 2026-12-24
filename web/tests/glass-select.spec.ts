@@ -79,10 +79,13 @@ test("队列与状态互斥展开，支持前缀检索、恢复全部和点击�
   await queue.press("r");
   await queue.press("Enter");
   await expect(queue).toHaveText("production");
+  const heading = page.locator('[data-list="apps"] h2');
+  await expect(heading).toHaveText(/· 8 \/ 11$/);
   await queue.click();
   await queue.press("Home");
   await queue.press("Enter");
   await expect(queue).toHaveAttribute("value", "");
+  await expect(heading).toHaveText(/· 11$/);
   await expect(list).toHaveCount(0);
 });
 

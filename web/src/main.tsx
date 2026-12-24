@@ -1,3 +1,4 @@
+import { initialQueue, validQueueName } from "./QueuePicker";
 import {
   useEffect,
   useEffectEvent,
@@ -177,7 +178,10 @@ function Dashboard() {
     "profile" | "cluster" | "checked"
   > | null>(null);
   const scope = JSON.stringify([profile?.id, binding?.checked]);
-  const work = useJobs(scope);
+  const queues = status === "online" && !reading.changed && s && (!binding || binding.cluster === identity)
+    ? [...new Set(s.summary.queues.map(q => q.name).filter(validQueueName))]
+    : [];
+  const work = useJobs(scope, initialQueue(queues));
   const optimizationDrafts = useOptimizationDrafts(scope);
   const [returnTo, setReturnTo] = useState<{
     profile: string;
@@ -625,6 +629,7 @@ function Dashboard() {
       if (page === "experiments")
         return (
           <Experiments
+            queues={queues}
             key={scope}
             optimizationDrafts={optimizationDrafts}
             binding={workClient}
@@ -636,6 +641,7 @@ function Dashboard() {
       if (page === "jobs")
         return (
           <LiveSetup
+            queues={queues}
             key={workClient?.checked ?? "preview"}
             {...props}
             access={

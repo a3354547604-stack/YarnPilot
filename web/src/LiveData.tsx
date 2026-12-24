@@ -480,17 +480,12 @@ export function LiveData({
             else setFolded(new Set());
             if (matchMedia("(max-width:850px)").matches) setTree(false);
           }}>
-          <FolderOpen size={15}/><span>{title}</span>
+          <FolderOpen size={15}/><span>{title}{dir==="inputs" ? l(" · 输入文件", " · Inputs") : dir==="outputs" ? l(" · 作业输出"," · Outputs") : ""}</span>
         </button>
       </div>
       {expanded && <ul>{children.map(branch)}</ul>}
     </li>;
   }
-  const tabs = [
-    ["inputs", l("输入文件", "Inputs")],
-    ["outputs", l("作业输出", "Outputs")],
-
-  ];
   return (
     <>
     {inventory && <StorageInventory
@@ -595,30 +590,10 @@ export function LiveData({
         {tree && <aside className="fh-tree" id="workspace-tree" aria-label={l("工作目录树","Workspace folders")}>
           <b>{l("工作目录","Workspace")}</b>
           <ul>{branch("inputs")}{branch("outputs")}{folder.split("/")[0]==="runs" && branch("runs")}</ul>
-          {paged && <small>{l("仅列出当前页的子目录。","Only folders on this page are listed.")}</small>}
+          {!loading && paged && <small>{l("仅列出当前页的子目录。","Only folders on this page are listed.")}</small>}
         </aside>}
       <div className="fh-grid">
         <div className="fh-nav">
-          <div className="fh-navigation">
-          <button className="soft fh-toggle" aria-expanded={tree} aria-controls="workspace-tree"
-            title={l("目录树","Folder tree")} aria-label={l("目录树","Folder tree")}
-            onClick={()=>{
-              if (compact && !tree && matchMedia("(max-width:1350px)").matches) closeDetail();
-              setTree(v=>!v);
-            }}><FolderTree size={17}/></button>
-          <div className="fh-switch">
-            {tabs.map(([value, title]) => (
-              <button
-                key={value}
-                aria-pressed={(path === "legacy" || path.split("/")[0] === "inputs" ? "inputs" : "outputs") === value}
-                disabled={busy}
-                onClick={() => visit(value)}
-              >
-                {title}
-              </button>
-            ))}
-          </div>
-          </div>
           {!loading && path === "inputs" && files.some(d=>!d.meta) && (
             <button className="more earlier-files" onClick={()=>{pick("");expand(false);setQuery("");go("legacy");}}>
               <FolderOpen size={15}/>{l("查看早期保存的输入文件","View earlier inputs")} ({files.filter(d=>!d.meta).length})
@@ -634,6 +609,14 @@ export function LiveData({
             <button className="more" onClick={()=>visit(path==="legacy"?"inputs":"outputs")}>{l("返回当前目录","Back to current files")}</button>
           </p>}
           <div className="fh-search">
+            <button className="soft fh-toggle" aria-expanded={tree} aria-controls="workspace-tree"
+              title={l("目录树","Folder tree")} aria-label={l("目录树","Folder tree")}
+              onClick={()=>{
+                if (compact && matchMedia("(max-width:1350px)").matches) {
+                  closeDetail();
+                  setTree(true);
+                } else setTree(v => !v);
+              }}><FolderTree size={17}/>{!tree && l("目录","Folders")}</button>
             {path.includes("/") && (
               <button
                 className="soft"
@@ -662,12 +645,12 @@ export function LiveData({
           <div className="fh-crumb">
             <FolderOpen size={14} />
             <span title={binding.target.root + "/" + folder}>{folder}
-              {path==="inputs" && l(" · 提交作业时使用的原始数据"," · Source files for jobs")}
-              {path==="outputs" && l(" · 作业完成后生成的结果"," · Results produced by jobs")}
+              {path==="inputs" && !tree && l(" · 作业输入"," · Job inputs")}
+              {path==="outputs" && !tree && l(" · 作业结果"," · Job results")}
             </span>
-            <small>
+            {!loading && (!failed || listed.length > 0) && <small>
               {paged && l("本页 ", "Page ")}{visible.length}
-              {query && " / " + listed.length}
+              {query && " / " + listed.length}{l(" 项", " items")}
               {visible.some((d) => d.meta?.source !== "folder") && (
                 <span
                   title={l(
@@ -686,7 +669,7 @@ export function LiveData({
                   )}
                 </span>
               )}
-            </small>
+            </small>}
           </div>
           {!loading && paged && (
             <div className="fh-pages">
@@ -699,7 +682,7 @@ export function LiveData({
                 onClick={() => nextPage && turn([...pages, nextPage])}>{l("下一页", "Next")}</button>
             </div>
           )}
-          {listed.length > 0 && (
+          {!loading && listed.length > 0 && (
             <div
               className="fh-sort"
               role="group"
@@ -805,7 +788,8 @@ export function LiveData({
                     <span>
                       <b title={d.name}>{d.name}</b>
                       <small>
-                        {[label(d), d.kind && formatLabel(d.kind)]
+                        {[label(d), d.kind && formatLabel(d.kind),
+                          d.rows > 0 && d.rows.toLocaleString() + l(" 行", " rows")]
                           .filter(Boolean)
                           .join(" · ")}
                       </small>

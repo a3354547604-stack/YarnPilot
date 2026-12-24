@@ -28,73 +28,105 @@ export function Limits({
 }) {
   return (
     <>
+      <div className="plan-rounds">
+        <div>
+          <b>A</b>
+          <span>{l("串行", "Serial")}</span>
+          <span>{l("上一项完成后再提交下一项", "Submit one job at a time")}</span>
+        </div>
+        <div>
+          <b>B</b>
+          <span>{l("并发", "Parallel")}</span>
+          <span>{l("最多同时提交 ", "Submit up to ")}{spec.limit}{l(" 项", " at once")}</span>
+        </div>
+      </div>
+      {spec.tasks.length > 2 && (
+        <div className="plan-parallel">
+          <span>{l("B 轮并发上限", "Round B limit")}</span>
+          <div role="group" aria-label={l("并发上限", "Parallel job limit")} onKeyDown={focusChoice}>
+            {spec.tasks.slice(1).map((_, i) => (
+              <button type="button" key={i} aria-pressed={spec.limit === i + 2}
+                onClick={() => set({limit: i + 2})}>
+                {i + 2}{l(" 项", " jobs")}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <p className="plan-hint">{l("先跑 A，再用同一批文件跑 B。集群资源不足时，B 轮也可能排队。", "A runs first. B reuses the same inputs. Jobs may still queue if resources are limited.")}</p>
       <div className="studio-controls exp-limits">
         <label>
-          {l("重复组数", "Pairs")}
+          {l("对比次数", "Comparisons")}
           <GlassSelect
             value={spec.repeats}
             onChange={(repeats) => set({ repeats })}
             options={[1, 2, 3, 4, 5].map((n) => ({
               value: n,
-              label:
-                n +
-                " " +
-                l("组", "pairs") +
-                " · " +
-                n * 2 +
-                " " +
-                l("轮", "rounds"),
+              label: n + l(" 次 · 共 ", " × A/B · ") + n * 2 + l(" 轮", " rounds"),
             }))}
           />
         </label>
-        <label>
-          {l("最多提交的作业数", "Job budget")}
-          <input
-            type="number"
-            required
-            min={1}
-            max={planned(spec)}
-            value={spec.budget || ""}
-            onChange={(e) => set({ budget: Number(e.target.value) })}
-          />
-        </label>
-        <label>
-          {l("关键作业完成时限（秒）", "Critical deadline (seconds)")}
-          <input
-            type="number"
-            min={1}
-            max={86400}
-            placeholder={l("不限", "Optional")}
-            value={spec.deadlineSeconds ?? ""}
-            onChange={(e) =>
-              set({
-                deadlineSeconds:
-                  e.target.value === "" ? null : Number(e.target.value),
-              })
-            }
-          />
-        </label>
+        <details className="plan-advanced" onInvalidCapture={e => { e.currentTarget.open = true; }}>
+          <summary>{l("可选限制", "Optional limits")}</summary>
+          <label>
+            {l("整个实验最多提交几次？", "Maximum submissions across all rounds")}
+            <input
+              type="number"
+              required
+              min={1}
+              max={planned(spec)}
+              value={spec.budget || ""}
+              onChange={(e) => set({ budget: Number(e.target.value) })}
+            />
+          </label>
+          <label>
+            {l("星标作业应在几秒内完成？", "Starred job deadline in seconds")}
+            <input
+              type="number"
+              min={1}
+              max={86400}
+              placeholder={l("不限", "Optional")}
+              value={spec.deadlineSeconds ?? ""}
+              onChange={(e) =>
+                set({
+                  deadlineSeconds:
+                    e.target.value === "" ? null : Number(e.target.value),
+                })
+              }
+            />
+          </label>
+          <p className="plan-hint">{l("达到提交上限就停止提交新作业。时限从每轮首次提交起算，超时只做标记。", "By default all jobs run. The deadline measures on-time delivery from the first submission of each round.")}</p>
+        </details>
       </div>
-      <Allowance spec={spec} />
+      <div className="plan-total" aria-live="polite">
+        <span>{spec.tasks.length}{l(" 项作业 × ", " jobs × ")}{2 * spec.repeats}{l(" 轮", " rounds")}</span>
+        <b>{l("计划提交 ", "Total submissions ")}{planned(spec)}{l(" 次", "")}</b>
+      </div>
+      {(spec.budget !== planned(spec) || spec.deadlineSeconds !== null) &&
+        <Allowance spec={spec} limitsOnly />}
     </>
   );
 }
 
-export function Allowance({ spec, item }: { spec: Spec; item?: Experiment }) {
+export function Allowance({ spec, item, limitsOnly }: { spec: Spec; item?: Experiment; limitsOnly?: boolean }) {
   const total = planned(spec),
     cap = spec.budget;
   const short = cap < total;
   return (
     <div className="exp-budget">
       <div>
-        <b>
-          {spec.repeats} {l("组", "pairs")} · {spec.repeats * 2}{" "}
-          {l("轮", "rounds")}
-        </b>
-        <span>
-          {l("计划 ", "Planned ")}
-          {total} {l("个作业", "jobs")}
-        </span>
+        {!limitsOnly && (
+          <>
+            <b>
+              {spec.repeats} {l("组", "pairs")} · {spec.repeats * 2}{" "}
+              {l("轮", "rounds")}
+            </b>
+            <span>
+              {l("计划 ", "Planned ")}
+              {total} {l("次提交", "submissions")}
+            </span>
+          </>
+        )}
         {(item || cap !== total) && <span>
           {item ? l("已提交 ", "Budget used ") : l("最多提交 ", "Job limit ")}
           {item ? item.used + " / " : ""}
@@ -102,7 +134,7 @@ export function Allowance({ spec, item }: { spec: Spec; item?: Experiment }) {
         </span>}
         {spec.deadlineSeconds !== null && (
           <span>
-            {l("关键作业时限 ", "Deadline ")}
+            {l("星标作业时限 ", "Deadline ")}
             {spec.deadlineSeconds} s
           </span>
         )}
@@ -135,7 +167,7 @@ export function Allowance({ spec, item }: { spec: Spec; item?: Experiment }) {
                 "Budget exhausted. Remaining jobs skipped.",
               )
             : l(
-                "预算不足，达到提交上限后将跳过剩余作业。",
+                "提交上限低于计划次数，部分作业会被跳过。",
                 "This budget stops new submissions before all rounds finish.",
               )}
           {l(

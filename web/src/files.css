@@ -585,9 +585,8 @@
 .fh-pages button { flex: none; padding: 7px 12px; font-size: 13px; }
 
 .fh-layout {display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:16px;}
-.fh-navigation {display:flex;align-items:center;gap:8px;}
-.fh-navigation .fh-switch {flex:1;min-width:0;}
-.fh-navigation .fh-toggle {width:39px;height:39px;flex-shrink:0;padding:0;justify-content:center;}
+.fh-search .fh-toggle {height:39px;min-width:39px;flex-shrink:0;padding:0 11px;justify-content:center;}
+.fh-nav > .fh-search:first-child {margin-top:0;}
 .fh-toggle[aria-expanded=true] {color:var(--key);background:var(--selected);}
 .fh-tree {background:color-mix(in srgb,var(--track) 66%,transparent);border-radius:20px;
   padding:14px 10px;min-width:0;overflow:auto;max-height:min(52vh,540px);font-size:13px;}
@@ -610,7 +609,6 @@
 @media(min-width:1100px) and (max-width:1350px){
   .file-hub[data-compact=true] .fh-layout[data-tree=true]{grid-template-columns:minmax(0,1fr);}
   .file-hub[data-compact=true] .fh-tree {display:none;}
-  .file-hub[data-compact=true] .fh-toggle {display:none;}
 }
 @media(max-width:850px){.file-hub[data-compact=true] .fh-tree {display:none;}}
 @media(prefers-reduced-motion:no-preference){

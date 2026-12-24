@@ -1,3 +1,4 @@
+import { QueuePicker, initialQueue, validQueueName } from "./QueuePicker";
 import { TimingPanel } from "./RunTiming";
 import { GlassSelect } from "./GlassSelect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -88,7 +89,7 @@ type RunFilters = {
   stateFilter: "active" | "failed" | "";
 };
 const allRuns: RunFilters = { query: "", source: "", stateFilter: "" };
-export function useJobs(scope: string) {
+export function useJobs(scope: string, queue: string) {
   const [drafts, setDrafts] = useState<Partial<Record<Template, Draft>>>({});
   const [current, setCurrent] = useState<Template>("wordcount");
   const [selected, select] = useState(
@@ -116,7 +117,7 @@ export function useJobs(scope: string) {
     setDraft({
       template,
       name: t(templates[template].label),
-      queue: "default",
+      queue,
       ...drafts[template],
       input,
     });
@@ -210,11 +211,12 @@ function outputHint(template: Template) {
   }
 }
 export function LiveSetup({
+  queues,
   binding,
   work,
   go,
   access,
-}: Actions & { access: React.ReactNode }) {
+}: Actions & { queues: string[]; access: React.ReactNode }) {
   const [files, setFiles] = useState<InputFile[]>([]);
   const [loadingInputs, setLoadingInputs] = useState(true);
   const [inputError, setInputError] = useState("");
@@ -239,7 +241,7 @@ export function LiveSetup({
     name: t(templates[work.current].label),
     template: work.current,
     input: "",
-    queue: "default",
+    queue: initialQueue(queues),
   };
   const list = useVisibleChoice(draft.template + files.length);
   const item = templates[draft.template];
@@ -253,7 +255,7 @@ export function LiveSetup({
   const file =
     compatible.find((f) => f.id === draft.input) ??
     (!draft.input ? compatible[0] : undefined);
-  const validQueue = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}$/.test(draft.queue);
+  const validQueue = validQueueName(draft.queue);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -489,21 +491,13 @@ export function LiveSetup({
                     onChange={(e) => edit({ name: e.target.value })}
                   />
                 </label>
-                <label>
-                  {t("Queue")}
-                  <input
-                    maxLength={64}
-                    value={draft.queue}
-                    aria-invalid={!validQueue}
-                    disabled={busy}
-                    onChange={(e) => edit({ queue: e.target.value })}
-                  />
-                </label>
+                <QueuePicker title={t("Queue")} names={queues} value={draft.queue}
+                  disabled={busy} onChange={(queue) => edit({ queue })} />
               </div>
               {!draft.name.trim() && (
                 <p role="alert">{l("请输入作业名称。", "Enter a job name.")}</p>
               )}
-              {!validQueue && <p role="alert">{problem(Error("BAD_QUEUE"))}</p>}
+              {draft.queue && !validQueue && <p role="alert">{problem(Error("BAD_QUEUE"))}</p>}
               <div
                 className="studio-controls vertical"
                 aria-busy={loadingInputs}
