@@ -1,6 +1,6 @@
 import { focusChoice } from "./ChoiceTrack";
 import { GlassSelect } from "./GlassSelect";
-import type { Experiment, Round, Spec } from "./Experiments";
+import type { Experiment, Spec } from "./Experiments";
 import { say as l } from "./work";
 
 export const planned = (s: Spec) => s.tasks.length * 2 * s.repeats;
@@ -8,17 +8,6 @@ export const roundId = (i: number) =>
   String(Math.floor(i / 2) + 1) + (i % 2 ? "B" : "A");
 const seconds = (ms: number | null) =>
   ms === null ? "—" : (ms / 1000).toFixed(1) + " s";
-export function delivery(r: Round) {
-  if (r.criticalMs === null) return "";
-  const status =
-    r.onTime == null
-      ? ""
-      : r.onTime
-        ? l(" · 按时", " · On time")
-        : l(" · 超时", " · Late");
-  return l("关键作业 ", "Critical ") + seconds(r.criticalMs) + status;
-}
-
 export function Limits({
   spec,
   set,
@@ -79,30 +68,14 @@ export function Limits({
               onChange={(e) => set({ budget: Number(e.target.value) })}
             />
           </label>
-          <label>
-            {l("星标作业应在几秒内完成？", "Starred job deadline in seconds")}
-            <input
-              type="number"
-              min={1}
-              max={86400}
-              placeholder={l("不限", "Optional")}
-              value={spec.deadlineSeconds ?? ""}
-              onChange={(e) =>
-                set({
-                  deadlineSeconds:
-                    e.target.value === "" ? null : Number(e.target.value),
-                })
-              }
-            />
-          </label>
-          <p className="plan-hint">{l("同一项作业每运行一轮就计一次。默认跑完所有轮次。星标时限从本轮第一项作业提交起算，超时只做标记。", "Each job counts once per round. The deadline starts at the first submission in each round. Missing it is recorded without stopping the experiment.")}</p>
+          <p className="plan-hint">{l("同一项作业每运行一轮就计一次。默认跑完所有轮次。", "Each job counts once per round. All rounds run by default.")}</p>
         </details>
       </div>
       <div className="plan-total" aria-live="polite">
         <span>{spec.tasks.length}{l(" 项作业 × ", " jobs × ")}{2 * spec.repeats}{l(" 轮", " rounds")}</span>
         <b>{l("计划运行 ", "Planned ")}{planned(spec)}{l(" 次作业", " jobs")}</b>
       </div>
-      {(spec.budget !== planned(spec) || spec.deadlineSeconds !== null) &&
+      {spec.budget !== planned(spec) &&
         <Allowance spec={spec} limitsOnly />}
     </>
   );
@@ -132,32 +105,6 @@ export function Allowance({ spec, item, limitsOnly }: { spec: Spec; item?: Exper
           {item ? item.used + " / " : ""}
           {cap}
         </span>}
-        {spec.deadlineSeconds !== null && (
-          <span>
-            {l("星标作业时限 ", "Deadline ")}
-            {spec.deadlineSeconds} s
-          </span>
-        )}
-        {item &&
-          [
-            l("串行按时 ", "Serial on time "),
-            l("并发按时 ", "Parallel on time "),
-          ].map((title, index) => {
-            const measured = item.rounds.filter(
-              (r, i) => i % 2 === index && r.onTime != null,
-            );
-            if (!measured.length) return null;
-            const count = measured.filter((r) => r.onTime).length;
-            return (
-              <span
-                key={index}
-                className={count < measured.length ? "exp-late" : "exp-ontime"}
-              >
-                {title}
-                {count} / {measured.length}
-              </span>
-            );
-          })}
       </div>
       {short && (
         <small className="exp-late">

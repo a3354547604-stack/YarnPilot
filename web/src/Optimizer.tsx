@@ -252,18 +252,16 @@ function Form({
   );
   const [token] = useState(key);
   const id = draft?.id ?? token;
-  const r: Rules = draft?.rules ??
-    initial ?? {
-      baseline,
-      candidates: defaults,
-      goal: "BATCH",
-      repeats: 3,
-      deadlineSeconds: exp.spec.deadlineSeconds,
-      timeoutSeconds: 600,
-      totalSeconds: 3600,
-      maxRounds: defaults.length * 3 + 2,
-      thresholdPercent: 5,
-    };
+  const parameters = draft?.rules ?? initial ?? {
+    baseline,
+    candidates: defaults,
+    repeats: 3,
+    timeoutSeconds: 600,
+    totalSeconds: 3600,
+    maxRounds: defaults.length * 3 + 2,
+    thresholdPercent: 5,
+  };
+  const r: Rules = { ...parameters, goal: "BATCH", deadlineSeconds: null };
   const editing = draft?.editing ?? {};
   const budget = draft
     ? draft.budget
@@ -292,7 +290,7 @@ function Form({
     });
   }
   function number(
-    field: Exclude<keyof Rules, "candidates" | "baseline" | "goal">,
+    field: Exclude<keyof Rules, "candidates" | "baseline" | "goal" | "deadlineSeconds">,
     title: string,
     max: number,
     min = 1,
@@ -302,7 +300,7 @@ function Form({
         {title}
         <input
           name={field}
-          required={field !== "deadlineSeconds"}
+          required
           type="number"
           min={min}
           max={max}
@@ -338,20 +336,6 @@ function Form({
     >
       <fieldset disabled={busy}>
         <div className="optimizer-options">
-          <label>
-            {l("优先优化", "Minimize")}
-            <GlassSelect<Rules["goal"]>
-              value={r.goal}
-              onChange={(goal) => change({ goal })}
-              options={[
-                { value: "BATCH", label: l("整批用时", "Batch duration") },
-                {
-                  value: "CRITICAL",
-                  label: l("关键作业完成时间", "Critical delivery"),
-                },
-              ]}
-            />
-          </label>
           <label>
             {l("基线并发数", "Baseline concurrency")}
             <GlassSelect
@@ -389,11 +373,6 @@ function Form({
             </div>
           </div>
           {number("repeats", l("每个并发数的测试轮数", "Runs per limit"), 5, 2)}
-          {number(
-            "deadlineSeconds",
-            l("关键作业完成时限（秒）", "Critical deadline (s)"),
-            86400,
-          )}
           {number(
             "timeoutSeconds",
             l("单轮超时（秒）", "Round timeout (s)"),
@@ -630,11 +609,7 @@ function Results({ x, exp }: { x: Result; exp: Experiment }) {
               </div>
               <div className="optimizer-line">
                 <span>
-                  {r.goal === "CRITICAL"
-                    ? l("整批用时", "Batch") + " " + sec(c.elapsedMs)
-                    : l("关键作业完成时间", "Critical") +
-                      " " +
-                      sec(c.criticalMs)}
+                  {r.goal === "CRITICAL" && l("整批用时", "Batch") + " " + sec(c.elapsedMs)}
                 </span>
                 <b>
                   {s.ended && c.issue === "PENDING"
@@ -673,9 +648,7 @@ function Results({ x, exp }: { x: Result; exp: Experiment }) {
             <span>
               {l("整批", "Batch")} {sec(row.elapsedMs)}
             </span>
-            <span>
-              {l("关键", "Critical")} {sec(row.criticalMs)}
-            </span>
+            {r.goal === "CRITICAL" && <span>{l("原目标用时", "Original target")} {sec(row.criticalMs)}</span>}
             <b>
               {row.issue
                 ? label(row.issue)
@@ -863,7 +836,12 @@ export function Optimizer({
       const result = await api<Result>(
         path,
         "POST",
-        { experiment: exp.id, rules, revision, replay },
+        {
+          experiment: exp.id,
+          rules: { ...rules, goal: "BATCH", deadlineSeconds: null },
+          revision,
+          replay,
+        },
         binding,
         id,
       );
@@ -958,8 +936,7 @@ export function Optimizer({
         </div>
       </div>
       <p>
-        {exp.spec.name}　·　{l("关键作业", "Critical job")}{" "}
-        {t(templates[exp.spec.critical].label)}　·　{l("队列", "Queue")}{" "}
+        {exp.spec.name}　·　{l("队列", "Queue")}{" "}
         {exp.spec.queue}{" "}
         {latest && (
           <>
@@ -1171,9 +1148,8 @@ export function Optimizer({
                   {l("最低提速要求", "Threshold")} {r.thresholdPercent}% ·{" "}
                 </>
               )}
-              {l("单轮超时", "Round timeout")} {r.timeoutSeconds}s ·{" "}
-              {l("关键作业时限", "Deadline")}{" "}
-              {r.deadlineSeconds ? r.deadlineSeconds + "s" : l("不限", "None")}
+              {l("单轮超时", "Round timeout")} {r.timeoutSeconds}s
+              {r.deadlineSeconds != null && <> · {l("原作业时限", "Original deadline")} {r.deadlineSeconds}s</>}
             </p>
             {s.issue && s.issue !== s.state && (
               <p role="alert">{label(s.issue)}</p>

@@ -73,7 +73,7 @@ final class ExperimentReport {
             var round=view.rounds().get(i);
             String reason=round.start()==null?"NOT_STARTED":"INCOMPLETE";
             var total=round.elapsedMs();
-            if(total==null || total<=0 || round.criticalMs()==null)
+            if(total==null || total<=0 || (spec.critical()!=null && round.criticalMs()==null))
                 reasons.add(total==null?reason:"INVALID_TIME");
             if(round.load()==null || !round.load().reason().isEmpty())missing.add("LOAD");
             var snapshots=history.history(id,i);
@@ -85,7 +85,7 @@ final class ExperimentReport {
             if(resources.gaps()>0)missing.add("GAPS");
             if(!resources.cluster().reasons().isEmpty())missing.add("CLUSTER");
             if(!resources.queue().reasons().isEmpty())missing.add("QUEUE");
-            rounds.add(new RoundResult(i,round.limit(),Time.ms(total,reason),Time.ms(round.criticalMs(),reason),
+            rounds.add(new RoundResult(i,round.limit(),Time.ms(total,reason),Time.ms(round.criticalMs(),spec.critical()==null?"NOT_APPLICABLE":reason),
                 round.onTime(),round.load(),resources));
         }
         for(int j=0;j<spec.tasks().size();j++){
@@ -131,11 +131,12 @@ final class ExperimentReport {
             var samples=all.get(j);
             String template=spec.tasks().get(j).template();
             jobsSummary.add(new Job(template,slot.data().sha(),slot.data().version(),slot.data().rows(),
-                spec.critical().equals(template),pair(samples,x->x.times.waitBeforeSubmit,valid),
+                template.equals(spec.critical()),pair(samples,x->x.times.waitBeforeSubmit,valid),
                 pair(samples,x->x.times.duration,valid),pair(samples,x->x.times.delivery,valid),samples));
         }
         var total=pair(rounds,RoundResult::total,valid);
-        var critical=pair(rounds,RoundResult::critical,valid);
+        var absent=Time.ms(null,"NOT_APPLICABLE");
+        var critical=spec.critical()==null?new Pair(absent,absent,null):pair(rounds,RoundResult::critical,valid);
         var summary=new Summary(total,critical,valid?total.serial.value/total.parallel.value:null,
             valid?1.0-total.parallel.value/total.serial.value:null);
         return new Report(id,view.state(),"history","v1",conditions,

@@ -183,9 +183,14 @@
 .optimizer-trial summary {
   cursor: pointer;
   display: grid;
-  grid-template-columns: 1.3fr 1fr 1fr 1fr 1fr;
+  grid-template-columns: 1.3fr repeat(3, 1fr);
   gap: 10px;
   color: var(--ink);
+}
+@media (min-width: 1041px) {
+  .optimizer-trial summary:has(> :nth-child(5)) {
+    grid-template-columns: 1.3fr repeat(4, 1fr);
+  }
 }
 .optimizer-trial summary b {
   color: var(--key);

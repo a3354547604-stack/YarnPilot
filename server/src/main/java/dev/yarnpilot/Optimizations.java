@@ -182,6 +182,7 @@ final class Optimizations {
             return view(previous);
         }
         draft.rules.validate(p.slots().size());
+        check(p.spec().critical()!=null || ("BATCH".equals(draft.rules.goal()) && draft.rules.deadlineSeconds()==null),"BAD_SEARCH");
         current(p);
         checkRevision(draft);
         // The completed A/B run is the user's correctness check. Never add a hidden warm-up job.
@@ -494,10 +495,11 @@ final class Optimizations {
         }
         Long elapsed=null,delivery=null;
         if(failure.isEmpty()){
-            if(last<=first || critical<=first)failure="INVALID_TIME";
+            boolean legacy="CRITICAL".equals(rules.goal()) || rules.deadlineSeconds()!=null;
+            if(last<=first || (legacy && critical<=first))failure="INVALID_TIME";
             else {
                 elapsed=last-first;
-                delivery=critical-first;
+                if(legacy)delivery=critical-first;
                 if(rules.deadlineSeconds()!=null && delivery>rules.deadlineSeconds()*1000L)failure="DEADLINE";
             }
         }

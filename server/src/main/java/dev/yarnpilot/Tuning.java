@@ -23,7 +23,7 @@ final class Tuning {
             int n=candidates.size();
             return candidates.get((round+round/n)%n);
         }
-        double score(double elapsed,double critical){return "BATCH".equals(goal)?elapsed:critical;}
+        double score(double elapsed,Number critical){return "BATCH".equals(goal)?elapsed:critical.doubleValue();}
     }
 
     record Trial(String phase,int limit,List<String> ids,ExperimentLoad load,Instant started,Instant ended,
@@ -33,7 +33,7 @@ final class Tuning {
         }
         private boolean timed(){
             return started!=null && ended!=null && !ended.isBefore(started) && elapsedMs!=null && elapsedMs>0 &&
-                criticalMs!=null && criticalMs>0 && criticalMs<=elapsedMs;
+                (criticalMs==null || (criticalMs>0 && criticalMs<=elapsedMs));
         }
         boolean valid(){return "".equals(issue) && timed();}
 
@@ -41,7 +41,7 @@ final class Tuning {
         String exclusion(Rules r){
             if(issue==null)return "INVALID_TIME";
             if(!issue.isEmpty() && !"DEADLINE".equals(issue))return issue;
-            if(!timed())return "INVALID_TIME";
+            if(!timed() || (criticalMs==null && ("CRITICAL".equals(r.goal) || r.deadlineSeconds!=null)))return "INVALID_TIME";
             if(elapsedMs>r.timeoutSeconds*1000L)return "ROUND_TIMEOUT";
             boolean late=r.deadlineSeconds!=null && criticalMs>r.deadlineSeconds*1000L;
             if(late != "DEADLINE".equals(issue))return "INVALID_TIME";

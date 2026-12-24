@@ -60,13 +60,11 @@ function Comparison({ bundle }: { bundle: Bundle }) {
   const metrics = [
     l("A 整批", "A batch"),
     l("B 整批", "B batch"),
-    l("B 关键作业完成时间", "B critical"),
   ];
   const times = (r: typeof base) =>
     [
       r.summary.total.serialMs,
       r.summary.total.parallelMs,
-      r.summary.critical.parallelMs,
     ].map((x, i) => (
       <td key={i} data-metric={metrics[i]}>
         {x === null
@@ -92,7 +90,6 @@ function Comparison({ bundle }: { bundle: Bundle }) {
             <tr>
               <th>{l("实验", "Experiment")}</th>
               <th>{l("并发上限", "Limit")}</th>
-              <th>{l("关键作业时限", "Deadline")}</th>
               {metrics.map((k) => (
                 <th key={k}>{k}</th>
               ))}
@@ -108,18 +105,13 @@ function Comparison({ bundle }: { bundle: Bundle }) {
                 <td data-metric={l("并发上限", "Limit")}>
                   {r.conditions.limit}
                 </td>
-                <td data-metric={l("关键作业时限", "Deadline")}>
-                  {r.conditions.deadlineSeconds == null
-                    ? "—"
-                    : r.conditions.deadlineSeconds + " s"}
-                </td>
                 {times(r)}
               </tr>
             ))}
             {d.comparable && (
               <tr>
-                <td colSpan={3}>{l("本次耗时变化", "Time change")}</td>
-                {[d.serialSavedMs, d.parallelSavedMs, d.criticalSavedMs].map(
+                <td colSpan={2}>{l("本次耗时变化", "Time change")}</td>
+                {[d.serialSavedMs, d.parallelSavedMs].map(
                   (x, i) => (
                     <td key={i} data-metric={metrics[i]}>
                       {changeText(x, l)}

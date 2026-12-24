@@ -142,14 +142,14 @@ ENV_TIMEOUT 为放行超时，区别于 ROUND_TIMEOUT 和 TOTAL_TIMEOUT。ENV_MI
 {
   "experiment": "experiment-id", "revision": 0, "replay": null,
   "rules": {
-    "candidates": [1, 2], "baseline": 1, "goal": "CRITICAL",
-    "repeats": 2, "deadlineSeconds": 90, "timeoutSeconds": 300,
+    "candidates": [1, 2], "baseline": 1, "goal": "BATCH",
+    "repeats": 2, "deadlineSeconds": null, "timeoutSeconds": 300,
     "totalSeconds": 1800, "maxRounds": 6, "thresholdPercent": 5
   }
 }
 ```
 
-goal 可选 BATCH 或 CRITICAL。并发数为 1 至作业数，至少两档且包含基线。重复 2 至 5 次，单轮时限与可选关键时限为 1 至 86400 秒，总时限为 1 至 604800 秒，最多轮数为候选数乘重复数再加 2，收益阈值为 0 至 50 的整数百分比。冲突返回 409。BAD_CANDIDATES、BAD_SEARCH、BAD_DEADLINE 表示参数无效。NEED_VERIFIED、POLICY_CHANGED、NOT_RECOMMENDED、SOURCE_CHANGED、INPUT_CHANGED、EXPERIMENT_ACTIVE、RUN_ACTIVE 分别表示缺核验、版本过期、无有效建议、客户端变化、数据变化、工作区占用和仍有在途作业。
+alpha.15 新建和复跑用 `BATCH`，单项时限为空。没有 `critical` 的方案若请求 `CRITICAL` 或单项时限，返回 `BAD_SEARCH`。旧方案的历史评分仍按原规则回读。并发数为 1 至作业数，至少两档且包含基线。重复 2 至 5 次，单轮时限与可选关键时限为 1 至 86400 秒，总时限为 1 至 604800 秒，最多轮数为候选数乘重复数再加 2，收益阈值为 0 至 50 的整数百分比。冲突返回 409。BAD_CANDIDATES、BAD_SEARCH、BAD_DEADLINE 表示参数无效。NEED_VERIFIED、POLICY_CHANGED、NOT_RECOMMENDED、SOURCE_CHANGED、INPUT_CHANGED、EXPERIMENT_ACTIVE、RUN_ACTIVE 分别表示缺核验、版本过期、无有效建议、客户端变化、数据变化、工作区占用和仍有在途作业。
 
 ## v0.5 连接与提交保护
 
@@ -268,12 +268,13 @@ source 包括 id、name、experiment、ended、rounds，后者是按轮分组的
     { "template": "sales", "input": "<orders-id>" },
     { "template": "daily", "input": "<orders-id>" }
   ],
-  "critical": "daily",
   "limit": 2
 }
 ```
 
-名称 1 至 40 个字符，模板 2 至 4 个且不重复，关键作业必须在列表中，并发上限 2 至模板数。相同键、请求和客户端返回同一实验，内容改变返回 `KEY_REUSED`。业务冲突为 HTTP 409，另有 `BAD_PLAN`、`PLAN_MISSING`、`SOURCE_CHANGED`、`EXPERIMENT_ACTIVE`、`NOT_STARTED` 和原有作业错误。实验运行时换连接地址、清除连接或重新保存客户端也会返回 `EXPERIMENT_ACTIVE`。
+alpha.15 创建方案省略 `critical` 和 `deadlineSeconds`。兼容旧客户端传入的 `critical` 必须属于本批模板，未指定模板却传入单项时限会返回 `BAD_PLAN`。无单项目标时 `criticalMs` 和 `onTime` 返回 null，报告中单项目标的时间值为空，原因为 `NOT_APPLICABLE`。各项 `perJob.critical` 均为 false。CSV 和 JSON 保留兼容列，HTML 和页面不再显示单项目标。
+
+名称 1 至 40 个字符，模板 2 至 4 个且不重复，并发上限 2 至模板数。相同键、请求和客户端返回同一实验，内容改变返回 `KEY_REUSED`。业务冲突为 HTTP 409，另有 `BAD_PLAN`、`PLAN_MISSING`、`SOURCE_CHANGED`、`EXPERIMENT_ACTIVE`、`NOT_STARTED` 和原有作业错误。实验运行时换连接地址、清除连接或重新保存客户端也会返回 `EXPERIMENT_ACTIVE`。
 
 返回对象包含 id、spec、created、started、ended、state、issue、mode、actor、cluster、root、checked、rounds、speedup、reduction。外层时间为 ISO 8601。rounds 按串行、并发排列，每轮有 limit、start、end、elapsedMs、criticalMs、tasks。每项有 template、file、version、sha、rows、runId、state、issue、submitted、ended、apps。轮次和任务时间点为 Unix 毫秒，耗时单位为毫秒。apps 沿用作业的原生应用字段。未投递任务为 PENDING，缺失的时间和不可计算的对比值返回 null。
 

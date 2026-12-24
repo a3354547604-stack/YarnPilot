@@ -36,11 +36,9 @@ export function conditionLabel(name: Condition, l: Translator) {
     queue: l("队列", "Queue"),
     order: l("模板或顺序", "Jobs or order"),
     input: l("输入内容", "Input content"),
-    critical: l("关键作业", "Critical job"),
     limit: l("并发上限", "Concurrency"),
     budget: l("最多提交的作业数", "Budget"),
     repeats: l("组数", "Pairs"),
-    deadlineSeconds: l("关键作业时限", "Deadline"),
   }[name];
 }
 function jobName(k: string, l: Translator) {
@@ -63,12 +61,6 @@ export function comparisonNote(bundle: Bundle, l: Translator) {
     );
   return (
     l("对照实验减当前实验。", "Reference minus current. ") +
-    (delta.changes.includes("deadlineSeconds")
-      ? l(
-          "时限有变化，按时次数不能直接比较。",
-          "Deadlines differ. On-time counts are not directly comparable. ",
-        )
-      : "") +
     l("不同时间的运行负载可能不同。", "Workloads may vary over time.")
   );
 }
@@ -80,22 +72,16 @@ function cross(bundle: Bundle, l: Translator) {
   const values = (r: SafeReport) => [
     r.experiment,
     r.conditions.limit,
-    r.conditions.deadlineSeconds == null
-      ? "—"
-      : r.conditions.deadlineSeconds + " s",
     sec(r.summary.total.serialMs),
     sec(r.summary.total.parallelMs),
-    sec(r.summary.critical.parallelMs),
   ];
   return `<section><h2>${l("复跑对照", "Run comparison")}</h2><p>${l("变化项", "Changed conditions")} · ${d.changes.map((k) => conditionLabel(k, l)).join(" / ") || l("配置一致", "Same settings")}</p>
  ${table(
    [
      l("实验", "Experiment"),
      l("上限", "Limit"),
-     l("时限", "Deadline"),
      l("A 整批", "A batch"),
      l("B 整批", "B batch"),
-     l("B 关键作业完成时间", "B critical"),
    ],
    [
      values(base),
@@ -105,10 +91,8 @@ function cross(bundle: Bundle, l: Translator) {
            [
              l("本次变化", "Change"),
              "—",
-             "—",
              changeText(d.serialSavedMs, l),
              changeText(d.parallelSavedMs, l),
-             changeText(d.criticalSavedMs, l),
            ],
          ]
        : []),
@@ -125,7 +109,6 @@ function summary(r: SafeReport, l: Translator) {
   const a = s.total.serialMs!,
     b = s.total.parallelMs!,
     delta = s.total.savedMs!;
-  const critical = r.jobs.find((x) => x.critical)!;
   const label = (i: number) =>
     i ? l("B 并发", "B Parallel") : l("A 串行", "A Serial");
   const bars = [a, b]
@@ -135,39 +118,10 @@ function summary(r: SafeReport, l: Translator) {
     )
     .join("");
   const many = c.repeats !== 1;
-  const criticalRows = (["serialMs", "parallelMs"] as const).map((k, i) => [
-    label(i),
-    sec(critical.wait[k]),
-    sec(critical.duration[k]),
-    sec(s.critical[k]),
-    c.deadlineSeconds == null
-      ? l("未设", "None")
-      : r.rounds.filter((x, n) => n % 2 === i && x.onTime).length +
-        " / " +
-        c.repeats,
-  ]);
   const slower = r.jobs.filter((j) => j.duration.savedMs! < 0).length;
-  const conclusion = many
-    ? l(
-        "各项按策略单独取中位数，不能将各列中位数直接相加。",
-        "Each median is independent. Do not add the median columns.",
-      )
-    : l(
-        "并发时，关键作业的提交前等待",
-        "In B, the wait before the critical job was submitted was ",
-      ) +
-      changeText(critical.wait.savedMs, l).toLowerCase() +
-      l("，自身用时", ", its run time was ") +
-      changeText(critical.duration.savedMs, l).toLowerCase() +
-      l("，从本轮开始到作业完成的时间", " and delivery was ") +
-      changeText(s.critical.savedMs, l).toLowerCase() +
-      l("。", ".");
   return `<section class="hero"><div><div class="caps">${many ? l("整批耗时 · 中位数", "Batch time · medians") : l("整批耗时 · 单组", "Batch time · single pair")}</div>
  <strong>${changeText(delta, l)}</strong><p>${l("加速比", "Speedup")} ${s.speedup?.toFixed(3)}×　${l("降幅", "Reduction")} ${(100 * s.reduction!).toFixed(2)}%</p></div>
  <div>${bars}</div></section>
- <section><h2>${l("关键作业完成时间", "Critical delivery")} · ${jobName(critical.template, l)}</h2>
- ${table([l("策略", "Strategy"), l("提交前等待", "Wait"), l("作业用时", "Run time"), l("从轮次开始到完成", "Delivery"), l("按时轮数", "On time")], criticalRows)}
- <p>${conclusion}</p></section>
  <section><h2>${l("各作业用时", "Time per job")}</h2>
  ${table(
    [
@@ -230,7 +184,7 @@ function evidence(r: SafeReport, l: Translator) {
           o.apps.length,
         ];
       });
-      return `<section class="round"><h3>${x.round}　·　${start} UTC　·　${l("整批", "Batch")} ${sec(x.totalMs)}　·　${l("关键作业完成时间", "Critical")} ${sec(x.criticalMs)} ${x.onTime == null ? "" : x.onTime ? l("按时", "On time") : l("超时", "Late")}</h3>
+      return `<section class="round"><h3>${x.round}　·　${start} UTC　·　${l("整批", "Batch")} ${sec(x.totalMs)}</h3>
    ${table([l("证据", "Ref"), l("作业", "Job"), l("提交时刻", "Submitted"), l("等待", "Wait"), l("用时", "Run"), l("完成时间", "Delivery"), l("输出行 / 异常", "Rows / Issue"), l("应用数", "Apps")], jobs)}</section>`;
     })
     .join("");
@@ -262,7 +216,7 @@ function detail(r: SafeReport, l: Translator, reference: boolean) {
   return `<article><header><div class="brand"><strong>YarnPilot</strong><span>${l("真实历史  /  脱敏副本", "Recorded runs  /  Redacted copy")}　·　${r.experiment}</span></div>
  <h1>${reference ? l("对照实验", "Reference experiment") : l("串行与并发性能报告", "Serial and parallel performance")}</h1>
  <p class="muted">${stamp(r.started)} — ${stamp(r.ended)} UTC　·　${r.state}　·　${l("已核对", "Verified")} ${r.validation.verified}/${r.validation.planned}</p>
- <p>${l("集群", "Cluster")} ${c.cluster}　/　${l("队列", "Queue")} ${c.queue}　·　A ×1　B ×${c.limit}　·　${c.repeats} ${l("组", c.repeats === 1 ? "pair" : "pairs")}　·　${l("提交上限", "Budget")} ${c.budget}　·　${l("时限", "Deadline")} ${c.deadlineSeconds == null ? "—" : c.deadlineSeconds + " s"}</p>
+ <p>${l("集群", "Cluster")} ${c.cluster}　/　${l("队列", "Queue")} ${c.queue}　·　A ×1　B ×${c.limit}　·　${c.repeats} ${l("组", c.repeats === 1 ? "pair" : "pairs")}　·　${l("提交上限", "Budget")} ${c.budget}</p>
  </header>
  ${r.validation.inputsMatched != null ? `<p>${l("输入核对通过","Inputs matched")} ${r.validation.inputsMatched}/${r.validation.planned} · ${l("输出与预期一致","Outputs matched")} ${r.validation.outputsMatched}/${r.validation.planned}</p>` : ""}
  ${summary(r, l)}

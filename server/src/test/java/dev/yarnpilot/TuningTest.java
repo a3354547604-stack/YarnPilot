@@ -20,6 +20,17 @@ final class TuningTest {
             trial("BASELINE",1,100,""),trial("VERIFY",2,retest,"")));
     }
 
+    @Test void batchOnlyTrialsNeedNoDeliveryMetric(){
+        var list=results(80);
+        list.replaceAll(t->t.finish(t.ended(),t.elapsedMs(),null,t.issue()));
+        assertEquals(2,Tuning.verdict(rules,list).winner());
+        for(var legacy:List.of(new Rules(rules.candidates(),1,"CRITICAL",2,null,300,3600,6,5),
+                new Rules(rules.candidates(),1,"BATCH",2,1,300,3600,6,5))){
+            assertEquals("INVALID_TIME",list.getFirst().exclusion(legacy));
+            assertNull(Tuning.verdict(legacy,list).winner());
+        }
+    }
+
     @Test void limitsAndRotation(){
         var r=new Rules(List.of(1,2,4),1,"CRITICAL",3,90,240,3600,11,5);
         r.validate(4);

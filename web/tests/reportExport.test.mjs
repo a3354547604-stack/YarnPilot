@@ -162,15 +162,26 @@ test("三种格式只包含白名单字段，真实应用和自由文本不外�
   assert.equal(bundle.current.rounds[0].load.reason, "UNKNOWN");
   assert.equal(bundle.current.rounds[0].load.running, 0);
 });
-test("同输入同任务复跑按对照减当前计算，时限变化单独提示", () => {
+test("新方案无需指定单项作业即可导出和对照历史整批用时", () => {
+  const x = fixture();
+  delete x.item.spec.critical;
+  delete x.item.spec.deadlineSeconds;
+  x.data.perJob[0].critical = false;
+  const bundle = prepare(x, fixture("b"));
+  assert.equal(bundle.current.conditions.critical, null);
+  assert.equal(bundle.comparison.comparable, true);
+  assert.doesNotMatch(html(bundle, "zh"), /关键作业|星标|时限/);
+  assert.match(html(bundle, "zh"), /各作业用时/);
+});
+test("同输入同任务复跑按对照减当前计算，忽略旧版单项时限", () => {
   const current = fixture(),
     prior = fixture("b", 8800);
   prior.item.spec.deadlineSeconds = 15;
   const b = prepare(current, prior);
-  assert.deepEqual(b.comparison.changes, ["deadlineSeconds"]);
+  assert.deepEqual(b.comparison.changes, []);
   assert.equal(b.comparison.serialSavedMs, 0);
   assert.equal(b.comparison.parallelSavedMs, -300);
-  assert.match(html(b, "zh"), /按时次数不能直接比较/);
+  assert.doesNotMatch(html(b, "zh"), /时限|关键作业|按时次数/);
   assert.equal(b.current.jobs[0].observations[0].apps.length, 2);
 });
 test("跨输入、队列、集群或环境不比较，不将对照连接写入报告", () => {

@@ -100,6 +100,7 @@ test("自动优化预览不执行，刷新不重复提交，停止有确认，�
   });
   await page.goto(entry + "index.html?view=optimize#experiments");
   await expect(button("自动优化")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".optimizer-options")).not.toContainText(/优先优化|关键作业/);
   await page.locator("[name=repeats]").fill("2");
   await page.locator("[name=maxRounds]").fill("4");
   await expect(page.locator(".optimizer [role=alert]")).toContainText("预算");
@@ -108,7 +109,7 @@ test("自动优化预览不执行，刷新不重复提交，停止有确认，�
   await expect(page.locator(".optimizer-summary")).toContainText("12");
   expect(item).toMatchObject({
     experiment: "exp",
-    rules: { repeats: 2, maxRounds: 6, candidates: [1, 2] },
+    rules: { goal: "BATCH", deadlineSeconds: null, repeats: 2, maxRounds: 6, candidates: [1, 2] },
   });
   expect(writes).toEqual(["optimizations"]);
   await button("修改参数").click();

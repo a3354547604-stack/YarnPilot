@@ -598,6 +598,8 @@ test("双轮实验先核对后提交，重复刷新不重启，停止后无加�
         expect(id).toMatch(/^[a-f0-9]{32}$/);
         expect(req.headers()["x-yarnpilot-client"]).toEqual(binding.checked);
         const spec = req.postDataJSON();
+        expect(spec).not.toHaveProperty("critical");
+        expect(spec).not.toHaveProperty("deadlineSeconds");
         const tasks = spec.tasks.map(
           ({ template, input }: { template: string; input: string }) => ({
             template,
@@ -660,22 +662,21 @@ test("双轮实验先核对后提交，重复刷新不重启，停止后无加�
     await expect(page.locator(".exp-line")).toHaveCount(4);
     await button("4 项").click();
     await expect(page.locator(".plan-rounds")).toContainText("最多同时提交 4 项");
-    await button("重点关注 每日订单汇总").click();
     await page.getByRole("checkbox", { name: "访问日志分析" }).uncheck();
     await expect(button("3 项")).toHaveAttribute("aria-pressed", "true");
     await button("上移 每日订单汇总").click();
     await expect(page.locator(".exp-line").nth(1)).toContainText(
       "每日订单汇总",
     );
-    await expect(page.locator(".plan-focus")).toContainText("每日订单汇总");
+    await expect(page.getByRole("button",{name:/重点关注/})).toHaveCount(0);
     const controls = page.locator(".exp-limits");
     await expect(controls.getByRole("combobox")).toHaveAttribute("value", "1");
     await expect(controls.locator("input").first()).toHaveValue("6");
     await chooseOption(controls.getByRole("combobox"), "3");
     await expect(controls.locator("input").first()).toHaveValue("18");
     await controls.locator("summary").click();
+    await expect(controls.locator("input")).toHaveCount(1);
     await controls.locator("input").first().fill("6");
-    await controls.locator("input").last().fill("35");
     await expect(page.locator(".exp-budget")).toContainText("上限低于计划次数");
     let slots: number | null = 4;
     await page.route("**/experiments/*/capacity", route => route.fulfill({ json: {
@@ -734,10 +735,8 @@ test("双轮实验先核对后提交，重复刷新不重启，停止后无加�
     await button("按此方案新建").click();
     await expect(page.getByLabel("实验名称")).toHaveValue("");
     await expect(page.locator(".exp-line")).toHaveCount(3);
-    await expect(button("重点关注 每日订单汇总")).toHaveAttribute("aria-pressed", "true");
     await expect(controls.getByRole("combobox")).toHaveAttribute("value", "3");
     await expect(controls.locator("input").first()).toHaveValue("6");
-    await expect(controls.locator("input").last()).toHaveValue("35");
     await page.goto(base + "/?source=live&experiment=missing#experiments");
     await expect(page.locator(".experiments")).toContainText("找不到此实验");
     expect(writes).toEqual(["plans", "start", "stop"]);

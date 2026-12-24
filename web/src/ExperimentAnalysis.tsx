@@ -9,7 +9,6 @@ import {
   ShieldCheck,
   CircleAlert,
   History,
-  Star,
 } from "lucide-react";
 import type { Experiment } from "./Experiments";
 import { templates, type Template } from "./templates";
@@ -162,15 +161,7 @@ function Rail({
     </div>
   );
 }
-function Overview({
-  data,
-  item,
-  group,
-}: {
-  data: Report;
-  item: Experiment;
-  group: number;
-}) {
+function Overview({ data, group }: { data: Report; group: number }) {
   const total = pick(
     data.summary.total,
     data.rounds.map((x) => x.total),
@@ -181,16 +172,6 @@ function Overview({
     delta = total.savedMs!;
   const rate = group < 0 ? data.summary.reduction! : 1 - b / a;
   const ratio = group < 0 ? data.summary.speedup! : a / b;
-  const job = data.perJob.find((x) => x.critical)!;
-  const { deadlineSeconds: deadline } = item.spec;
-  const wait = metric(job, "waitBeforeSubmit", group);
-  const duration = metric(job, "duration", group);
-  const delivery = pick(
-    data.summary.critical,
-    data.rounds.map((x) => x.critical),
-    group,
-  );
-  const aggregate = group < 0;
   const rows = ["serial", "parallel"] as const;
   const max = Math.max(a, b);
   const label =
@@ -220,75 +201,6 @@ function Overview({
             <b>{time(total[k])}</b>
           </div>
         ))}
-      </section>
-      <section>
-        <div className="an-row">
-          <h3>
-            {name(job)} · {l("关键作业完成时间", "Critical delivery")}
-          </h3>
-          {deadline != null && (
-            <small>
-              {l("时限", "Deadline")} {deadline} s
-            </small>
-          )}
-        </div>
-        <div className={"an-equation" + (deadline == null ? " no-limit" : "")}>
-          <span />
-          <span>{l("提交前等待", "Before submit")}</span>
-          <span>{l("作业用时", "Run time")}</span>
-          <span>{l("从轮次开始到完成", "Delivery")}</span>
-          {deadline != null && <span>{l("达标", "On time")}</span>}
-          {rows.map((k, i) => {
-            const current = delivery[k].value!;
-            const count = data.rounds.filter(
-              (r, index) => index % 2 === i && r.onTime,
-            ).length;
-            return (
-              <div className="an-eqrow" key={k}>
-                <b>{i ? "B" : "A"}</b>
-                <span>{time(wait[k])}</span>
-                <span>
-                  {!aggregate && <em>+</em>}
-                  {time(duration[k])}
-                </span>
-                <b>
-                  {!aggregate && <em>=</em>}
-                  {time(delivery[k])}
-                </b>
-                {deadline != null &&
-                  (aggregate ? (
-                    <b>
-                      {count}/{item.spec.repeats}
-                    </b>
-                  ) : (
-                    <b
-                      className={
-                        current <= deadline * 1000 ? "an-gain" : "exp-late"
-                      }
-                    >
-                      {current <= deadline * 1000
-                        ? l("按时", "Yes")
-                        : l("超时", "No")}
-                    </b>
-                  ))}
-              </div>
-            );
-          })}
-        </div>
-        <p>
-          {aggregate
-            ? l(
-                "各列独立取中位数，不能直接相加。选择单组可查看计算过程。",
-                "Each median is independent. Select a pair to see the calculation.",
-              )
-            : l("并发时等待", "In B, wait time was ") +
-              change(wait.savedMs!).toLowerCase() +
-              l("，作业用时", ", run time was ") +
-              change(duration.savedMs!).toLowerCase() +
-              l("，完成时间", " and delivery was ") +
-              change(delivery.savedMs!, true).toLowerCase() +
-              l("。", ".")}
-        </p>
       </section>
     </div>
   );
@@ -358,16 +270,7 @@ function Jobs({ data, group }: { data: Report; group: number }) {
           const p = pairs[i];
           return (
             <div key={job.template} className="an-line">
-              <b>
-                {name(job)}{" "}
-                {job.critical && (
-                  <Star
-                    size={12}
-                    fill="currentColor"
-                    aria-label={l("关键作业", "Critical job")}
-                  />
-                )}
-              </b>
+              <b>{name(job)}</b>
               <span>
                 {time(p.serial)}
                 <Rail value={p.serial.value!} max={max} />
@@ -616,7 +519,7 @@ export function ExperimentAnalysis({
       )}
       {comparable ? (
         <>
-          <Overview data={data} item={item} group={group} />
+          <Overview data={data} group={group} />
           <div className="an-note">
             {group >= 0
               ? l(

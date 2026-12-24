@@ -150,7 +150,8 @@ final class Experiments {
             check(task!=null && task.input!=null && task.template!=null &&
                 Samples.FORMATS.containsKey(task.template) && templates.add(task.template),"BAD_PLAN");
         }
-        check(templates.contains(spec.critical),"BAD_PLAN");
+        // Older clients may still supply a focal job and its deadline. Never infer one.
+        check(spec.critical==null ? spec.deadlineSeconds==null : templates.contains(spec.critical),"BAD_PLAN");
         var binding=space.require();
         check(binding.checked().toString().equals(checked),"SOURCE_CHANGED");
         var slots=new ArrayList<Slot>();

@@ -11,7 +11,6 @@ import {
   Copy,
   Play,
   Plus,
-  Star,
 } from "lucide-react";
 import {
   say as l,
@@ -37,7 +36,6 @@ import {
   Allowance,
   PairPicker,
   LoadTable,
-  delivery,
   roundId,
   planned,
 } from "./ExperimentGroups";
@@ -50,11 +48,11 @@ type Choice = { template: Template; input: string };
 export type Spec = {
   name: string;
   queue: string;
-  critical: Template;
+  critical?: Template | null; // Legacy records only.
   limit: number;
   repeats: number;
   budget: number;
-  deadlineSeconds: number | null;
+  deadlineSeconds?: number | null;
   tasks: Choice[];
 };
 type Task = {
@@ -148,11 +146,9 @@ function preset(files: InputFile[], binding: Binding, queues: string[]): Spec {
     name: "",
     queue: initialQueue(queues),
     tasks: chosen,
-    critical: chosen[chosen.length - 1].template,
     limit: chosen.length,
     repeats: 1,
     budget: chosen.length * 2,
-    deadlineSeconds: null,
   };
 }
 export type ExperimentDraft = { spec: Spec; key: string };
@@ -173,7 +169,7 @@ function PlanEditor({
   binding: Binding;
 }) {
   const { files, spec } = editor;
-  const { tasks, limit, critical } = spec;
+  const { tasks, limit } = spec;
   const [adding, add] = useState<Template>();
   const set = (patch: Partial<Spec>, versions = files) => {
     const next = { ...spec, ...patch };
@@ -229,9 +225,6 @@ function PlanEditor({
       : tasks.filter((x) => x.template !== template);
     set({
       tasks: next,
-      critical: next.some((x) => x.template === critical)
-        ? critical
-        : next[0].template,
       limit: Math.max(2, Math.min(limit, next.length)),
     });
   }
@@ -298,12 +291,7 @@ function PlanEditor({
                   return (
                     <div className="exp-line" key={template}>
                       <span className="plan-task">
-                        <button type="button" aria-pressed={critical === template}
-                          aria-label={l("重点关注 ", "Track ") + label(template)}
-                          title={critical === template ? l("已重点关注", "Tracked job") : l("单独对比这项作业的完成时间", "Compare this job’s delivery time")}
-                          onClick={() => set({ critical: template })}>
-                          <Star size={16} fill={critical === template ? "currentColor" : "none"} />
-                        </button>
+                        <small>{i + 1}</small>
                         {label(template)}
                       </span>
                       {options.length ? (
@@ -369,16 +357,6 @@ function PlanEditor({
                     </div>
                   );
                 })}
-              </div>
-              <div className="plan-focus">
-                <Star size={15} fill="currentColor" />
-                <div>
-                  <b aria-live="polite">{l("重点关注 · ", "Tracking · ")}{label(critical)}</b>
-                  <p className="plan-hint">{l(
-                    "星标选中一项关键作业，单独比较从每轮开始到它完成要等多久。星标不改变执行顺序。",
-                    "Star a job to compare time from round start to its completion. This does not affect job order.",
-                  )}</p>
-                </div>
               </div>
             </div>
             <aside className="plan-summary">
@@ -474,14 +452,6 @@ function Overview({ item }: { item: Experiment }) {
           (Math.abs(gain) * 100).toFixed(1) +
           "%",
     ],
-    [
-      multi
-        ? l("关键作业完成时间中位数", "Median critical delivery")
-        : l("关键作业完成时间", "Critical delivery"),
-      duration(a?.criticalMs ?? null) + " → " + duration(b?.criticalMs ?? null),
-      label(item.spec.critical) +
-        l(" · 从每轮首次提交起算", " · From first submission"),
-    ],
   ];
   return (
     <div className="exp-metrics">
@@ -550,9 +520,6 @@ function Timeline({ item, pair, samples }: { item: Experiment; pair: number; sam
               {l("上限 ", "Limit ")}
               {r.limit}
             </small>
-            <small className={r.onTime === false ? "exp-late" : ""}>
-              {delivery(r)}
-            </small>
           </div>
           {r.tasks.map((x) => {
             const start = x.submitted && r.start ? x.submitted - r.start : null;
@@ -561,13 +528,6 @@ function Timeline({ item, pair, samples }: { item: Experiment; pair: number; sam
               <>
                 <span>
                   {label(x.template)}
-                  {item.spec.critical === x.template && (
-                    <Star
-                      size={13}
-                      fill="currentColor"
-                      aria-label={l("关键作业", "Critical job")}
-                    />
-                  )}
                 </span>
                 <span
                   className="exp-lane"
@@ -632,8 +592,8 @@ function Timeline({ item, pair, samples }: { item: Experiment; pair: number; sam
       />
       <small>
         {l(
-          "每轮从第一个作业提交时开始计时。星标作业的完成时间包含等待提交、排队、执行和输出核验。点击作业查看运行详情。",
-          "Both rounds start at first submission and include queuing and validation. Starred delivery is relative to the round start. Open a job for details.",
+          "每轮从第一个作业提交时开始计时。整轮耗时包含排队、执行和输出核验。点击作业查看运行详情。",
+          "Both rounds start at first submission and include queuing and validation. Open a job for details.",
         )}
       </small>
     </div>
@@ -743,8 +703,6 @@ function Report({
   const background = useSamples(item, livePair, pinned);
   const status = pinned ? background : samples;
   const ready = item.state === "READY";
-  const late =
-    item.state === "SUCCEEDED" && item.rounds.some((r) => r.onTime === false);
   const sameClient =
     !!binding &&
     item.checked === binding.checked &&
@@ -758,21 +716,14 @@ function Report({
         <span
           className={
             "badge " +
-            (late
-              ? "amber"
-              : item.state === "SUCCEEDED"
+            (item.state === "SUCCEEDED"
                 ? "green"
                 : item.state === "RUNNING"
                   ? "blue"
                   : "amber")
           }
         >
-          {late
-            ? l(
-                "执行成功 · 部分轮次的关键作业超时",
-                "Completed · Late deliveries",
-              )
-            : stateLabel(item.state)}
+          {stateLabel(item.state)}
         </span>
       </div>
       <div className="experiment-context">
@@ -815,7 +766,6 @@ function Report({
             <div className="exp-review" key={task.template}>
               <b>
                 {i + 1}　{label(task.template)}{" "}
-                {task.template === item.spec.critical ? "★" : ""}
               </b>
               <span>
                 {templates[task.template].engine} · {task.file}{" "}
@@ -824,8 +774,7 @@ function Report({
             </div>
           ))}
           <p>
-            {l(`每组先串行，再并发（最多 ${item.spec.limit} 个作业）`, `Each pair runs serially, then concurrently (up to ${item.spec.limit} jobs)`)} · {l("★ 重点关注 ", "★ Tracking ")}
-            {label(item.spec.critical)}
+            {l(`每组先串行，再并发（最多 ${item.spec.limit} 个作业）`, `Each pair runs serially, then concurrently (up to ${item.spec.limit} jobs)`)}
           </p>
           {sameClient && <p>{l("确认后，每轮将在集群空闲时开始。等待超时会停止实验。","After confirmation, each round waits for an idle cluster. A timeout stops the experiment.")}</p>}
           {sameClient && <Preflight item={item} value={capacity} />}
@@ -1057,7 +1006,16 @@ export function Experiments({
       setFiles(files);
       if (!resume)
         onDraft({
-          spec: spec ? { ...spec, name: "" } : preset(files, binding, queues),
+          spec: spec
+            ? {
+                name: "",
+                queue: spec.queue,
+                tasks: spec.tasks,
+                limit: spec.limit,
+                repeats: spec.repeats,
+                budget: spec.budget,
+              }
+            : preset(files, binding, queues),
           key: crypto.randomUUID().replaceAll("-", ""),
         });
     });
@@ -1298,7 +1256,7 @@ export function Experiments({
             </h2>
             <p>
               {l(
-                "点击「新建实验」，选择 2 至 4 个作业。YarnPilot 将用同一批输入跑两轮，比较总耗时和关键作业的完成时间。输出核验通过后可继续优化并发数。",
+                "点击「新建实验」，选择 2 至 4 个作业。YarnPilot 将用同一批输入跑两轮，比较整批耗时和各项作业的用时。输出核验通过后可继续优化并发数。",
                 "Compare serial and parallel delivery for 2–4 jobs with identical inputs. After a verified run, use Optimize to search for a concurrency limit.",
               )}
             </p>

@@ -8,7 +8,7 @@ const codes = new Set(
     "ENV_LEGACY ENV_UNKNOWN ENV_GAP ENV_TIMEOUT ENV_MISMATCH ENV_ACTIVITY LOAD_CHANGED OBSERVATION COMPARABLE INVALID INPUT_UNVERIFIED INPUT_MISSING " +
     "MATCHED VARIED UNKNOWN PENDING LEGACY LOAD NO_SAMPLES TRUNCATED GAPS CLUSTER QUEUE " +
     "WAITING RUNNING FINISHED KILLED SUCCEEDED FAILED CANCELLED CANCELING STOPPING QUEUED SUBMITTING BUDGET_EXHAUSTED " +
-    "NOT_SUBMITTED RUN_MISMATCH INPUT_CHANGED MISSING_APP APP_MISMATCH OUTPUT_MISMATCH INVALID_TIME NOT_STARTED INCOMPLETE NOT_COMPARABLE " +
+    "NOT_SUBMITTED RUN_MISMATCH INPUT_CHANGED MISSING_APP APP_MISMATCH OUTPUT_MISMATCH INVALID_TIME NOT_STARTED INCOMPLETE NOT_APPLICABLE NOT_COMPARABLE " +
     "QUEUE_MISSING QUEUE_AMBIGUOUS SOURCE_CHANGED PARTIAL TIMEOUT UNREACHABLE DENIED CLOCK CLOCK_CHANGE INVALID_RESPONSE EMPTY HTTP_ERROR " +
     "COUNTER_MISMATCH UNKNOWN_QUEUE CLIENT_FAILED CLIENT_BUSY COMPILE_FAILED KEY_MISSING BAD_USER HOST_IDENTITY"
   ).split(" "),
@@ -192,11 +192,11 @@ function project({ item, data }: RecordSource, cluster: string, queue: string) {
     conditions: {
       cluster,
       queue,
-      critical: template(spec.critical),
+      critical: spec.critical == null ? null : template(spec.critical),
       limit: number(spec.limit),
       repeats: number(spec.repeats),
       budget: number(spec.budget),
-      deadlineSeconds: number(spec.deadlineSeconds),
+      deadlineSeconds: number(spec.deadlineSeconds ?? null),
       loadComparison: code(item.loadComparison),
     },
     validation: {
@@ -226,11 +226,9 @@ export type Condition =
   | "queue"
   | "order"
   | "input"
-  | "critical"
   | "limit"
   | "budget"
-  | "repeats"
-  | "deadlineSeconds";
+  | "repeats";
 function compare(
   current: SafeReport,
   base: SafeReport,
@@ -249,11 +247,9 @@ function compare(
   for (const key of [
     "cluster",
     "queue",
-    "critical",
     "limit",
     "repeats",
     "budget",
-    "deadlineSeconds",
   ] as const)
     if (current.conditions[key] !== base.conditions[key]) changes.push(key);
   if (
@@ -279,7 +275,7 @@ function compare(
   const comparable =
     current.validation.comparable &&
     base.validation.comparable &&
-    changes.every((key) => key === "limit" || key === "deadlineSeconds");
+    changes.every((key) => key === "limit");
   const diff = (a: number | null, b: number | null) =>
     comparable && a != null && b != null ? b - a : null;
   return {
@@ -292,10 +288,6 @@ function compare(
     parallelSavedMs: diff(
       current.summary.total.parallelMs,
       base.summary.total.parallelMs,
-    ),
-    criticalSavedMs: diff(
-      current.summary.critical.parallelMs,
-      base.summary.critical.parallelMs,
     ),
   };
 }
