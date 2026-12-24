@@ -69,7 +69,7 @@ export function Limits({
         <details className="plan-advanced" onInvalidCapture={e => { e.currentTarget.open = true; }}>
           <summary>{l("可选限制", "Optional limits")}</summary>
           <label>
-            {l("整个实验最多提交几次？", "Maximum submissions across all rounds")}
+            {l("整个实验最多运行多少次作业？", "Maximum submissions across all rounds")}
             <input
               type="number"
               required
@@ -95,12 +95,12 @@ export function Limits({
               }
             />
           </label>
-          <p className="plan-hint">{l("达到提交上限就停止提交新作业。时限从每轮首次提交起算，超时只做标记。", "By default all jobs run. The deadline measures on-time delivery from the first submission of each round.")}</p>
+          <p className="plan-hint">{l("每交给集群一项作业就算一次。默认跑完所有轮次。星标时限从本轮第一项作业提交起算，超时只做标记。", "By default all jobs run. The deadline measures on-time delivery from the first submission of each round.")}</p>
         </details>
       </div>
       <div className="plan-total" aria-live="polite">
         <span>{spec.tasks.length}{l(" 项作业 × ", " jobs × ")}{2 * spec.repeats}{l(" 轮", " rounds")}</span>
-        <b>{l("计划提交 ", "Total submissions ")}{planned(spec)}{l(" 次", "")}</b>
+        <b>{l("计划运行 ", "Planned ")}{planned(spec)}{l(" 次作业", " jobs")}</b>
       </div>
       {(spec.budget !== planned(spec) || spec.deadlineSeconds !== null) &&
         <Allowance spec={spec} limitsOnly />}
@@ -123,7 +123,7 @@ export function Allowance({ spec, item, limitsOnly }: { spec: Spec; item?: Exper
             </b>
             <span>
               {l("计划 ", "Planned ")}
-              {total} {l("次提交", "submissions")}
+              {total} {l("次作业", "jobs")}
             </span>
           </>
         )}
@@ -167,7 +167,7 @@ export function Allowance({ spec, item, limitsOnly }: { spec: Spec; item?: Exper
                 "Budget exhausted. Remaining jobs skipped.",
               )
             : l(
-                "提交上限低于计划次数，部分作业会被跳过。",
+                "上限低于计划次数，部分作业会被跳过。",
                 "This budget stops new submissions before all rounds finish.",
               )}
           {l(

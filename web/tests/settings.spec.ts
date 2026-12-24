@@ -653,7 +653,7 @@ test("双轮实验先核对后提交，重复刷新不重启，停止后无加�
     await expect(page.getByLabel("实验名称")).toHaveValue("");
     await page.getByLabel("实验名称").fill("对照计划");
     await expect(page.locator(".exp-line")).toHaveCount(2);
-    await expect(page.locator(".plan-total")).toContainText("计划提交 4 次");
+    await expect(page.locator(".plan-total")).toContainText("计划运行 4 次作业");
     await expect(page.locator(".plan-parallel")).toHaveCount(0);
     await page.getByRole("checkbox", { name: "访问日志分析" }).check();
     await page.getByRole("checkbox", { name: "每日订单汇总" }).check();
@@ -676,14 +676,14 @@ test("双轮实验先核对后提交，重复刷新不重启，停止后无加�
     await controls.locator("summary").click();
     await controls.locator("input").first().fill("6");
     await controls.locator("input").last().fill("35");
-    await expect(page.locator(".exp-budget")).toContainText("提交上限低于计划次数");
+    await expect(page.locator(".exp-budget")).toContainText("上限低于计划次数");
     let slots: number | null = 4;
     await page.route("**/experiments/*/capacity", route => route.fulfill({ json: {
       queueMB: slots === null ? null : slots*512, requestMB: 512, slots,
       inputs: [{template:"keywords",rows:8,skipped:0,units:24,cents:0}],
     }}));
     await button("保存并核对").click();
-    await expect(button("确认启动 · 最多 6 次提交")).toBeEnabled();
+    await expect(button("确认启动 · 最多运行 6 次作业")).toBeEnabled();
     const capacity = page.locator(".exp-capacity");
     const inputsSummary = capacity.locator(".exp-input-check summary");
     await expect(inputsSummary).toBeVisible();
@@ -703,10 +703,10 @@ test("双轮实验先核对后提交，重复刷新不重启，停止后无加�
     expect(await capacity.innerText()).not.toMatch(/AM|512 MB/);
     await capacity.getByText("查看原因").click();
     expect(await capacity.innerText()).toContain("512 MB");
-    await expect(page.locator(".exp-budget")).toContainText("计划 18 次提交");
+    await expect(page.locator(".exp-budget")).toContainText("计划 18 次作业");
     expect(writes).toEqual(["plans"]);
     await page.reload();
-    await button("确认启动 · 最多 6 次提交").click();
+    await button("确认启动 · 最多运行 6 次作业").click();
     await expect(
       page.getByRole("progressbar", { name: "实验进度" }),
     ).toHaveAttribute("max", "18");

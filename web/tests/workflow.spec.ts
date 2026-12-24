@@ -280,7 +280,7 @@ test("实验在原位补输入，切页后恢复顺序、预算与绑定版本�
   );
   await expect(page.getByRole("combobox", { name: "YARN 队列" })).toHaveText("analytics");
   await expect(page.locator(".exp-limits input").first()).toHaveValue("6");
-  await expect(page.locator(".exp-budget")).toContainText("提交上限低于计划次数");
+  await expect(page.locator(".exp-budget")).toContainText("上限低于计划次数");
   await expect(save).toBeEnabled();
   await button(page, "运行记录").click();
   files[1] = { ...files[1], id: "replacement" };
@@ -1285,4 +1285,44 @@ test("切换目录等待响应时不沿用上一目录的文件数和占用", as
     finish();
   }
   await expect(count).toHaveText("0 项");
+});
+
+test("耗时明细只拆分可核对的总时长，阶段和批次成本按需展开", async ({page}) => {
+  await setup(page);
+  const id = "b".repeat(32);
+  const plan = {
+    id, draft: {template:"wordcount", name:"测试用时", queue:"default"},
+    data:input, binding, output:"/out",
+    expected:{units:3,invalid:0,cents:0,lines:[]},
+  };
+  await page.route("**/work/runs?includeOrigin=true", route => route.fulfill({json:[{
+    plan, submitted:"2026-01-01T00:00:00Z", ended:"2026-01-01T00:00:30Z",
+    state:"SUCCEEDED", apps:[], log:"", issue:"", output:[],
+  }]}));
+  let reads = 0;
+  await page.route("**/work/runs/*/timing", route => route.fulfill({json:{
+    scope:"experiment", cleanupState:"CHECK",
+    run: ++reads === 1 ? {
+      elapsedMs:30000, yarnMs:20000, outsideMs:10000, launchWaitMs:8000,
+      trace:{stages:{Map:40,verify:0},events:[]},
+    } : {elapsedMs:30000,yarnMs:null,outsideMs:null,launchWaitMs:null},
+    input:{preparationMs:2300,copyMs:1800,cleanupMs:null},
+  }}));
+  await page.goto(origin + "#runs");
+  const panel = page.locator(".run-timing");
+  await panel.locator(":scope > summary").click();
+  await expect(panel.locator(".timing-share")).toBeVisible();
+  await expect(panel.locator(".timing-parts dd")).toHaveText(["20.00 s","10.00 s"]);
+  await expect(panel.locator(".timing-note")).toContainText("8.00 s");
+  await expect(panel.getByText("临时文件需复核")).toBeVisible();
+  await expect(panel.getByText("Map 任务累计")).not.toBeVisible();
+  await panel.getByText("执行步骤").click();
+  await expect(panel.getByText("Map 任务累计")).toBeVisible();
+  await expect(panel.getByText("0 ms",{exact:true})).toBeVisible();
+  await panel.getByText("整批作业共享的输入副本").click();
+  await expect(panel.getByText("2.30 s")).toBeVisible();
+  await button(page,"刷新耗时").click();
+  await expect(panel.locator(".timing-share")).toHaveCount(0);
+  await expect(panel.locator(".timing-parts dd")).toHaveText(["—","—"]);
+  expect(reads).toBe(2);
 });

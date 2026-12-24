@@ -680,24 +680,57 @@ dialog.add-input {
   font-size: 13px;
 }
 
-.run-timing dl {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr));
-  gap: 8px 24px;
-  margin: 12px 0;
+.live-work .run-timing {
+  background: color-mix(in srgb, var(--selected) 54%, transparent);
+  border-radius: 19px;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
 }
-.run-timing dl > div {
+.run-timing summary, .timing-total, .run-timing dl > div {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
-.run-timing dd {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-  font-weight: 650;
-  white-space: nowrap;
+.run-timing summary { list-style: none; padding: 13px 0; }
+.run-timing summary::-webkit-details-marker { display: none; }
+.run-timing > summary { justify-content: flex-start; padding: 14px 17px; }
+.run-timing summary svg { color: var(--key); flex: none; }
+.run-timing summary svg:last-child { margin-left: auto; }
+.run-timing[open] > summary svg:last-child,
+.timing-section[open] > summary svg { transform: rotate(180deg); }
+.timing-content { padding: 0 18px 10px; }
+.timing-total { color: var(--sub); font-size: 13px; }
+.timing-total b { font-size: 20px; color: var(--ink); letter-spacing: -.03em; }
+.timing-share {
+  display: flex;
+  height: 9px;
+  margin-top: 9px;
+  border-radius: 10px;
+  overflow: hidden;
 }
-.live-work .run-timing p { margin: 8px 0 14px; line-height: 1.6; }
+.timing-share span:first-child, .timing-parts dt::before { background: var(--blue); }
+.timing-share span:last-child, .timing-parts div:last-child dt::before { background: #099e91; }
+.run-timing dl { margin: 10px 0; display: grid; gap: 8px 24px; }
+.run-timing dl.timing-parts { grid-template-columns: repeat(auto-fit,minmax(min(100%,195px),1fr)); }
+.timing-parts dt { display: flex; gap: 7px; align-items: center; }
+.timing-parts dt::before { content: ""; width: 8px; height: 8px; flex: none; border-radius: 50%; }
+.run-timing dd { margin: 0; font-weight: 650; white-space: nowrap; }
+.live-work .run-timing p { margin: 6px 0 9px; font-size: 12px; color: var(--sub); line-height: 1.65; }
+.live-work .run-timing .timing-section {
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+  margin: 0;
+  box-shadow: inset 0 1px color-mix(in srgb,var(--ink) 10%,transparent);
+}
+.timing-section dl { margin: 0 0 12px; }
+.timing-section .timing-included { padding-left: 16px; font-size: 12px; color: var(--sub); }
+.run-timing .timing-content > .more { font-size: 12px; margin-top: 2px; gap: 6px; }
+@media (prefers-reduced-motion: no-preference) {
+  .run-timing summary svg:last-child { transition: transform .2s ease; }
+  .run-timing[open] .timing-content, .timing-section[open] dl { animation: env-entry .18s ease-out both; }
+}
 
 .env-status {
   margin: 14px 0;

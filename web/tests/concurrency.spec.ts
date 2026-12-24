@@ -25,7 +25,7 @@ test("三节点实验 · 预估、真实运行、结束提示与回读", async (
   await check.locator(".exp-input-check summary").click();
   await expect(check).toContainText("40,000");
   await expect(check).toContainText("10,000");
-  await page.getByRole("button",{name:"确认启动 · 4 次提交"}).click();
+  await page.getByRole("button",{name:"确认启动 · 运行 4 次作业"}).click();
   await expect(page.locator(".live-job").first()).toContainText(/运行中/, {timeout:80000});
   if(limited) {
     const reason = page.locator(".live-job .exp-reason");

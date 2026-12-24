@@ -378,7 +378,7 @@ function PlanEditor({
                 <div>
                   <b aria-live="polite">{l("重点关注 · ", "Tracking · ")}{label(critical)}</b>
                   <p className="plan-hint">{l(
-                    "点星标选择一项，单独比较从本轮开始到它完成用了多久。星标不影响执行顺序。",
+                    "想先看到哪项结果，就点它旁边的星。报告会比较两轮各要等多久才能拿到这项结果，包括前面等待的时间。星标不会让它提前运行。",
                     "Star a job to compare time from round start to its completion. This does not affect job order.",
                   )}</p>
                 </div>
@@ -923,9 +923,9 @@ function Report({
           >
             <Play size={15} />
             {l("确认启动 · ", "Start · ")}
-            {item.spec.budget < planned(item.spec) && l("最多 ", "Up to ")}
+            {item.spec.budget < planned(item.spec) ? l("最多运行 ", "Run up to ") : l("运行 ", "Run ")}
             {item.spec.budget}
-            {l(" 次提交", " submissions")}
+            {l(" 次作业", " jobs")}
           </button>
         )}
       </div>

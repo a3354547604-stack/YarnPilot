@@ -103,7 +103,7 @@ test("真实 HDFS 上传、词频提交、应用跟踪和刷新恢复", async ({
     "green",
     "1",
   ]);
-  await side.locator(".run-timing summary").click();
+  await side.locator(".run-timing > summary").click();
   await expect(side.locator(".run-timing")).toContainText(/Map 任务累计|Map task sum/);
   await expect(side.locator(".run-timing dd").nth(1)).toHaveText(/[0-9]+ (ms|s)$/);
   await side.locator("summary").last().click();
@@ -207,7 +207,7 @@ test("真实实验报告可追到单次作业耗时", async ({ page }) => {
     await expect(row).toContainText(/YARN [0-9.]+ s/);
   }
   await rows.first().locator("a").first().click();
-  await page.locator(".run-timing summary").click();
+  await page.locator(".run-timing > summary").click();
   const panel = page.locator(".run-timing");
   await expect(panel).toContainText(/整批作业共享|Shared batch input/);
   await expect(panel).toContainText(/Map 任务累计|Map task sum/);
