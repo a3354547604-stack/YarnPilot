@@ -4,9 +4,9 @@
 
 在浏览器里查看集群状态，向 HDFS 上传输入文件，提交 MapReduce 或 Hive 作业。YarnPilot 会记录每次运行的输入、耗时和输出，帮你判断作业慢在排队还是计算，以及增加并发能否让关键任务提前完成。
 
-[下载稳定版](https://github.com/a3354547604-stack/YarnPilot/releases/tag/v0.5.0) · [使用指南](server/QUICKSTART.md) · [Docker 部署](deploy/README.md) · [更新日志](CHANGELOG.md) · [路线图](ROADMAP.md)
+[下载稳定版](https://github.com/a3354547604-stack/YarnPilot/releases/tag/v0.5.1) · [使用指南](server/QUICKSTART.md) · [Docker 部署](deploy/README.md) · [更新日志](CHANGELOG.md) · [路线图](ROADMAP.md)
 
-> **开发分支 · v0.5.1 预览**　alpha.15 在后台检查并发条件，预计作业会排队时才提醒。到「作业中心 → 性能实验 → 性能分析」核对输入、输出、应用峰值和调度限制。旧文件原位保留。试用当前代码请从源码构建。下方的预编译包均为 [v0.5.0 稳定版](https://github.com/a3354547604-stack/YarnPilot/tree/main)。[查看本轮验收](plans/v0.5.1/ACCEPTANCE.md)
+> **v0.5.1**　作业提交前核对输入和队列，运行时查看排队原因，结束后对照串行与并发的整批耗时。在「作业中心 → 性能实验 → 性能分析」可查看不同作业的 YARN 应用在启动后是否有重叠。旧文件原位保留。[查看验收记录](plans/v0.5.1/ACCEPTANCE.md)
 
 ## 并发翻倍，能快多少？
 
@@ -31,26 +31,26 @@
 
 ## 快速开始
 
-### 运行当前开发分支
+### 从源码运行 v0.5.1
 
 准备好 Git、Docker 和 Compose。首次构建需要联网。工作台不包含 Hadoop 集群，可接入已有环境或[搭建本地测试集群](lab/README.md)。
 
 ```sh
-git clone --branch codex/v0.5.1-workflow --single-branch https://github.com/a3354547604-stack/YarnPilot.git
+git clone --branch v0.5.1 --single-branch https://github.com/a3354547604-stack/YarnPilot.git
 cd YarnPilot
 docker compose up -d --build --wait
 ```
 
-已有本分支源码时，在仓库根目录运行最后一行即可。当前分支的接入步骤见下文。
+已有 v0.5.1 源码时，在仓库根目录运行最后一行即可。
 
 ### 直接使用稳定版
 
-想试用正式发布的功能，可选以下两种安装方式。安装后请按 [稳定版指南](https://github.com/a3354547604-stack/YarnPilot/blob/v0.5.0/server/QUICKSTART.md) 操作。
+想试用正式发布的功能，可选以下两种安装方式。安装后请按 [稳定版指南](https://github.com/a3354547604-stack/YarnPilot/blob/v0.5.1/server/QUICKSTART.md) 操作。
 
 | 运行方式 | 下载 | 如何启动 |
 | --- | --- | --- |
-| Docker 离线镜像 · Linux amd64 | [Docker ZIP](https://github.com/a3354547604-stack/YarnPilot/releases/download/v0.5.0/YarnPilot-0.5.0-docker-linux-amd64.zip) | 准备 Docker 和 Compose。Windows 启动 Docker Desktop 后双击 `start.cmd`，Linux 或 WSL 在解压目录运行 `sh start.sh`。 |
-| 本机 Java 21 | [原生 ZIP](https://github.com/a3354547604-stack/YarnPilot/releases/download/v0.5.0/YarnPilot-0.5.0.zip) | Windows 双击 `start-yarnpilot.cmd`，或在解压目录运行 `java -jar server/target/yarnpilot.jar`。 |
+| Docker 离线镜像 · Linux amd64 | [Docker ZIP](https://github.com/a3354547604-stack/YarnPilot/releases/download/v0.5.1/YarnPilot-0.5.1-docker-linux-amd64.zip) | 准备 Docker 和 Compose。Windows 启动 Docker Desktop 后双击 `start.cmd`，Linux 或 WSL 在解压目录运行 `sh start.sh`。 |
+| 本机 Java 21 | [原生 ZIP](https://github.com/a3354547604-stack/YarnPilot/releases/download/v0.5.1/YarnPilot-0.5.1.zip) | Windows 双击 `start-yarnpilot.cmd`，或在解压目录运行 `java -jar server/target/yarnpilot.jar`。 |
 
 启动后打开 [本机工作台](http://127.0.0.1:8080/)。默认地址只允许本机访问。工作台采用单用户免登录模式，请勿直接暴露到公网。
 

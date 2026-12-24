@@ -1,4 +1,4 @@
-# YarnPilot Web · v0.5.1-alpha.15
+# YarnPilot Web · v0.5.1
 
 新验收用例 `npx playwright test concurrency.spec.ts --workers=1` 会真实提交，限独立本地实验环境。需要 YARNPILOT_LAB、YP_START_PAIR（已核对、未启动的两模板单组实验 ID）、YP_AM_MB（本次三节点场景为 768 或 1536）。前置条件见[验收](../plans/v0.5.1/ACCEPTANCE.md)。请勿对共享工作区设置该变量。
 

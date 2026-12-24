@@ -1,6 +1,6 @@
 # YarnPilot 版本路线图
 
-最新正式版为 [v0.5.0](https://github.com/a3354547604-stack/YarnPilot/releases/tag/v0.5.0)，此前版本见[发行记录](https://github.com/a3354547604-stack/YarnPilot/releases)。`main` 指向最新稳定版。每版单独确认范围并验收，P0、P1 是累计交付目标。
+最新正式版为 [v0.5.1](https://github.com/a3354547604-stack/YarnPilot/releases/tag/v0.5.1)，此前版本见[发行记录](https://github.com/a3354547604-stack/YarnPilot/releases)。`main` 指向最新稳定版。每版单独确认范围并验收，P0、P1 是累计交付目标。
 
 | 版本 | 用户能完成的事 | 验收重点 |
 |---|---|---|
@@ -10,7 +10,7 @@
 | [v0.4](plans/v0.4/PLAN.md) | 定位关键作业延误，比较两次实验的运行条件和耗时，分享脱敏报告，按证据排查失败 | [验收记录](plans/v0.4/ACCEPTANCE.md) 包含本地多容器、双 RegionServer、离线报告、本地诊断和升级回退验证 |
 | [v0.4.1](plans/v0.4.1/PLAN.md) | 按只读监控或作业管理引导接入 | [实测](plans/v0.4.1/ACCEPTANCE.md)区分服务和客户端地址，显示能力与排错指引 |
 | [v0.5](plans/v0.5/PLAN.md) | 按预算搜索并发数、复测、采用或恢复方案 | [正式版验收记录](plans/v0.5/ACCEPTANCE.md)，失败项排除，无稳定收益时保留基线 |
-| [v0.5.1](plans/v0.5.1/PLAN.md) | 在作业或实验中补输入、切页续填、查看执行进度、核对优化结论 | [alpha.15 待审查](plans/v0.5.1/ACCEPTANCE.md)，三节点并发实测、AM 预检、实时排队状态与[后续计划](plans/v0.5.1/FOLLOW_UP.md) |
+| [v0.5.1](plans/v0.5.1/PLAN.md) | 在作业或实验中补输入、切页续填、查看执行进度、核对优化结论 | [正式版验收记录](plans/v0.5.1/ACCEPTANCE.md)，三节点并发实测、AM 预检、实时排队状态与[后续计划](plans/v0.5.1/FOLLOW_UP.md) |
 | v0.6 | 从设置进入模型配置，测试连接，使用有证据的 AI 诊断 | 可自定义服务地址、模型名、密钥和超时，预览脱敏内容，断网可回退本地规则 |
 | v0.7 | 用自然语言查询运行记录、生成实验并确认执行 | 展示目标集群、输入、任务数与预算，确认后按原参数执行，拒绝后零提交 |
 | v0.8 | 在多个连接间切换，使用模板、通知、真实历史回放和双语帮助中心 | 集群隔离，回放带来源和时间，帮助内容能定位原始命令和指标 |
