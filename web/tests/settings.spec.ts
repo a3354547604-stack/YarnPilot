@@ -753,7 +753,11 @@ test("HBase 检查与启用分开，按键回读不使用本机记录兜底", as
   const client = {
     profile: profile.id,
     actor: "test",
-    target: { mode: "local" },
+    target: { mode: "local", root: "/work" },
+    fs: "hdfs://test",
+    url: profile.url,
+    info: { readable: "yes", writable: "yes" },
+    ready: true,
     cluster: "123",
     checked: "2026-01-01T00:00:00Z",
   };
@@ -855,6 +859,12 @@ test("HBase 检查与启用分开，按键回读不使用本机记录兜底", as
       }
       return route.fulfill({ status: 503, json: { code: "UNREACHABLE" } });
     });
+    await page.goto(base + "/#settings");
+    await page.getByRole("button", { name: "HBase 同步设置", exact:true }).click();
+    await expect(page.locator(".hb-connect")).toBeVisible();
+    await page.reload();
+    await expect(page.locator(".hb-connect")).toBeVisible();
+    expect(writes).toEqual([]);
     await page.goto(base + "/?source=live#metrics");
     const button = (name: string) =>
       page.getByRole("button", { name, exact: true });

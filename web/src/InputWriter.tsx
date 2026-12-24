@@ -119,6 +119,25 @@ type WriterProps = {
 };
 
 export const jobLimit = 2 * 1024 * 1024;
+
+// A read-only file may be parsed again with another template. Offer it for
+// explicit selection, but only preselect a file with the requested format.
+export function jobInputs(files: InputFile[], template: Template, selected = "") {
+  const kind = templates[template].input;
+  return files.filter(f => !(f.size > jobLimit) && (
+    f.kind === kind || f.meta?.source === "registered" || (f.meta && f.id === selected)
+  ));
+}
+
+export function defaultInput(options: InputFile[], template: Template) {
+  return options.find(f => f.kind === templates[template].input);
+}
+
+export function inputOption(f: InputFile, template: Template) {
+  return f.name + (f.version > 0 ? l(" · 旧版 ", " · legacy ") + f.version : "")
+    + " · " + f.rows.toLocaleString() + l(" 行", " rows")
+    + (f.kind === templates[template].input ? "" : l(" · 需核对格式", " · Check format"));
+}
 export function sizeLabel(n: number) {
   if (!Number.isFinite(n)) return "—";
   const scale = Math.max(

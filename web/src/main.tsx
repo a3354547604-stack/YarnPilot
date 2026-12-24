@@ -154,7 +154,7 @@ function Dashboard() {
   const [panel, setPanel] = useState<{ detail: Detail; stamp: string } | null>(
     null,
   );
-  const reading = useLive(config, page === "settings");
+  const reading = useLive(config, page === "settings" && !storageView);
   const { status, sample: s } = reading;
   const profile = config.profile;
   const [findApp, setFindApp] = useState(false);
@@ -454,6 +454,10 @@ function Dashboard() {
     navigate("settings", {}, true, "", url);
   }
   function content() {
+    // Normal settings deliberately pause sampling. A direct sync link must
+    // check its cluster just like the history page before rendering the form.
+    if (storageView && !config.dirty && profile && (checking || status === "loading"))
+      return <div className="skeleton" role="status" aria-label={t("Loading")}><div /><div /><div /></div>;
     if (storageView && workClient && !config.dirty && !checking)
       return <HBasePanel key={"sync-" + workClient.checked} binding={workClient} manage
         back={() => navigate("settings")}
@@ -573,7 +577,7 @@ function Dashboard() {
               </p>
             )}
           </section>
-          {workClient && !config.dirty && !checking && <section className="panel config storage-settings" data-glass=".54">
+          {binding && !clientChanged && !reading.changed && !config.dirty && !checking && <section className="panel config storage-settings" data-glass=".54">
             <h2>{en ? "Data storage" : "数据存储"}</h2>
             <p>{en ? "Optionally archive job and experiment metrics in HBase. Local history remains available without it." : "按需将作业和实验指标同步到 HBase。未启用时仍可查看本机运行记录。"}</p>
             <button className="soft" onClick={() => openStorage()}>

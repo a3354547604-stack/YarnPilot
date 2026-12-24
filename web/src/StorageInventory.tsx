@@ -617,18 +617,25 @@ export function StorageInventory({ binding, back, browse, openRun }: Props) {
     let live = true;
     setLoading(true);
     setError("");
-    const timer = setTimeout(() => {
-      api<Snapshot>("/storage", "GET", undefined, binding)
-        .then((snapshot) => {
-          if (live) setData(snapshot);
-        })
-        .catch((e) => {
-          if (live) setError(problem(e));
-        })
-        .finally(() => {
-          if (live) setLoading(false);
-        });
-    }, 60);
+    // The server permits one scan at a time. Retry only explicit contention
+    // on this read-only endpoint, and never after leaving this workspace.
+    const backoff = [450, 1100, 2200];
+    let timer: number;
+    async function scan(attempt = 0) {
+      try {
+        const snapshot = await api<Snapshot>("/storage", "GET", undefined, binding);
+        if (live) setData(snapshot);
+      } catch (e) {
+        if (!live) return;
+        if (e instanceof Error && e.message === "CLIENT_BUSY" && attempt < backoff.length) {
+          timer = window.setTimeout(() => void scan(attempt + 1), backoff[attempt]);
+          return;
+        }
+        setError(problem(e));
+      }
+      if (live) setLoading(false);
+    }
+    timer = window.setTimeout(() => void scan(), 60);
     return () => {
       live = false;
       clearTimeout(timer);

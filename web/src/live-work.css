@@ -5,6 +5,21 @@
 .live-work .studio-controls.vertical {
   grid-template-columns: minmax(0, 1fr);
 }
+.list-steps { display: none; }
+@media (max-width: 820px) {
+  .live-work .list-steps {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .live-work .list-steps .soft { padding: 0; width: 34px; height: 34px; }
+  .live-work .filter-runs + .list-steps { margin-top: 8px; }
+  .live-work .studio-list > button { scroll-snap-align: start; }
+}
 .live-work .upload-entry {
   margin-top: 22px;
 }
@@ -610,12 +625,12 @@ dialog.directory[open] {
 .live-work .file-meta code {
   overflow-wrap: anywhere;
 }
-.live-work .filter-runs + .studio-list {
+.live-work .filter-runs ~ .run-list {
   margin-top: 8px;
   max-height: 445px;
 }
 @media (max-width: 820px) {
-  .live-work .filter-runs + .studio-list {
+  .live-work .filter-runs ~ .run-list {
     max-height: none;
   }
 }

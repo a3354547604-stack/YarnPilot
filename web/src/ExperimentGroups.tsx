@@ -95,7 +95,7 @@ export function Limits({
               }
             />
           </label>
-          <p className="plan-hint">{l("每交给集群一项作业就算一次。默认跑完所有轮次。星标时限从本轮第一项作业提交起算，超时只做标记。", "By default all jobs run. The deadline measures on-time delivery from the first submission of each round.")}</p>
+          <p className="plan-hint">{l("同一项作业每运行一轮就计一次。默认跑完所有轮次。星标时限从本轮第一项作业提交起算，超时只做标记。", "Each job counts once per round. The deadline starts at the first submission in each round. Missing it is recorded without stopping the experiment.")}</p>
         </details>
       </div>
       <div className="plan-total" aria-live="polite">

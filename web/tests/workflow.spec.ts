@@ -1326,3 +1326,52 @@ test("耗时明细只拆分可核对的总时长，阶段和批次成本按需�
   await expect(panel.locator(".timing-parts dd")).toHaveText(["—","—"]);
   expect(reads).toBe(2);
 });
+
+test("两页同时查看用量时只重试繁忙的只读请求，离开后取消", async ({page}) => {
+  const {writes} = await setup(page);
+  let calls = 0;
+  await page.route("**/work/storage", route => {
+    expect(route.request().method()).toBe("GET");
+    calls++;
+    if (calls !== 2) return route.fulfill({status:409, json:{code:"CLIENT_BUSY"}});
+    return route.fulfill({json:{
+      sizes:{".":{space:4,logical:2,files:1,directories:0,namesQuota:-1,spaceQuota:-1}},
+      issues:{},availability:{},outputs:[],temporary:[],at:new Date().toISOString(),
+    }});
+  });
+  await page.goto(origin+"#data");
+  await button(page,"存储用量").click();
+  await expect(page.locator(".si-main")).toBeVisible();
+  expect(calls).toBe(2);
+  await button(page,"刷新存储用量").click();
+  await expect.poll(() => calls).toBe(3);
+  await button(page,"返回文件").click();
+  await page.waitForTimeout(700);
+  expect(calls).toBe(3);
+  expect(writes).toEqual([]);
+});
+
+test("窄屏可逐项切换模板，只读文件跨格式需明确选择，实验优先匹配格式", async ({page}) => {
+  const {writes} = await setup(page);
+  const other = {...input,version:0,id:"other",meta:{source:"registered"},size:10};
+  const search = {...other,kind:"search",id:"search",name:"search.txt",meta:{source:"upload"}};
+  await page.route("**/work/data", r=>r.fulfill({json:[other,search]}));
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(origin+"#jobs");
+  const control = page.locator("#job-input-version");
+  await expect(control).toHaveAttribute("value","other");
+  await expect(button(page,"上一项")).toBeDisabled();
+  await button(page,"下一项").click();
+  await expect(control).toHaveAttribute("value","search");
+  await chooseOption(control,"other");
+  await expect(control).toContainText("需核对格式");
+  await button(page,"下一项").click();
+  await expect(control).toHaveAttribute("value","");
+  await expect(button(page,"核对作业")).toBeDisabled();
+  await button(page,"性能实验").click();
+  await button(page,"新建实验").click();
+  await expect(page.getByLabel("电商搜索热词输入文件")).toHaveAttribute("value","search");
+  await page.locator(".exp-choices label").filter({hasText:"访问日志分析"}).click();
+  await expect(page.getByLabel("访问日志分析输入文件")).toHaveAttribute("value","");
+  expect(writes).toEqual([]);
+});

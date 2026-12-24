@@ -21,7 +21,7 @@ import {
   problem,
   type Binding,
 } from "./work";
-import { AddInput, formatLabel, type InputFile } from "./InputWriter";
+import { AddInput, formatLabel, jobInputs as source, defaultInput, inputOption, type InputFile } from "./InputWriter";
 import { ExperimentArchiveLink } from "./HBasePanel";
 import { focusChoice } from "./ChoiceTrack";
 import { templates, templateIds, type Template } from "./templates";
@@ -124,13 +124,10 @@ export type Experiment = {
 const label = (key: Template) => t(templates[key].label);
 const duration = (ms: number | null) =>
   ms === null || ms < 0 ? "—" : (ms / 1000).toFixed(1) + l(" 秒", " s");
-function source(template: Template, files: InputFile[]) {
-  return files.filter((x) => (x.kind === templates[template].input || x.meta?.source === "registered") && !(x.size>2097152));
-}
 function preset(files: InputFile[], binding: Binding, queues: string[]): Spec {
   const tasks = templateIds.map((template) => {
-    const options = source(template, files);
-    const file = options[0];
+    const options = source(files, template);
+    const file = defaultInput(options, template);
     return { template, input: file?.id ?? "" };
   });
   const available = tasks.filter(
@@ -194,7 +191,7 @@ function PlanEditor({
     });
   };
   const missing = tasks.filter(
-    (x) => !source(x.template, files).some((f) => f.id === x.input),
+    (x) => !source(files, x.template).some((f) => f.id === x.input),
   );
   const lacksHive = tasks.some((x) => missingHive(binding, x.template));
   const invalidQueue = !validQueueName(spec.queue);
@@ -220,13 +217,13 @@ function PlanEditor({
     set({ tasks: next });
   }
   function toggle(template: Template, checked: boolean) {
-    const options = source(template, files);
+    const options = source(files, template);
     const next = checked
       ? [
           ...tasks,
           {
             template,
-            input: options[0]?.id ?? "",
+            input: defaultInput(options, template)?.id ?? "",
           },
         ]
       : tasks.filter((x) => x.template !== template);
@@ -296,7 +293,7 @@ function PlanEditor({
               </div>
               <div className="exp-inputs">
                 {tasks.map(({ template, input }, i) => {
-                  const options = source(template, files);
+                  const options = source(files, template);
                   const present = options.some((x) => x.id === input);
                   return (
                     <div className="exp-line" key={template}>
@@ -323,7 +320,7 @@ function PlanEditor({
                           )}
                           options={options.map((f) => ({
                             value: f.id,
-                            label: f.name+(f.version>0?l(" · 旧版 "," · legacy ")+f.version:"")+" · "+f.rows.toLocaleString()+" "+l("行","rows"),
+                            label: inputOption(f, template),
                           }))}
                         />
                       ) : (
@@ -378,7 +375,7 @@ function PlanEditor({
                 <div>
                   <b aria-live="polite">{l("重点关注 · ", "Tracking · ")}{label(critical)}</b>
                   <p className="plan-hint">{l(
-                    "想先看到哪项结果，就点它旁边的星。报告会比较两轮各要等多久才能拿到这项结果，包括前面等待的时间。星标不会让它提前运行。",
+                    "星标选中一项关键作业，单独比较从每轮开始到它完成要等多久。星标不改变执行顺序。",
                     "Star a job to compare time from round start to its completion. This does not affect job order.",
                   )}</p>
                 </div>

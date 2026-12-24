@@ -186,7 +186,7 @@ export function problem(error: unknown) {
     ],
     BAD_PLAN: [
       "请选择 2 至 4 个不同模板，核对关键作业和并发上限。",
-      "Choose 2–4 distinct jobs and check the priority job and limit.",
+      "Choose 2–4 distinct jobs and check the tracked job and concurrency limit.",
     ],
     BAD_QUEUE: [
       "队列名以字母、数字或下划线开头，后面还可用点和短横线，最多 64 个字符。",

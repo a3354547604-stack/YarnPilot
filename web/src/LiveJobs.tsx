@@ -6,6 +6,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   Activity,
+  ChevronLeft,
   ChevronRight,
   Download,
   FileCheck2,
@@ -22,7 +23,9 @@ import { templates, templateIds, type Template } from "./templates";
 import {
   AddInput,
   countLabel,
-  jobLimit,
+  jobInputs,
+  defaultInput,
+  inputOption,
   sizeLabel,
   formatHint,
   formatLabel,
@@ -41,6 +44,22 @@ import { advice, diagnose } from "./diagnosis";
 import { CopyButton } from "./CopyButton";
 import { focusChoice } from "./ChoiceTrack";
 import { localStamp as time } from "./work";
+function ListSteps({ index, count, select, disabled }: {
+  index: number;
+  count: number;
+  select: (index: number) => void;
+  disabled?: boolean;
+}) {
+  if (count < 2 || index < 0) return null;
+  return <div className="list-steps">
+    <button className="soft" aria-label={l("上一项", "Previous item")} disabled={disabled || index === 0}
+      onClick={() => select(index - 1)}><ChevronLeft size={16} /></button>
+    <span aria-live="polite">{index + 1} / {count}</span>
+    <button className="soft" aria-label={l("下一项", "Next item")} disabled={disabled || index === count - 1}
+      onClick={() => select(index + 1)}><ChevronRight size={16} /></button>
+  </div>;
+}
+
 type Draft = { name: string; template: Template; input: string; queue: string };
 type Plan = {
   draft: Draft;
@@ -244,17 +263,20 @@ export function LiveSetup({
     queue: initialQueue(queues),
   };
   const list = useVisibleChoice(draft.template + files.length);
+  function chooseTemplate(id: Template) {
+    if (draft.template === id) return;
+    setReview(null);
+    setExpired(false);
+    fail("");
+    choose(id);
+  }
   const item = templates[draft.template];
   const unavailable = !!binding && missingHive(binding, draft.template);
-  const compatible = files.filter(
-    (d) =>
-      (d.kind === item.input || (!!d.meta && d.id === draft.input)) &&
-      !(d.size > jobLimit),
-  );
+  const compatible = jobInputs(files, draft.template, draft.input);
   const loaded = !loadingInputs && !inputError;
   const file =
     compatible.find((f) => f.id === draft.input) ??
-    (!draft.input ? compatible[0] : undefined);
+    (!draft.input ? defaultInput(compatible, draft.template) : undefined);
   const validQueue = validQueueName(draft.queue);
   useEffect(() => {
     mounted.current = true;
@@ -334,6 +356,8 @@ export function LiveSetup({
       <section className="panel studio" data-glass=".56">
         <div className="row">
           <h2>{t("Choose template")}</h2>
+          <ListSteps index={templateIds.indexOf(draft.template)} count={templateIds.length}
+            disabled={busy} select={i => chooseTemplate(templateIds[i])} />
         </div>
         <div className="studio-list" ref={list} onKeyDown={focusChoice}>
           {templateIds.map((id) => (
@@ -341,13 +365,7 @@ export function LiveSetup({
               key={id}
               aria-pressed={draft.template === id}
               disabled={busy}
-              onClick={() => {
-                if (draft.template === id) return;
-                setReview(null);
-                setExpired(false);
-                fail("");
-                choose(id);
-              }}
+              onClick={() => chooseTemplate(id)}
             >
               <span className="studio-icon">
                 <FileCheck2 size={20} />
@@ -545,7 +563,7 @@ export function LiveSetup({
                     placeholder={l("选择输入文件", "Choose an input")}
                     options={compatible.map((f) => ({
                       value: f.id,
-                      label: format(f),
+                      label: inputOption(f, draft.template),
                     }))}
                   />
                 ) : (
@@ -991,6 +1009,8 @@ export function LiveRuns({
             )}
           </div>
         </div>
+        <ListSteps index={visible.findIndex(r => r.plan.id === selectedId)} count={visible.length}
+          select={i => work.select(visible[i].plan.id)} />
         <div
           className="studio-list run-list"
           ref={list}
