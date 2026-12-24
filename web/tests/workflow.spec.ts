@@ -401,6 +401,54 @@ test("上传窗口不撑高文件列表，关闭保留焦点和上传草稿", as
   await add.click();
   await expect(page.getByLabel("HDFS 文件名")).toHaveValue("新 文件.txt");
 });
+test("工作目录树沿当前分支展开，折叠不重读目录", async ({ page }) => {
+  await setup(page);
+  const paths: string[] = [];
+  await page.route("**/work/files?*", route => {
+    const path = new URL(route.request().url()).searchParams.get("path")!;
+    paths.push(path);
+    const name = path === "outputs" ? "experiments" : path === "outputs/experiments" ? "2026-01-01" : "";
+    return route.fulfill({json:{next:null,items:name ? [{
+      id:name, name, size:0, meta:{source:"folder",path:path+"/"+name},
+    }] : []}});
+  });
+  await page.goto(origin+"#data");
+  await button(page,"打开目录 outputs").click();
+  await button(page,"打开目录 experiments").click();
+  await expect(button(page,"打开目录 2026-01-01")).toBeVisible();
+  await button(page,"收起 outputs").click();
+  await expect(button(page,"打开目录 2026-01-01")).toHaveCount(0);
+  await button(page,"展开 outputs").click();
+  await expect(button(page,"打开目录 2026-01-01")).toBeVisible();
+  await button(page,"目录树").click();
+  await expect(page.locator(".fh-tree")).toHaveCount(0);
+  await expect(page.locator(".fh-crumb")).toContainText("outputs/experiments");
+  expect(paths).toEqual(["inputs","outputs","outputs/experiments"]);
+});
+
+test("存储用量隐藏完整地址，空间与数量配额各自按需展示", async ({ page }) => {
+  await setup(page);
+  const root = {space:1024, logical:512, files:4, directories:2, namesQuota:-1, spaceQuota:-1};
+  await page.route("**/work/storage", r=>r.fulfill({json:{
+    sizes:{".":root}, issues:{}, availability:{}, outputs:[], temporary:[], at:new Date().toISOString(),
+  }}));
+  await page.goto(origin+"#data");
+  await button(page,"存储用量").click();
+  await expect(page.locator(".si-main")).toBeVisible();
+  await expect(page.locator(".si-where code")).toBeHidden();
+  await expect(page.locator(".si-quota")).toHaveCount(0);
+  await page.locator(".si-where summary").click();
+  await expect(page.locator(".si-where code")).toBeVisible();
+  await expect(page.locator(".si-where")).toContainText("未设置");
+  root.namesQuota = 10;
+  await button(page,"刷新存储用量").click();
+  await expect(page.locator(".si-quota strong")).toHaveText("4");
+  root.spaceQuota = 1024;
+  await button(page,"刷新存储用量").click();
+  await expect(page.locator(".si-quota")).toHaveCount(2);
+  await expect(page.locator(".si-quota strong").first()).toHaveText("0 B");
+});
+
 test("文件页只显示两类文件，早期结果从作业输出进入", async ({ page }) => {
   await setup(page);
   await page.route("**/work/data/browse", r=>r.fulfill({json:[{name:"runs",folder:true}]}));

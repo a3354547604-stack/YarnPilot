@@ -115,7 +115,7 @@ const jobTabs = [
 const resourceTabs = [
   ["nodes", "Nodes"],
   ["queues", "Queues"],
-  ["metrics", "HBase metrics"],
+  ["metrics", "Historical metrics"],
 ] as const;
 function locationPage(): Route {
   const route = location.hash.slice(1);
@@ -123,6 +123,8 @@ function locationPage(): Route {
 }
 function Dashboard() {
   const [page, setPage] = useState(locationPage);
+  const [storageView, setStorageView] = useState(() =>
+    locationPage() === "settings" && new URLSearchParams(location.search).get("storage") === "hbase");
   const [entry, setEntry] = useState("");
   const [dark, setDark] = useState(false);
   const tide = useTide(page === "settings");
@@ -321,6 +323,8 @@ function Dashboard() {
     direction = "",
     evidence?: URL,
   ) {
+    setStorageView(next === "settings" &&
+      (push ? evidence?.searchParams : new URLSearchParams(location.search))?.get("storage") === "hbase");
     if (next !== "settings") {
       setSetupClient(null);
       setReturnTo(null);
@@ -334,6 +338,7 @@ function Dashboard() {
         experimentLocation.current = new URLSearchParams(url.search);
       if (next !== "runs") url.searchParams.delete("run");
       if (next !== "metrics") url.searchParams.delete("archive");
+      url.searchParams.delete("storage");
       for (const key of ["experiment", "view", "optimization"]) {
         const saved =
           next === "experiments" && experimentLocation.current?.get(key);
@@ -439,7 +444,16 @@ function Dashboard() {
       <ArrowRight size={15} />
     </button>
   );
+  function openStorage(id = "") {
+    const url = new URL("?storage=hbase#settings", location.href);
+    if (id) url.searchParams.set("archive", id);
+    navigate("settings", {}, true, "", url);
+  }
   function content() {
+    if (storageView && workClient && !config.dirty && !checking)
+      return <HBasePanel key={"sync-" + workClient.checked} binding={workClient} manage
+        back={() => navigate("settings")}
+        changeView={id => navigate("metrics", {}, true, "", new URL((id ? "?archive=" + encodeURIComponent(id) : "?") + "#metrics", location.href))} />;
     if (page === "settings")
       return (
         <div className="settings-grid" data-css-glass="">
@@ -555,6 +569,13 @@ function Dashboard() {
               </p>
             )}
           </section>
+          {workClient && !config.dirty && !checking && <section className="panel config storage-settings" data-glass=".54">
+            <h2>{en ? "Data storage" : "数据存储"}</h2>
+            <p>{en ? "Optionally archive job and experiment metrics in HBase. Local history remains available without it." : "按需将作业和实验指标同步到 HBase。未启用时仍可查看本机运行记录。"}</p>
+            <button className="soft" onClick={() => openStorage()}>
+              {en ? "HBase sync settings" : "HBase 同步设置"} <ArrowRight size={15} />
+            </button>
+          </section>}
         </div>
       );
     if (config.loadFailed) return null;
@@ -634,7 +655,7 @@ function Dashboard() {
         );
       if (workClient) {
         if (page === "metrics")
-          return <HBasePanel key={workClient.checked} binding={workClient} />;
+          return <HBasePanel key={workClient.checked} binding={workClient} changeView={openStorage} />;
         return (
           <LiveData
             key={scope}
@@ -658,8 +679,8 @@ function Dashboard() {
                 : "读取客户端失败"
               : page === "metrics"
                 ? en
-                  ? "HBase metrics"
-                  : "HBase 指标"
+                  ? "Historical metrics"
+                  : "历史指标"
                 : en
                   ? "Manage HDFS files"
                   : "管理 HDFS 文件"}

@@ -11,6 +11,7 @@ import {
 import { api, type Binding, say as l, localStamp, problem } from "./work";
 import { sizeLabel } from "./InputWriter";
 import { GlassSelect } from "./GlassSelect";
+import { CopyButton } from "./CopyButton";
 import "./storage.css";
 
 type Size = {
@@ -141,6 +142,7 @@ function Quota({
   total?: number | null;
   names?: boolean;
 }) {
+  if (total == null || total < 0) return null;
   const fmt = names ? count : bytes;
   const free =
     used != null && total != null && total >= 0
@@ -150,9 +152,9 @@ function Quota({
     <div className="si-quota">
       <span>{label}</span>
       <strong title={free == null ? "" : count(free) + (names ? "" : " B")}>
-        {total != null && total < 0 ? l("未设配额", "No quota set") : fmt(free)}
+        {fmt(free)}
       </strong>
-      {total != null && total >= 0 && used != null ? (
+      {used != null ? (
         <>
           <div className="si-meter">
             <i
@@ -167,11 +169,7 @@ function Quota({
           </small>
         </>
       ) : (
-        <small>
-          {used == null
-            ? l("无法读取", "Unavailable")
-            : l("当前已用 ", "Used ") + fmt(used)}
-        </small>
+        <small>{l("无法读取", "Unavailable")}</small>
       )}
     </div>
   );
@@ -196,7 +194,7 @@ function Summary({ data }: { data: Snapshot }) {
   const color = (path: string) =>
     colors[groups.findIndex(([k]) => k === path)] ?? colors[4];
   return (
-    <>
+    <div className="si-summary">
       <div className="si-hero">
         <div className="si-main">
           <span>
@@ -257,7 +255,7 @@ function Summary({ data }: { data: Snapshot }) {
           </span>
         ))}
       </div>
-    </>
+    </div>
   );
 }
 function folderLabel(path: string) {
@@ -660,10 +658,16 @@ export function StorageInventory({ binding, back, browse, openRun }: Props) {
         </div>
       </header>
       <div className="si-where">
-        <code>
-          {binding.fs}
-          {binding.target.root}
-        </code>
+        <details>
+          <summary>{l("工作目录","Workspace")}</summary>
+          <code>{binding.fs}{binding.target.root}</code>
+          <CopyButton value={binding.fs + binding.target.root} label={l("复制工作目录","Copy workspace path")} />
+          {data?.sizes["."] && <div>{[
+            [l("空间配额","Space quota"),data.sizes["."].spaceQuota],
+            [l("数量配额","Name quota"),data.sizes["."].namesQuota],
+          ].map(([label,total],i) => <div key={label}>{label} · {typeof total !== "number" ? l("未知","Unknown") :
+            total < 0 ? l("未设置","Not set") : i ? count(total) : bytes(total)}</div>)}</div>}
+        </details>
         <span>
           <ShieldCheck size={15} />
           {l("只读", "Read only")} ·{" "}

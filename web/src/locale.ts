@@ -6,7 +6,7 @@ const zh = {
   Resources: "资源监控",
   "YARN apps": "YARN 应用",
   "Run history": "运行记录",
-  "HBase metrics": "HBase 指标",
+  "Historical metrics": "历史指标",
   Experiments: "性能实验",
   "Stop the experiment or wait for it to finish.":
     "请先停止实验或等待实验结束。",

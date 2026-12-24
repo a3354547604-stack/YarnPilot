@@ -136,7 +136,9 @@ function state(t: Ticket) {
   }
 }
 
-export function HBasePanel({ binding }: { binding: Binding }) {
+export function HBasePanel({ binding, manage = false, changeView, back }: {
+  binding: Binding; manage?: boolean; changeView: (id: string) => void; back?: () => void;
+}) {
   const [data, setData] = useState<Status>();
   const [issue, setIssue] = useState("");
   const [offline, setOffline] = useState("");
@@ -220,9 +222,11 @@ export function HBasePanel({ binding }: { binding: Binding }) {
       setPending(undefined);
     }
   }
+  const returnButton = manage && <button className="more" onClick={back}>{l("返回设置","Back to settings")}</button>;
   if (!data)
     return (
       <section className="panel studio" data-glass=".56">
+        {returnButton}
         {offline ? (
           <>
             <p role="alert">{offline}</p>
@@ -235,6 +239,21 @@ export function HBasePanel({ binding }: { binding: Binding }) {
         )}
       </section>
     );
+  if (!manage && !config) return (
+    <section className="panel studio hb-setup" data-glass=".56">
+      <div className="row">
+        <h2>{l("历史指标","Historical metrics")}</h2>
+        <small>{offline ? l("状态未知","Status unknown") : l("未配置","Not configured")}</small>
+      </div>
+      {offline ? <p role="alert">{offline}</p> : <p>{l(
+        "启用 HBase 同步后，可按时间或应用 ID 查询已归档的指标。平时查看作业耗时和结果，直接打开运行记录即可。",
+        "Enable HBase sync to look up archived metrics by time or application ID. Job history already includes timings and results.")}</p>}
+      <div className="hb-actions">
+        <a className="soft" href="?#runs">{l("查看运行记录","View run history")}</a>
+        <button className="more" onClick={()=>changeView("")}>{l("前往同步设置","Open sync settings")}</button>
+      </div>
+    </section>
+  );
   const setup = (
     <form
       className="hb-connect"
@@ -330,11 +349,12 @@ export function HBasePanel({ binding }: { binding: Binding }) {
     </form>
   );
   return (
-    <div className={"live-work hb" + (config ? " studio-grid" : " hb-setup")}>
+    <div className={"live-work hb" + (!manage && config ? " studio-grid" : " hb-setup")}>
       <section className="panel studio" data-glass=".56">
+        {returnButton}
         <div className="row">
           <h2>
-            <Database size={20} /> HBase {l("同步", "sync")}
+            <Database size={20} /> {manage ? l("HBase 同步设置", "HBase sync settings") : l("历史指标","Historical metrics")}
           </h2>
           {offline ? (
             <span className="badge amber">
@@ -362,6 +382,7 @@ export function HBasePanel({ binding }: { binding: Binding }) {
           setup
         ) : (
           <>
+            {manage && <>
             <p>
               {config.url} · {config.version}
             </p>
@@ -415,7 +436,14 @@ export function HBasePanel({ binding }: { binding: Binding }) {
               </button>
             </div>
             {edit && setup}
-            <h3>{l("同步记录", "Sync history")}</h3>
+            </>}
+            <div className="hb-actions">
+              <button className="more" onClick={()=>changeView(selected)}>
+                {manage ? l("查看历史指标","View historical metrics") : l("管理同步","Manage sync")}
+                <ArrowRight size={15} />
+              </button>
+            </div>
+            <h3>{manage ? l("同步记录", "Sync history") : l("选择记录","Select a record")}</h3>
             {selected && !source && (
               <p role="alert">
                 {l(
@@ -439,7 +467,7 @@ export function HBasePanel({ binding }: { binding: Binding }) {
                       options={[
                         {
                           value: "",
-                          label: l(
+                          label: manage ? l("全部记录","All records") : l(
                             "全部记录 · 按时间查询",
                             "All records · time range",
                           ),
@@ -457,7 +485,7 @@ export function HBasePanel({ binding }: { binding: Binding }) {
                 </div>
                 {source && (
                   <div className="hb-actions">
-                    <button
+                    {manage && <button
                       className="soft"
                       disabled={
                         busy ||
@@ -474,7 +502,7 @@ export function HBasePanel({ binding }: { binding: Binding }) {
                           : ticket.state === "RETRY"
                             ? l("立即重试", "Retry now")
                             : state(ticket)}
-                    </button>
+                    </button>}
                     {source.experiment && (
                       <a
                         className="more"
@@ -527,7 +555,7 @@ export function HBasePanel({ binding }: { binding: Binding }) {
           </>
         )}
       </section>
-      {config && (
+      {!manage && config && (
         <Query
           key={config.scope + ":" + selected}
           config={config}
@@ -640,7 +668,7 @@ function Query({
             {l("按时间查询", "Search by time")}
           </button>
         ) : (
-          <span className="badge blue">HBase · Scan / Get</span>
+          <span className="badge blue">HBase</span>
         )}
       </div>
       {selected ? (
@@ -669,8 +697,8 @@ function Query({
                 : ticket
                   ? state(ticket)
                   : l(
-                      "未同步，请先加入同步队列。",
-                      "Not synced. Queue this record first.",
+                      "未同步，可到同步设置中补写这条记录。",
+                      "Not synced. Open sync settings to queue this record.",
                     )}
             </small>
           )}
@@ -700,7 +728,6 @@ function Query({
       ) : (
         <>
           <p>
-            <code>cf_job_metrics_{config.cluster}</code>　·　
             {l(
               "按平台提交时间筛选，使用本地时区。",
               "Filter by platform submission in local time.",

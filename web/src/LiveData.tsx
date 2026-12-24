@@ -3,6 +3,8 @@ import { t } from "./locale";
 import { useEffect, useRef, useState } from "react";
 import {
   FolderOpen,
+  FolderTree,
+  ChevronRight,
   Ellipsis,
   HardDrive,
   Activity,
@@ -172,6 +174,10 @@ export function LiveData({
   }>({ field: "modified", dir: -1 });
   const [archive, setArchive] = useState<"found" | "unknown">();
   const [inventory, setInventory] = useState(false);
+  const [tree, setTree] = useState(() => matchMedia("(min-width:1100px)").matches);
+  // Keep only the ancestor pages traversed by this view. Never scan the workspace recursively.
+  const [branches, setBranches] = useState(new Map<string,string[]>());
+  const [folded, setFolded] = useState(new Set<string>());
   const [pages, setPages] = useState<string[]>([""]);
   const [nextPage, setNextPage] = useState<string | null>(null);
   const paged = pages.length > 1 || !!nextPage;
@@ -242,6 +248,7 @@ export function LiveData({
     reset();
     if (d.meta?.source === "folder") return visit(d.meta.path);
     pick(d.id);
+    if (matchMedia("(max-width:1350px)").matches) setTree(false);
     expand(true);
   }
   function visit(dir: string) {
@@ -250,6 +257,7 @@ export function LiveData({
     expand(false);
     pick("");
     setQuery("");
+    setFolded(new Set());
     go(dir);
     void load(dir, "");
   }
@@ -270,6 +278,12 @@ export function LiveData({
       setPages(cursors);
       setNextPage(Array.isArray(page) ? null : page.next);
       setFiles(all);
+      setBranches(previous => {
+        const keep = new Map([...previous].filter(([parent])=>dir.startsWith(parent + "/")));
+        keep.set(dir, all.flatMap(d => d.meta?.source === "folder" &&
+          d.meta.path === dir + "/" + d.name && !d.name.includes("/") ? [d.meta.path] : []));
+        return keep;
+      });
       if(dir==="outputs"){
         // Only inspect the workspace root. Do not scan a potentially large runs/ directory.
         void api<{name:string;folder:boolean}[]>("/data/browse").then(entries=>{
@@ -290,6 +304,7 @@ export function LiveData({
         setPages([""]);
         setNextPage(null);
         setFiles([]);
+        setBranches(new Map());
         fail(problem(err));
       }
     } finally {
@@ -445,6 +460,32 @@ export function LiveData({
       ? current && current.size <= jobLimit && choices.length > 0
       : false;
   const safePath = preview?.path ?? current?.meta?.path;
+  function branch(dir: string): React.ReactNode {
+    const active = folder === dir;
+    const child = folder.startsWith(dir + "/") ? dir + "/" + folder.slice(dir.length+1).split("/")[0] : null;
+    const children = branches.get(dir) ?? (child ? [child] : []);
+    const expanded = children.length > 0 && !folded.has(dir);
+    const title = dir.slice(dir.lastIndexOf("/") + 1);
+    return <li key={dir}>
+      <div className="fh-branch" data-current={active}>
+        {!!children.length && <button disabled={busy} aria-expanded={expanded}
+          aria-label={(expanded ? l("收起 ","Collapse ") : l("展开 ","Expand ")) + title}
+          onClick={() => setFolded(prev => {
+            const next = new Set(prev);
+            if (expanded) next.add(dir); else next.delete(dir);
+            return next;
+          })}><ChevronRight size={14}/></button>}
+        <button disabled={busy} title={dir} aria-label={l("打开目录 ","Open folder ") + title} aria-current={active ? "page" : undefined}
+          onClick={()=>{if (!active || path === "legacy") visit(dir);
+            else setFolded(new Set());
+            if (matchMedia("(max-width:850px)").matches) setTree(false);
+          }}>
+          <FolderOpen size={15}/><span>{title}</span>
+        </button>
+      </div>
+      {expanded && <ul>{children.map(branch)}</ul>}
+    </li>;
+  }
   const tabs = [
     ["inputs", l("输入文件", "Inputs")],
     ["outputs", l("作业输出", "Outputs")],
@@ -550,8 +591,21 @@ export function LiveData({
           )}
         </div>
       )}
+      <div className="fh-layout" data-tree={tree}>
+        {tree && <aside className="fh-tree" id="workspace-tree" aria-label={l("工作目录树","Workspace folders")}>
+          <b>{l("工作目录","Workspace")}</b>
+          <ul>{branch("inputs")}{branch("outputs")}{folder.split("/")[0]==="runs" && branch("runs")}</ul>
+          {paged && <small>{l("仅列出当前页的子目录。","Only folders on this page are listed.")}</small>}
+        </aside>}
       <div className="fh-grid">
         <div className="fh-nav">
+          <div className="fh-navigation">
+          <button className="soft fh-toggle" aria-expanded={tree} aria-controls="workspace-tree"
+            title={l("目录树","Folder tree")} aria-label={l("目录树","Folder tree")}
+            onClick={()=>{
+              if (compact && !tree && matchMedia("(max-width:1350px)").matches) closeDetail();
+              setTree(v=>!v);
+            }}><FolderTree size={17}/></button>
           <div className="fh-switch">
             {tabs.map(([value, title]) => (
               <button
@@ -563,6 +617,7 @@ export function LiveData({
                 {title}
               </button>
             ))}
+          </div>
           </div>
           {!loading && path === "inputs" && files.some(d=>!d.meta) && (
             <button className="more earlier-files" onClick={()=>{pick("");expand(false);setQuery("");go("legacy");}}>
@@ -606,7 +661,10 @@ export function LiveData({
           </div>
           <div className="fh-crumb">
             <FolderOpen size={14} />
-            <span title={binding.target.root + "/" + folder}>{folder}</span>
+            <span title={binding.target.root + "/" + folder}>{folder}
+              {path==="inputs" && l(" · 提交作业时使用的原始数据"," · Source files for jobs")}
+              {path==="outputs" && l(" · 作业完成后生成的结果"," · Results produced by jobs")}
+            </span>
             <small>
               {paged && l("本页 ", "Page ")}{visible.length}
               {query && " / " + listed.length}
@@ -1088,6 +1146,7 @@ export function LiveData({
             </div>
           )}
         </div>
+      </div>
       </div>
     </section>
     </>

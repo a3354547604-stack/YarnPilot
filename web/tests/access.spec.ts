@@ -239,7 +239,7 @@ test("未配置时可浏览五种模板、历史和队列，不探测文件、HB
   await button(page, "资源监控").click();
   await button(page, "队列监控").click();
   await expect(page.locator(".monitor-readout .signal")).toHaveText("监控正常");
-  await button(page, "HBase 指标").click();
+  await button(page, "历史指标").click();
   await expect(page.locator(".client-needed")).toContainText("HBase REST");
   await button(page, "作业中心").click();
   await expect(page.locator("main")).toHaveAttribute(

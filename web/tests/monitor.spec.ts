@@ -189,7 +189,7 @@ test("中英混排的子页透镜双向滑动，减少动态效果时直接就�
   }
   for (const [route, from, to] of [
     ["experiments", "性能实验", "YARN 应用"],
-    ["queues", "队列监控", "HBase 指标"],
+    ["queues", "队列监控", "历史指标"],
   ]) {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.goto("http://yarnpilot.invalid/?source=live#" + route);

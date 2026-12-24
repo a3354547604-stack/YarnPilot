@@ -87,7 +87,7 @@ exit
 EOF
 ```
 
-在「资源监控 → HBase 指标」检查并启用分布式网关。默认只映射到 `http://127.0.0.1:18480`，可在首次创建前指定 `HBASE_DIST_PORT`，后续沿用同一端口和 `LAB_NAME`。按实验回读，核对两张表的行数、应用标识和耗时。用下节的 Shell 示例时把脚本名改成 `hbase-distributed.sh`。
+在「设置 → 数据存储 → HBase 同步设置」检查并启用分布式网关。默认只映射到 `http://127.0.0.1:18480`，可在首次创建前指定 `HBASE_DIST_PORT`，后续沿用同一端口和 `LAB_NAME`。按实验回读，核对两张表的行数、应用标识和耗时。用下节的 Shell 示例时把脚本名改成 `hbase-distributed.sh`。
 
 停止时先等待作业和同步结束，再暂停同步，执行 `bash lab/hbase-distributed.sh stop`，最后按需停止 Hadoop。重启顺序相反，Hadoop 就绪后执行 `bash lab/hbase-distributed.sh up`，核实集群和表后再恢复同步。保留容器和 HDFS，特别是 ZooKeeper 所在的主容器。实验使用单个 HMaster 和单个 ZooKeeper，共用一台宿主机，无高可用、Kerberos 或跨主机容错保证。
 
@@ -103,7 +103,7 @@ bash lab/hbase.sh up /path/to/hbase-2.5.16-hadoop3-bin.tar.gz
 curl -H 'Accept: application/json' http://127.0.0.1:18080/version/cluster
 ```
 
-3. 在 YarnPilot 启用作业客户端，打开「资源监控 → HBase 指标」，检查上面的网关根地址并确认启用。核对两张表名并同步一组实验。在 Shell 中把下方 ID 和时间替换成页面显示的实际值。行键时间是 UTC，网页筛选使用浏览器本地时区。
+3. 在 YarnPilot 启用作业客户端，打开「设置 → 数据存储 → HBase 同步设置」，检查上面的网关根地址并确认启用。核对两张表名并同步一组实验。在 Shell 中把下方 ID 和时间替换成页面显示的实际值。行键时间是 UTC，网页筛选使用浏览器本地时区。
 
 ```bash
 bash lab/hbase.sh shell <<'EOF'

@@ -102,6 +102,7 @@ function Listing({
   rows,
   keys,
   extra,
+  hint,
   empty,
 }: {
   kind: "apps" | "nodes" | "queues";
@@ -110,6 +111,7 @@ function Listing({
   rows: ReactNode[][];
   keys: string[];
   extra?: ReactNode;
+  hint?: ReactNode;
   empty?: ReactNode;
 }) {
   return (
@@ -118,6 +120,7 @@ function Listing({
         <h2>{title}</h2>
         {extra}
       </div>
+      {hint}
       {rows.length ? (
         <div className="scroll">
           <table>
@@ -575,6 +578,11 @@ export function Queues({ s, open, go }: Props) {
   return (
     <Listing
       kind="queues"
+      hint={<details className="queue-explain">
+        <summary>{l("队列如何分配内存？","How is queue memory allocated?")}</summary>
+        <p>{l("队列把作业分组，共享各节点提供的内存。保障内存是队列在集群中的资源份额，已分配是当前分给作业的用量。","Queues group jobs and share memory across nodes. Guaranteed memory is a share of the cluster. Allocated memory is currently assigned to jobs.")}</p>
+        {s.summary.memory != null && <b>{l("集群可调度内存合计 ","Cluster schedulable memory ")}{show(s.summary.memory)} GiB</b>}
+      </details>}
       title={t("Capacity and allocation") + " · " + s.summary.queues.length}
       empty={t("No leaf queue data from this scheduler")}
       head={[

@@ -583,3 +583,37 @@
   color: var(--sub);
 }
 .fh-pages button { flex: none; padding: 7px 12px; font-size: 13px; }
+
+.fh-layout {display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:16px;}
+.fh-navigation {display:flex;align-items:center;gap:8px;}
+.fh-navigation .fh-switch {flex:1;min-width:0;}
+.fh-navigation .fh-toggle {width:39px;height:39px;flex-shrink:0;padding:0;justify-content:center;}
+.fh-toggle[aria-expanded=true] {color:var(--key);background:var(--selected);}
+.fh-tree {background:color-mix(in srgb,var(--track) 66%,transparent);border-radius:20px;
+  padding:14px 10px;min-width:0;overflow:auto;max-height:min(52vh,540px);font-size:13px;}
+.fh-tree>b,.fh-tree>small {display:block;padding:3px 10px 8px;color:var(--sub);}
+.fh-tree ul {list-style:none;margin:0;padding:0;}
+.fh-tree ul ul {padding-left:13px;}
+.fh-branch {display:flex;align-items:center;border-radius:13px;min-width:114px;}
+.fh-branch button {display:flex;align-items:center;gap:7px;min-height:36px;padding:0 4px;min-width:0;text-align:left;}
+.fh-branch button:last-child {flex:1;justify-content:flex-start;}
+.fh-branch button:only-child {padding-left:26px;}
+.fh-branch span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.fh-branch svg {flex:none;}
+.fh-branch button[aria-expanded=true] svg {transform:rotate(90deg);}
+.fh-branch:hover {background:var(--track);}
+.fh-branch[data-current=true] {background:var(--selected);color:var(--key);font-weight:650;}
+@media(min-width:1100px){
+  .file-hub .fh-layout[data-tree=true] {grid-template-columns:clamp(185px,19%,256px) minmax(0,1fr);}
+}
+@media(max-width:1099px){.fh-tree {max-height:220px;}}
+@media(min-width:1100px) and (max-width:1350px){
+  .file-hub[data-compact=true] .fh-layout[data-tree=true]{grid-template-columns:minmax(0,1fr);}
+  .file-hub[data-compact=true] .fh-tree {display:none;}
+  .file-hub[data-compact=true] .fh-toggle {display:none;}
+}
+@media(max-width:850px){.file-hub[data-compact=true] .fh-tree {display:none;}}
+@media(prefers-reduced-motion:no-preference){
+  .fh-tree,.fh-tree ul ul {animation:file-enter .2s var(--file-ease) both;}
+  .fh-branch svg {transition:transform .18s var(--file-ease);}
+}

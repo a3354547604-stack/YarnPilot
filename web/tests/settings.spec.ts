@@ -843,6 +843,9 @@ test("HBase 检查与启用分开，按键回读不使用本机记录兜底", as
     await page.goto(base + "/?source=live#metrics");
     const button = (name: string) =>
       page.getByRole("button", { name, exact: true });
+    await expect(page.getByLabel("网关地址")).toHaveCount(0);
+    await button("前往同步设置").click();
+    await expect(page).toHaveURL(/storage=hbase#settings/);
     const gatewayInput = page.getByLabel("网关地址");
     await expect(button("检查连接")).toBeDisabled();
     await expect(page.locator(".hb-connect")).not.toContainText("待创建");
@@ -872,6 +875,8 @@ test("HBase 检查与启用分开，按键回读不使用本机记录兜底", as
     await expect(page.locator(".hb-probe")).toBeVisible();
     expect(writes).toEqual(["check", "check"]);
     await button("确认启用同步").click();
+    await button("查看历史指标").click();
+    await expect(button("暂停同步")).toHaveCount(0);
     await button("application_123_0001").click();
     await expect(page.locator(".hb-detail")).toContainText("与本地快照一致");
     missing = true;
@@ -881,9 +886,11 @@ test("HBase 检查与启用分开，按键回读不使用本机记录兜底", as
     await chooseOption(page.locator(".hb-filters .glass-select"), "HIVE");
     await button("查询").click();
     await expect(page.locator(".hb")).toContainText("没有匹配的应用");
+    await button("管理同步").click();
     await button("暂停同步").click();
     await button("恢复同步").click();
     await expect(button("暂停同步")).toBeEnabled();
+    await button("查看历史指标").click();
     missing = false;
     const pick = page.locator(".hb .vertical .glass-select");
     await chooseOption(pick, "one");
